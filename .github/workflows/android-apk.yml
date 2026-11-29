@@ -30,7 +30,7 @@ jobs:
       - name: تجهيز ملفات الويب داخل الغلاف
         run: |
           mkdir -p native/www
-          cp -r index.html 404.html privacy.html terms.html manifest.json sw.js favicon.ico release-manifest.json assets src catalog control addons promo store native/www/ 2>/dev/null || true
+          cp -r index.html 404.html privacy.html terms.html manifest.json sw.js favicon.ico release-manifest.json assets src claude catalog control addons promo store native/www/ 2>/dev/null || true
           test -f native/www/index.html
       - name: إنشاء مشروع أندرويد
         working-directory: native
