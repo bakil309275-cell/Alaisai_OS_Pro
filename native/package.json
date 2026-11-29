@@ -1,0 +1,12 @@
+{
+  "name": "alaisai-native",
+  "private": true,
+  "version": "1.0.0",
+  "description": "غلاف أندرويد (Capacitor) للعيسائي برو: يعمل من ملفات الجهاز دون متصفح، ويتصل بالخادم مباشرة",
+  "dependencies": {
+    "@capacitor/android": "^8.0.0",
+    "@capacitor/app": "^8.0.0",
+    "@capacitor/cli": "^8.0.0",
+    "@capacitor/core": "^8.0.0"
+  }
+}
