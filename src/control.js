@@ -126,10 +126,22 @@
       const list = only ? [only] : this.bases();
       for (const base of list) {
         const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms || 8000);
-        try { const r = await fetch(base + path, Object.assign({ signal: ac.signal, cache: 'no-store' }, init)); if (!only) this._good = base; return { r, base }; }
+        try { const r = await fetch(base + path, Object.assign({ signal: ac.signal, cache: 'no-store' }, init)); if (!only) this._good = base; this.netSet(true); return { r, base }; }
         catch (_) { /* الرابط التالي */ } finally { clearTimeout(t); }
       }
+      if (!only && list.length) this.netSet(false);
       return null;
+    },
+    // ---------- الحالة الحقيقية للاتصال (navigator.onLine وحده مضلِّل في وضع الطيران/WebView) ----------
+    net: { ok: typeof navigator === 'undefined' ? true : navigator.onLine !== false, fn: [] },
+    netOn(fn) { this.net.fn.push(fn); },
+    netSet(v) { v = !!v; if (this.net.ok === v) return; this.net.ok = v; this.net.fn.forEach((f) => { try { f(v); } catch (_) { /* لا شيء */ } }); },
+    /** فحص فعلي: لا اتصال إن أعلن المتصفح ذلك، وإلا نختبر /v1/health بمهلة قصيرة */
+    async netCheck() {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) { this.netSet(false); return false; }
+      if (!this.api()) { this.netSet(true); return true; }
+      const x = await this.fetchApi('/v1/health', {}, 5000);
+      const ok = !!(x && x.r.ok); this.netSet(ok); return ok;
     },
     /** تشخيص الاتصال: يختبر كل رابط ويعيد [{base, ok, ms}] */
     async diagnose() {

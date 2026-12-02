@@ -37,15 +37,24 @@ with sync_playwright() as p:
     check('الشارة تعرض جاهز', 'جاهز' in page.inner_text('.comm-vp .comm-vsz'))
     # النسخة دون اتصال
     r=page.evaluate("Vid.snap('t|all',[{id:1,text:'x'}]).then(()=>Vid.snapGet('t|all')).then(s=>s&&s.posts[0].text)"); check('حفظ واسترجاع نسخة القائمة', r=='x')
-    # ملء الشاشة والتمرير
-    page.evaluate("""Community.feed=[1,2,3].map(i=>({id:i,text:'منشور '+i,author:{name:'سامي'},comments:i,media:[{t:'file',id:String(i).padStart(32,'0'),type:'video/mp4',mode:'r2',size:1000,name:'a.mp4'}]}));Community.base=()=>'http://localhost:9';Vid.reels(String(2).padStart(32,'0'))""")
-    page.wait_for_selector('.vr-ov'); page.wait_for_timeout(500)
-    check('عرض ملء الشاشة بثلاث شرائح', page.locator('.vr-it').count()==3)
-    check('يبدأ من المقطع المطلوب', page.evaluate("document.querySelector('.vr-list').scrollTop")>300)
-    page.keyboard.press('ArrowDown'); page.wait_for_timeout(900)
-    check('السهم للأسفل ينتقل للتالي', page.evaluate("document.querySelector('.vr-list').scrollTop")>page.evaluate("document.querySelector('.vr-it').offsetHeight")*1.5)
-    page.evaluate("history.back()"); page.wait_for_timeout(600)
-    check('زر الرجوع يغلق العرض', page.locator('.vr-ov').count()==0)
+    # ملء الشاشة: نفس عنصر التشغيل، وسحب للتالي، واستعادة الأصل عند الخروج
+    r=page.evaluate("""async()=>{document.querySelectorAll('.comm-vp,.vwrap').forEach(e=>e.remove());Community.sheet=document.body;Community.base=()=>'http://localhost:9';
+      const ids=[1,2,3].map(i=>String(i).padStart(32,'0'));
+      document.body.insertAdjacentHTML('beforeend',ids.map(id=>`<div class="comm-vp" data-id="${id}" data-size="1000" data-mode="r2" data-type="video/mp4" data-name="v${id.slice(-1)}.mp4"></div>`).join(''));
+      const v=document.createElement('video');v.className='comm-vid';v.dataset.id=ids[0];v.src='http://localhost:9/a.mp4';const el=document.querySelector('.comm-vp');
+      const w=Vid.wrap(v,el,true);el.replaceWith(w);
+      const n0=document.querySelectorAll('video').length;
+      Vid.fs={v,id:ids[0],src:v.src,meta:v._meta,t:0};
+      await Vid.fsGo(v,1);const after=v.dataset.id,n1=document.querySelectorAll('video').length;
+      Vid.fsChange();
+      return {ctl:v.controls,btn:document.querySelectorAll('.vb').length,n0,n1,swapped:after===ids[1],restored:v.dataset.id===ids[0],src:v.src}}""")
+    check('عناصر تحكم أصلية فقط بلا أزرار مكرّرة', r['ctl'] and r['btn']==0, json.dumps(r))
+    check('السحب للتالي يبدّل المقطع على نفس العنصر (بلا تشغيل ثانٍ)', r['swapped'] and r['n0']==r['n1'], json.dumps(r))
+    check('الخروج من ملء الشاشة يعيد المقطع الأصلي', r['restored'] and r['src'].endswith('/a.mp4'), json.dumps(r))
+    # منع فيديوهات المنصات الأخرى (فحص محلي)
+    r=page.evaluate("""async()=>{const mk=(n,txt)=>{const b=new Uint8Array(3000).fill(7);if(txt)b.set(new TextEncoder().encode(txt),500);return new File([b],n,{type:'video/mp4'})};
+      return [await Community.brandLocal(mk('tiktok_123.mp4')),await Community.brandLocal(mk('a.mp4','com.zhiliaoapp.musically')),await Community.brandLocal(mk('clip.mp4')),await Community.brandLocal(mk('snaptik_x.mp4'))]}""")
+    check('الفحص المحلي: اسم/بيانات منصة أخرى تُرفض والنظيف يمرّ', r==[True,True,False,True], json.dumps(r))
     # الإعدادات
     page.evaluate("Vid.settings()"); page.wait_for_selector('.vs-ov form'); page.select_option('#vs-q','high'); page.select_option('#vs-m','80'); page.click('.vs-ov button[type=submit]'); page.wait_for_timeout(300)
     check('حفظ الإعدادات', page.evaluate("Vid.prefs.q==='high' && Vid.prefs.max===80"))

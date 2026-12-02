@@ -15,7 +15,7 @@ def api(path, method='GET', body=None, tok=None):
 srv=subprocess.Popen(['node','--no-warnings','tools/worker/serve.mjs','8789'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(1.5)
 try:
   with sync_playwright() as p:
-    br=seeded(p.chromium.launch(args=['--no-sandbox'])); ctx=br.new_context(viewport={'width':390,'height':800},service_workers='block'); page=ctx.new_page()
+    br=seeded(p.chromium.launch(args=['--no-sandbox','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream'])); ctx=br.new_context(viewport={'width':390,'height':800},service_workers='block',permissions=['microphone']); page=ctx.new_page()
     errs=[]; page.on('pageerror',lambda e:errs.append(str(e)))
     page.goto(BASE); page.wait_for_selector('#comm-btn')
     kp=page.evaluate("""async()=>{const k=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
@@ -56,7 +56,17 @@ try:
     api('/v1/dm?with=%d&typing=1'%A['id'],'GET',None,tb); page.wait_for_timeout(3600)
     check('«يكتب الآن» يظهر', 'يكتب الآن' in page.inner_text('#chat-st'), page.inner_text('#chat-st'))
     page.fill('#chat-tx','وعليكم السلام'); page.click('[data-ch=send]'); page.wait_for_function("document.querySelectorAll('#chat-msgs .chat-m.me:not(.tmp)').length==1", timeout=8000)
-    check('إرسال رسالة يظهر دون تكرار', page.locator('#chat-msgs .chat-m').count()==2)
+    page.click('[data-ch=rec]'); page.wait_for_selector('[data-ch=rpause]'); page.wait_for_timeout(1500)
+    page.click('[data-ch=rpause]'); page.wait_for_timeout(300)
+    r=page.evaluate("({s:Chat.rec.mr.state,p:Chat.rec.paused,t:Chat.typ,txt:document.querySelector('.chat-rec span').textContent,ic:document.querySelector('[data-ch=rpause]').textContent})")
+    check('إيقاف التسجيل مؤقتاً: الحالة والأيقونة', r['s']=='paused' and r['p'] and r['t']==0 and r['ic']=='🎙' and 'متوقف' in r['txt'], str(r))
+    m1=page.evaluate("Chat.recMs(Chat.rec)"); page.wait_for_timeout(1500); m2=page.evaluate("Chat.recMs(Chat.rec)")
+    check('لا تُحتسب مدة الإيقاف', m2-m1<50, f'{m1} {m2}')
+    page.click('[data-ch=rpause]'); page.wait_for_timeout(300)
+    check('استئناف التسجيل', page.evaluate("Chat.rec.mr.state")=='recording' and page.evaluate("Chat.typ")==2)
+    page.click('[data-ch=rsend]'); page.wait_for_function("document.querySelectorAll('#chat-msgs .chat-m.me:not(.tmp)').length==2", timeout=15000)
+    check('المقطع المسجَّل بإيقاف/استئناف يُرسل مقطعاً واحداً', page.evaluate("document.querySelectorAll('#chat-msgs .chat-m.me audio, #chat-msgs .chat-m.me [data-ch=play]').length")>=1)
+    check('إرسال رسالة يظهر دون تكرار', page.locator('#chat-msgs .chat-m').count()==3)
     rr=api('/v1/dm?with=%d'%A['id'],'GET',None,tb); check('وصلت للصديق', any(m['text']=='وعليكم السلام' for m in rr['msgs']))
     page.wait_for_timeout(3200); check('إيصال القراءة ✓✓ بعد قراءة الصديق', '✓✓' in page.inner_text('#chat-msgs'))
     page.evaluate("history.back()"); page.wait_for_timeout(500)

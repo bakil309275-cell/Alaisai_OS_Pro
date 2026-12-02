@@ -16,6 +16,12 @@ const SCOPE = /^(platform|group:\d{1,12}|addon:[^,<>"'\\%_]{1,80})$/u; // جهة
 const CHUNK = 262144, LIM = { d1: 8 * 1048576, r2: 100 * 1048576 }, QUOTA = { d1: 40 * 1048576, r2: 1024 * 1048576 };
 const BAD_EXT = /\.(exe|msi|bat|cmd|com|scr|pif|vbs|vbe|js|jse|wsf|wsh|ps1|psm1|jar|apk|dll|lnk|hta|html?|xhtml|svg|php|sh)$/i; // ملفات تنفيذية ونصوص تُشغَّل في المتصفح: ممنوعة
 const SAFE_VIEW = /^(image\/(jpeg|png|webp|gif)|video\/(mp4|webm|ogg)|audio\/(mpeg|ogg|wav|webm|mp4|aac)|application\/pdf)$/;
+// منع فيديوهات المنصات الأخرى (تيك توك، إنستغرام… ): نبحث في اسم الملف وفي بيانات رأس/ذيل الملف عن بصمات المنصات ومحمّلاتها
+const BRAND_META = /(tiktok|douyin|bytedance|musical\.ly|zhiliaoapp|snssdk|kuaishou|likee|snapchat|instagram|youtube|youtu\.be|yt-dlp|youtube-dl|facebook|fb_video)/i;
+const BRAND_NAME = /(tiktok|douyin|snaptik|ssstik|tikmate|musicaldown|savefrom|ssinstagram|snapinsta|igram|y2mate|snapchat|likee|kuaishou|yt1s|9xbuddy|savetik|tikwm)/i;
+const BRAND_MSG = 'يبدو أن هذا الفيديو منزَّل من منصة أخرى (شعار/علامة مائية/بيانات). لا يُسمح بنشر محتوى منصات أخرى حفاظاً على حقوق أصحابه وسياسات تلك المنصات؛ انشر فيديو من تصويرك أو تملّك حقوقه.';
+const aiOn = (env) => !!(env.AI && env.SCAN_MODEL);
+const brandHit = (name, bytes) => { if (BRAND_NAME.test(name || '')) return 'name'; if (bytes && bytes.length) { let t = ''; try { t = new TextDecoder('latin1').decode(bytes); } catch (_) { return ''; } if (BRAND_META.test(t)) return 'meta'; } return ''; };
 const FID = /^[0-9a-f]{32}$/;
 const KINDS_U = ['person', 'business', 'company', 'pro'];
 const HTTPS = /^https:\/\/[^\s"'<>]{4,300}$/;
@@ -24,6 +30,7 @@ const MIGRATE = [
   'ALTER TABLE users ADD COLUMN frozen INTEGER DEFAULT 0', 'ALTER TABLE users ADD COLUMN email TEXT', 'ALTER TABLE users ADD COLUMN phone TEXT', 'ALTER TABLE users ADD COLUMN bio TEXT', 'ALTER TABLE users ADD COLUMN av TEXT',
   'ALTER TABLE users ADD COLUMN avts INTEGER DEFAULT 0', 'ALTER TABLE users ADD COLUMN links TEXT', 'ALTER TABLE users ADD COLUMN kind TEXT', 'ALTER TABLE users ADD COLUMN showc INTEGER DEFAULT 0',
   "ALTER TABLE posts ADD COLUMN scopes TEXT DEFAULT ',platform,'",
+  'ALTER TABLE files ADD COLUMN scan INTEGER DEFAULT 0',
 ];
 const TABLES = [
   'CREATE TABLE IF NOT EXISTS udev (uid INTEGER, did TEXT, label TEXT, ok INTEGER DEFAULT 1, ts INTEGER, last INTEGER, PRIMARY KEY (uid, did))',
@@ -85,7 +92,7 @@ const r2on = async (env) => !!env.FILES && ((await one(env, "SELECT v FROM cfg W
 async function withFiles(env, list, uid, out) {
   for (const m of Array.isArray(list) ? list : []) {
     if (out.length >= 4) break; if (!m || m.t !== 'file' || !FID.test(m.id || '')) continue;
-    const f = await one(env, 'SELECT id, name, type, size, mode FROM files WHERE id = ? AND uid = ? AND done = 1 AND post = 0', m.id, uid); if (f) { const o = { t: 'file', id: f.id, name: f.name, type: f.type, size: f.size, mode: f.mode }; if (/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]{100,45000}$/.test(m.poster || '')) o.poster = m.poster; if (+m.ar >= 0.2 && +m.ar <= 5) o.ar = Math.round(+m.ar * 1000) / 1000; out.push(o); }
+    const f = await one(env, 'SELECT id, name, type, size, mode, scan FROM files WHERE id = ? AND uid = ? AND done = 1 AND post = 0', m.id, uid); if (f && /^video\//.test(f.type) && aiOn(env) && f.scan !== 1) { out.blocked = true; continue; } if (f) { const o = { t: 'file', id: f.id, name: f.name, type: f.type, size: f.size, mode: f.mode }; if (/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]{100,45000}$/.test(m.poster || '')) o.poster = m.poster; if (+m.ar >= 0.2 && +m.ar <= 5) o.ar = Math.round(+m.ar * 1000) / 1000; out.push(o); }
   } return out;
 }
 const dropFiles = async (env, post) => {
@@ -759,6 +766,7 @@ async function platform(req, env, p, u, c) {
     const me = await who(req, env, c); if (!me) return J({ error: 'سجّل الدخول أولاً' }, 401);
     const b = await body(req, 700000); if (!b) return J({ error: 'bad' }, 400);
     const text = str(b.text, 3000), link = /^https?:\/\/[^\s"'<>]{4,300}$/.test(b.link || '') ? b.link : '', md = await withFiles(env, b.media, me.id, media(b.media));
+    if (md.blocked) return J({ error: 'يلزم اكتمال فحص الفيديو قبل النشر؛ أعد رفعه' }, 400);
     if (!text && !md.length) return J({ error: 'empty' }, 400);
     if ((await one(env, 'SELECT COUNT(*) n FROM posts WHERE uid = ? AND ts > ?', me.id, now - 3600000)).n >= 10) return J({ error: 'rate' }, 429);
     const sc = scopesOf(b.scopes), gm = /^group:(\d+)$/.exec(sc[0]); if (gm && !(await member(env, +gm[1], me.id))) return J({ error: 'لست عضواً في هذه المجموعة' }, 403);
@@ -883,6 +891,10 @@ async function platform(req, env, p, u, c) {
     const b = await body(req, 4000); if (!b) return J({ error: 'bad' }, 400); const mode = (await r2on(env)) ? 'r2' : 'd1', size = Math.floor(+b.size);
     const name = str(b.name, 120).replace(/[\\\\/:*?"<>|\x00-\x1f]/g, '_') || 'file', type = /^[\w.+-]{1,60}\/[\w.+-]{1,80}$/.test(b.type || '') ? b.type : 'application/octet-stream';
     if (BAD_EXT.test(name)) return J({ error: 'نوع الملف غير مسموح (ملفات تنفيذية أو صفحات ويب)' }, 400);
+    if (/^video\//.test(type)) {
+      if (b.own !== true) return J({ error: 'يلزم الإقرار بأن الفيديو من تصويرك أو تملك حقوقه', own: true }, 400);
+      if (brandHit(name)) { await flag(env, c, { uid: me.id, ip: '', kind: 'brand', sev: 1, sugg: 'watch', text: 'محاولة رفع فيديو باسم ملف يدل على منصة أخرى: ' + name, note: 'اسم الملف' }); return J({ error: BRAND_MSG, brand: true }, 422); }
+    }
     if (!(size > 0) || size > LIM[mode]) return J({ error: 'الحد الأقصى للملف ' + Math.round(LIM[mode] / 1048576) + ' ميغابايت' + (mode === 'd1' ? ' (يزيد بربط R2)' : '') }, 413);
     for (const o of await rows(env, 'SELECT id, mode FROM files WHERE post = 0 AND ts < ? LIMIT 20', now - 86400000)) { await q(env, 'DELETE FROM fchunks WHERE fid = ?', o.id).run(); if (o.mode === 'r2' && env.FILES) { try { await env.FILES.delete('f/' + o.id); } catch (_) { /* لا شيء */ } } await q(env, 'DELETE FROM files WHERE id = ?', o.id).run(); } // تنظيف المرفوعات اليتيمة
     if ((await one(env, 'SELECT COUNT(*) n FROM files WHERE uid = ? AND ts > ?', me.id, now - 3600000)).n >= 30) return J({ error: 'rate' }, 429);
@@ -890,6 +902,41 @@ async function platform(req, env, p, u, c) {
     const id = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join(''), chunks = Math.ceil(size / CHUNK);
     await q(env, 'INSERT INTO files (id, uid, name, type, size, chunks, mode, done, post, ts) VALUES (?,?,?,?,?,?,?,0,0,?)', id, me.id, name, type, size, chunks, mode, now).run();
     return J({ ok: true, id, mode, chunk: CHUNK, chunks, name, type, size });
+  }
+  // فحص رأس/ذيل الملف المرفوع بحثاً عن بصمات منصات أخرى؛ عند الاشتباه يُحذف الملف ويُسجَّل رصد للمالك
+  const brandReject = async (me, f, why) => {
+    await q(env, 'DELETE FROM fchunks WHERE fid = ?', f.id).run(); if (f.mode === 'r2' && env.FILES) { try { await env.FILES.delete('f/' + f.id); } catch (_) { /* لا شيء */ } } await q(env, 'DELETE FROM files WHERE id = ?', f.id).run();
+    await flag(env, c, { uid: me.id, ip: '', kind: 'brand', sev: 1, sugg: 'watch', text: 'رُفض فيديو يحمل بصمة منصة أخرى (' + why + '): ' + f.name, note: 'منع تلقائي' });
+    return J({ error: BRAND_MSG, brand: true }, 422);
+  };
+  const headTail = async (f) => {
+    const N = 262144; try {
+      if (f.mode === 'r2' && env.FILES) { const a = await env.FILES.get('f/' + f.id, { range: { offset: 0, length: N } }), b2 = f.size > N ? await env.FILES.get('f/' + f.id, { range: { suffix: N } }) : null; const rd = async (o) => (o ? new Uint8Array(await new Response(o.body).arrayBuffer()) : new Uint8Array(0)); const x = await rd(a), y = await rd(b2); return [x.slice(0, N), y.slice(-N)]; }
+      const first = await one(env, 'SELECT data FROM fchunks WHERE fid = ? AND n = 0', f.id), last = await one(env, 'SELECT data FROM fchunks WHERE fid = ? AND n = ?', f.id, f.chunks - 1);
+      return [first ? fdec(first.data) : new Uint8Array(0), last ? fdec(last.data) : new Uint8Array(0)];
+    } catch (_) { return [new Uint8Array(0), new Uint8Array(0)]; }
+  };
+  const vidDone = async (me, f) => { if (!/^video\//.test(f.type)) return null; const [h, t] = await headTail(f); const w = brandHit('', h) || brandHit('', t); return w ? brandReject(me, f, w) : null; };
+  // فحص بصري اختياري بالذكاء الاصطناعي (يعمل عند ربط Workers AI وضبط SCAN_MODEL): العميل يرسل ≤3 إطارات مصغّرة
+  mm = /^\/v1\/files\/([0-9a-f]{32})\/scan$/.exec(p);
+  if (mm && m === 'POST') {
+    const me = await who(req, env, c); if (!me) return J({ error: 'سجّل الدخول أولاً' }, 401);
+    const f = await one(env, 'SELECT * FROM files WHERE id = ? AND uid = ? AND done = 1 AND post = 0', mm[1], me.id); if (!f) return J({ error: 'not found' }, 404);
+    if (!/^video\//.test(f.type)) return J({ ok: true, ai: false });
+    if (!aiOn(env)) return J({ ok: true, ai: false });
+    const b = await body(req, 400000); const fr = (b && Array.isArray(b.frames) ? b.frames : []).slice(0, 3).filter((x) => typeof x === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]{100,120000}$/.test(x));
+    if (!fr.length) return J({ error: 'لا إطارات للفحص' }, 400);
+    let hit = false, ran = 0;
+    for (const x of fr) {
+      try {
+        const bin = atob(x.split(',')[1]), img = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) img[i] = bin.charCodeAt(i);
+        const r = await env.AI.run(env.SCAN_MODEL, { image: [...img], prompt: 'Does this video frame show a watermark, username overlay, or logo of another social media app or website (for example TikTok, Instagram, YouTube, Snapchat, Facebook, Likee)? Answer with exactly YES or NO.', max_tokens: 8 });
+        ran++; const t = String((r && (r.description || r.response || r.result)) || ''); if (/^\s*yes\b/i.test(t)) { hit = true; break; }
+      } catch (_) { /* إطار تعذّر فحصه */ }
+    }
+    if (hit) return brandReject(me, f, 'فحص بصري');
+    if (!ran) return J({ ok: true, ai: false });
+    await q(env, 'UPDATE files SET scan = 1 WHERE id = ?', f.id).run(); return J({ ok: true, ai: true });
   }
   mm = /^\/v1\/files\/([0-9a-f]{32})(?:\/(up|done|\d{1,5}))?$/.exec(p);
   if (mm && m === 'POST') {
@@ -899,11 +946,13 @@ async function platform(req, env, p, u, c) {
       if (f.mode !== 'r2' || !env.FILES) return J({ error: 'bad' }, 400); if (+req.headers.get('content-length') !== f.size) return J({ error: 'الحجم لا يطابق' }, 400);
       await env.FILES.put('f/' + f.id, req.body, { httpMetadata: { contentType: f.type } }); const h = await env.FILES.head('f/' + f.id);
       if (!h || h.size !== f.size) { try { await env.FILES.delete('f/' + f.id); } catch (_) { /* لا شيء */ } return J({ error: 'لم يكتمل الرفع' }, 400); }
+      { const rj = await vidDone(me, f); if (rj) return rj; }
       await q(env, 'UPDATE files SET done = 1 WHERE id = ?', f.id).run(); return J({ ok: true, file: { id: f.id, name: f.name, type: f.type, size: f.size, mode: f.mode } });
     }
     if (f.mode !== 'd1') return J({ error: 'bad' }, 400);
     if (mm[2] === 'done') {
       if ((await one(env, 'SELECT COUNT(*) n FROM fchunks WHERE fid = ?', f.id)).n !== f.chunks) return J({ error: 'قطع ناقصة' }, 400);
+      { const rj = await vidDone(me, f); if (rj) return rj; }
       await q(env, 'UPDATE files SET done = 1 WHERE id = ?', f.id).run(); return J({ ok: true, file: { id: f.id, name: f.name, type: f.type, size: f.size, mode: f.mode } });
     }
     const n = +mm[2]; if (!(n >= 0 && n < f.chunks)) return J({ error: 'bad' }, 400);

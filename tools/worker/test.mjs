@@ -177,7 +177,7 @@ await t('رفع ملف كبير على D1 قطعاً ثم نشره وتنزيل�
   assert.equal((await call('/v1/files', { method: 'POST', auth: U.t, body: { name: 'virus.exe', size: 10 } })).s, 400, 'exe ممنوع');
   assert.equal((await call('/v1/files', { method: 'POST', auth: U.t, body: { name: 'page.html', size: 10 } })).s, 400, 'html ممنوع');
   assert.equal((await call('/v1/files', { method: 'POST', auth: U.t, body: { name: 'big.mp4', size: 9 * 1048576 } })).s, 413, 'فوق حد D1');
-  const data = new Uint8Array(600000).map((_, i) => i % 251); const init = await call('/v1/files', { method: 'POST', auth: U.t, body: { name: 'عرض المنتجات.mp4', type: 'video/mp4', size: data.length } });
+  const data = new Uint8Array(600000).map((_, i) => i % 251); const init = await call('/v1/files', { method: 'POST', auth: U.t, body: { name: 'عرض المنتجات.mp4', type: 'video/mp4', size: data.length, own: true } });
   assert.equal(init.s, 200); assert.equal(init.j.mode, 'd1'); assert.equal(init.j.chunks, 3);
   assert.equal((await raw('/v1/files/' + init.j.id + '/0', { method: 'POST', auth: U.t, body: data.slice(0, 100) })).status, 400, 'حجم قطعة خاطئ');
   assert.equal((await call('/v1/files/' + init.j.id + '/done', { method: 'POST', auth: U.t })).s, 400, 'قطع ناقصة');
@@ -211,7 +211,7 @@ await t('رفع R2: ملف حتى 100MB، بث Range، تنزيل آمن للأ�
   r = await call2('/v1/files/' + init.id + '/up', { method: 'POST', auth: U.t, body: buf, headers: { 'content-length': String(buf.length) } }); assert.equal(r.status, 200);
   const pr = await (await call2('/v1/posts', { method: 'POST', auth: U.t, body: json({ text: 'مستند', media: [{ t: 'file', id: init.id }], scopes: ['platform'] }) })).json(); assert.ok(pr.ok);
   r = await call2('/v1/files/' + init.id); assert.equal(r.status, 200); assert.match(r.headers.get('content-disposition'), /^attachment/); assert.equal(r.headers.get('content-type'), 'application/octet-stream'); assert.equal(r.headers.get('x-content-type-options'), 'nosniff'); assert.equal((await r.arrayBuffer()).byteLength, 3000);
-  const vi = await (await call2('/v1/files', { method: 'POST', auth: U.t, body: json({ name: 'v.mp4', type: 'video/mp4', size: 1000 }) })).json(); await call2('/v1/files/' + vi.id + '/up', { method: 'POST', auth: U.t, body: Buffer.alloc(1000, 1), headers: { 'content-length': '1000' } });
+  const vi = await (await call2('/v1/files', { method: 'POST', auth: U.t, body: json({ name: 'v.mp4', type: 'video/mp4', size: 1000, own: true }) })).json(); await call2('/v1/files/' + vi.id + '/up', { method: 'POST', auth: U.t, body: Buffer.alloc(1000, 1), headers: { 'content-length': '1000' } });
   r = await call2('/v1/files/' + vi.id, { headers: { range: 'bytes=0-99' } }); assert.equal(r.status, 206); assert.equal(r.headers.get('content-range'), 'bytes 0-99/1000'); assert.equal(r.headers.get('content-type'), 'video/mp4'); assert.match(r.headers.get('content-disposition'), /^inline/);
   const left = await call2('/v1/files/' + vi.id, { method: 'DELETE', auth: U.t }); assert.equal(left.status, 200, 'ملف غير منشور يُحذف'); assert.ok(!E2.FILES.m.has('f/' + vi.id));
   await call2('/v1/posts/' + pr.id, { method: 'DELETE', auth: U.t }); assert.ok(!E2.FILES.m.has('f/' + init.id), 'حُذف من R2 مع المنشور');
@@ -415,4 +415,25 @@ await t('بحث المالك الشامل: حسابات وطلبات وحارس 
   r = (await call('/v1/admin/search?q=', O)).j; assert.equal(r.users.length + r.subs.length, 0, 'بحث فارغ');
 });
 
+await t('منع فيديوهات المنصات الأخرى: إقرار + اسم + بصمة رأس/ذيل + فحص بصري بالذكاء', async () => {
+  const U = await reg('brand@x.com', 'ناشر');
+  const vid = (name, extra) => call('/v1/files', { method: 'POST', auth: U.t, body: Object.assign({ name, type: 'video/mp4', size: 400 }, extra) });
+  let r = await vid('a.mp4', {}); assert.equal(r.s, 400, 'بلا إقرار ملكية'); assert.equal(r.j.own, true);
+  r = await vid('tiktok_7123456.mp4', { own: true }); assert.equal(r.s, 422, 'اسم ملف تيك توك'); assert.equal(r.j.brand, true);
+  r = await vid('snaptik_video.mp4', { own: true }); assert.equal(r.s, 422, 'محمّل تيك توك');
+  const up = async (bytes) => { const i = await vid('mine.mp4', { own: true, size: bytes.length }); assert.equal(i.s, 200); await raw('/v1/files/' + i.j.id + '/0', { method: 'POST', auth: U.t, body: bytes }); const d = await call('/v1/files/' + i.j.id + '/done', { method: 'POST', auth: U.t }); return { id: i.j.id, d }; };
+  const clean = new Uint8Array(400).fill(7); let x = await up(clean); assert.equal(x.d.s, 200, 'فيديو نظيف يُقبل');
+  const dirty = new Uint8Array(400).fill(7); dirty.set(new TextEncoder().encode('com.zhiliaoapp.musically'), 100); x = await up(dirty); assert.equal(x.d.s, 422, 'بصمة تيك توك في البيانات'); assert.equal(x.d.j.brand, true);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM files WHERE id = ?').get(x.id).n, 0, 'الملف المحجوب حُذف');
+  assert.ok(sql.prepare("SELECT COUNT(*) n FROM cflags WHERE kind = 'brand'").get().n >= 3, 'سُجّل رصد للمالك');
+  // الفحص البصري: بلا ربط AI لا يمنع النشر؛ معه يلزم المرور ويُحجب الإيجابي
+  const ok = await up(clean); r = await call('/v1/files/' + ok.id + '/scan', { method: 'POST', auth: U.t, body: { frames: [] } }); assert.equal(r.j.ai, false, 'AI غير مربوط');
+  const E3 = Object.assign({}, env, { SCAN_MODEL: 'm', AI: { run: async (_m, inp) => ({ description: inp.image.length === 150 ? 'YES' : 'NO' }) } });
+  const c3 = async (path, o = {}) => { const rs = await W.fetch(new Request('https://w.test' + path, { method: o.method || 'GET', body: o.body ? JSON.stringify(o.body) : undefined, headers: Object.assign({ authorization: 'Bearer ' + U.t }, o.body ? { 'content-type': 'application/json' } : {}) }), E3); return { s: rs.status, j: await rs.json().catch(() => ({})) }; };
+  const jpg = (n) => 'data:image/jpeg;base64,' + Buffer.from(new Uint8Array(n).fill(3)).toString('base64');
+  const a = await up(clean); const pr = await c3('/v1/posts', { method: 'POST', body: { text: 'x', media: [{ t: 'file', id: a.id }] } }); assert.equal(pr.s, 400, 'مع AI: لا نشر قبل الفحص');
+  r = await c3('/v1/files/' + a.id + '/scan', { method: 'POST', body: { frames: [jpg(300)] } }); assert.equal(r.s, 200); assert.equal(r.j.ai, true);
+  const pr2 = await c3('/v1/posts', { method: 'POST', body: { text: 'x', media: [{ t: 'file', id: a.id }] } }); assert.equal(pr2.s, 200, 'بعد الفحص ينشر');
+  const b = await up(clean); r = await c3('/v1/files/' + b.id + '/scan', { method: 'POST', body: { frames: [jpg(150)] } }); assert.equal(r.s, 422, 'علامة مائية مرصودة بالذكاء'); assert.equal(r.j.brand, true);
+});
 console.log(`\n${n} اختبار ناجح`); process.exit(bad ? 1 : 0);

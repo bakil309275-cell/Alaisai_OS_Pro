@@ -70,7 +70,7 @@ try:
     # ---------- الفيديو: إغلاق السابق عند المرور للتالي (حساب جديد غير المجمَّد)
     c4=newctx(br); d=c4.new_page(); opencomm(d); d.click('.comm-tab[data-v=me]'); d.click('[data-c=regtoggle]'); d.fill('input[name=name]','سامي'); d.fill('input[name=ident]','sami@x.com'); d.fill('input[name=password]','secret-pass-1'); d.click('.comm-form button[type=submit]'); d.wait_for_selector('.comm-fbar')
     for t in ['الفيديو الأول','الفيديو الثاني']:
-        d.click('.comm-fbar [data-c=compose]'); d.wait_for_selector('form[data-f=post]'); d.click('[data-ddt=dest]'); d.check('input[data-dk=platform]'); d.click('[data-ddt=dest]'); d.set_input_files('input[name=file]','/tmp/t_e2e19.webm'); d.wait_for_selector('.comm-th img', timeout=25000)
+        d.click('.comm-fbar [data-c=compose]'); d.wait_for_selector('form[data-f=post]'); d.click('[data-ddt=dest]'); d.check('input[data-dk=platform]'); d.click('[data-ddt=dest]'); d.set_input_files('input[name=file]','/tmp/t_e2e19.webm'); d.wait_for_selector('#dialog-root button[type=submit]'); d.click('#dialog-root button[type=submit]'); d.wait_for_selector('.comm-th img', timeout=25000)
         d.fill('textarea[name=text]',t); d.click('.comm-form button[type=submit]'); d.wait_for_selector('.comm-dchip'); d.click('[data-c=go][data-v=feed]'); d.wait_for_selector('.comm-fbar')
     d.click('[data-c=filter][data-k=vid]'); d.wait_for_function("document.querySelectorAll('.comm-vp, video.comm-vid').length>=2", timeout=15000)
     check('فلتر الفيديو يعرض الفيديوهات', d.locator('.comm-vp, video.comm-vid').count()>=2)

@@ -85,8 +85,7 @@
       setTimeout(gsync, 5000); let hiddenAt = 0;
       document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 5 * 60000) gsync(); });
       window.addEventListener('online', () => setTimeout(gsync, 1500));
-      window.addEventListener('online', () => this.checkNetwork());
-      window.addEventListener('offline', () => this.checkNetwork());
+      this.netWatch();
       window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); this.installPrompt = e; this.updateInstallBtn(); });
       window.addEventListener('appinstalled', () => { this.installPrompt = null; this.updateInstallBtn(); UI.toast('✅ تم تثبيت التطبيق', 'success'); });
       this.updateInstallBtn();
@@ -248,8 +247,21 @@
     },
     checkNetwork() {
       const dot = document.getElementById('sync-indicator'); if (!dot) return;
-      dot.classList.toggle('online', navigator.onLine);
-      dot.title = navigator.onLine ? 'متصل بالإنترنت' : 'غير متصل - وضع العمل دون اتصال نشط';
+      const on = Control.net.ok;
+      dot.classList.toggle('online', on); dot.classList.toggle('offline', !on);
+      dot.title = on ? 'متصل بالإنترنت' : 'غير متصل - وضع العمل دون اتصال نشط';
+      dot.setAttribute('aria-label', on ? 'حالة الاتصال: متصل' : 'حالة الاتصال: غير متصل');
+    },
+    netWatch() {
+      Control.netOn((ok) => {
+        this.checkNetwork();
+        const C = window.Community; if (!C || !C.sheet) return; C.nav();
+        if (ok && (C.snapTs || C.conn === 'err') && C.view === 'feed') C.load(); // عاد الاتصال: حدّث بدل اللقطة القديمة
+      });
+      const chk = () => Control.netCheck().then(() => this.checkNetwork());
+      window.addEventListener('online', chk); window.addEventListener('offline', chk);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) chk(); });
+      setInterval(() => { if (!document.hidden) chk(); }, 30000); setTimeout(chk, 1500);
     },
 
     registerServiceWorker() {

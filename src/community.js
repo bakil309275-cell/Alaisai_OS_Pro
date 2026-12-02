@@ -58,7 +58,7 @@
       const tabs = (this.st.user ? [TABS[0], TABS[1], ['chat', '💬', 'الأصدقاء'], TABS[2], TABS[3]] : TABS).concat(this.owner ? [['owner', '🛡', 'المالك'], ['osearch', '🔎', 'بحث']] : []), un = window.Chat ? Chat.total() : 0;
       n.innerHTML = tabs.map(([k, i, l]) => `<button type="button" class="comm-tab" data-c="${k === 'osearch' ? 'osearch' : 'go'}" data-v="${k}" aria-current="${k === main}">${i}<span>${l}</span>${k === 'chat' && un ? `<b class="chat-un" aria-label="${un} رسائل غير مقروءة">${un}</b>` : ''}</button>`).join('');
       const hd = this.sheet && this.sheet.querySelector('.comm-head strong'); if (hd) hd.textContent = this.ctx ? '💬 مجتمع ' + this.ctx.name : '💬 منصة العيسائي';
-      const c = document.getElementById('comm-chip'); if (c) { const m = { ok: ['🟢 متصل', 'ok'], err: ['🔴 غير متصل', 'err'], off: ['⚪ غير مفعّلة', 'off'], load: ['⏳ جارٍ الاتصال', 'off'] }[this.conn]; c.textContent = m[0]; c.dataset.s = m[1]; }
+      const c = document.getElementById('comm-chip'); if (c) { const m = (this.conn === 'ok' && (!Control.net.ok || this.snapTs)) ? ['🌸 غير متصل', 'pink'] : { ok: ['🟢 متصل', 'ok'], err: ['🔴 تعذّر الاتصال', 'err'], off: ['⚪ غير مفعّلة', 'off'], load: ['⏳ جارٍ الاتصال', 'off'] }[this.conn]; c.textContent = m[0]; c.dataset.s = m[1]; }
     },
     // ---------- البيانات ----------
     snapKey() { return this.scope + '|' + this.filter; },
@@ -150,9 +150,32 @@
       return new Blob(parts, { type: meta.type });
     },
     async fileMeta(id) { const x = await Control.fetchApi('/v1/files/' + id + '?meta=1', {}, 15000); if (!x || !x.r.ok) return null; return x.r.json().catch(() => null); },
+    // ---------- منع فيديوهات المنصات الأخرى (تيك توك وغيرها): إقرار + فحص محلي + فحص بصري عند توفّره ----------
+    BRAND_MSG: 'يبدو أن هذا الفيديو منزَّل من منصة أخرى (شعار/علامة مائية/بيانات). لا يُسمح بنشر محتوى منصات أخرى حفاظاً على حقوق أصحابه وسياسات تلك المنصات؛ انشر فيديو من تصويرك أو تملّك حقوقه.',
+    async brandLocal(f) {
+      if (/(tiktok|douyin|snaptik|ssstik|tikmate|musicaldown|savefrom|ssinstagram|snapinsta|igram|y2mate|snapchat|likee|kuaishou|yt1s|9xbuddy|savetik|tikwm)/i.test(f.name || '')) return true;
+      try { const N = 262144, dec = new TextDecoder('latin1'), re = /(tiktok|douyin|bytedance|musical\.ly|zhiliaoapp|snssdk|kuaishou|likee|snapchat|instagram|youtube|youtu\.be|yt-dlp|youtube-dl|facebook|fb_video)/i; const h = dec.decode(new Uint8Array(await f.slice(0, N).arrayBuffer())), t = f.size > N ? dec.decode(new Uint8Array(await f.slice(-N).arrayBuffer())) : ''; return re.test(h) || re.test(t); } catch (_) { return false; }
+    },
+    /** ≤3 إطارات مصغّرة (15% و50% و85%) لفحص الشعارات والعلامات المائية على الخادم */
+    framesOf(file) {
+      return new Promise((res) => {
+        const v = document.createElement('video'), url = URL.createObjectURL(file), out = []; let done = false, k = 0; const P = [0.15, 0.5, 0.85];
+        const fin = () => { if (done) return; done = true; URL.revokeObjectURL(url); res(out); };
+        v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url; setTimeout(fin, 15000); v.onerror = fin;
+        const seek = () => { if (k >= P.length) return fin(); try { v.currentTime = Math.max(0, (v.duration || 1) * P[k]); } catch (_) { fin(); } };
+        v.onloadeddata = seek;
+        v.onseeked = () => { try { const w = Math.min(320, v.videoWidth), h = Math.round(w * v.videoHeight / v.videoWidth), c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(v, 0, 0, w, h); let q = 0.7, d = c.toDataURL('image/jpeg', q); while (d.length > 90000 && q > 0.2) { q -= 0.15; d = c.toDataURL('image/jpeg', q); } if (d.length <= 110000) out.push(d); } catch (_) { /* إطار تالف */ } k++; seek(); };
+      });
+    },
+    /** يعيد true إن حجب الخادم الفيديو بصرياً (ويكون قد حذفه) */
+    async scanVideo(file, att) {
+      const fr = await this.framesOf(file); if (!fr.length) return false;
+      const x = await Control.fetchApi('/v1/files/' + att.id + '/scan', { method: 'POST', headers: { Authorization: 'Bearer ' + this.st.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ frames: fr }) }, 60000);
+      return !!(x && x.r.status === 422);
+    },
     /** يرفع ملفاً: init ثم قطع (D1) أو رفع مباشر (R2). يعيد وصف المرفق أو يرمي خطأً مقروءاً */
     async upload(file, onp) {
-      const init = await this.call('/v1/files', { method: 'POST', body: { name: file.name || 'file', type: file.type || 'application/octet-stream', size: file.size } });
+      const init = await this.call('/v1/files', { method: 'POST', body: { name: file.name || 'file', type: file.type || 'application/octet-stream', size: file.size, own: /^video\//.test(file.type || '') ? true : undefined } });
       if (!init) throw new Error('لا اتصال بالخادم'); if (!init.ok) throw new Error(init.error || 'تعذّر الرفع');
       const hd = { Authorization: 'Bearer ' + this.st.token };
       if (init.mode === 'r2') {
@@ -329,8 +352,15 @@
       f.elements.file.onchange = async () => {
         keep(); const fl = f.elements.file.files[0]; f.elements.file.value = ''; if (!fl) return;
         if (d.media.length >= 4) return UI.toast('الحد 4 مرفقات', 'warn'); if (!this.st.user) return UI.toast('سجّل الدخول لرفع الملفات', 'warn');
+        const isV = /^video\//.test(fl.type);
+        if (isV) {
+          if (!(await UI.confirm('أقرّ بأن هذا الفيديو من تصويري أو أملك حقوق نشره، وأنه ليس منزَّلاً من تيك توك أو إنستغرام أو يوتيوب أو أي منصة أخرى ولا يحمل شعاراً أو علامة مائية لها. سيُفحص الفيديو وقد يُرفض تلقائياً.', { title: '🎬 إقرار ملكية الفيديو', okText: 'أقرّ وأتابع', danger: false }))) return;
+          if (await this.brandLocal(fl)) return UI.toast('🚫 ' + this.BRAND_MSG, 'error', 9000);
+        }
         const st = document.getElementById('cm-up'); st.hidden = false; st.textContent = '⏳ جارٍ رفع «' + fl.name + '» 0%'; this.uploading = true;
-        try { const pst = /^video\//.test(fl.type) ? await this.posterOf(fl) : null; const att = await this.upload(fl, (x) => { st.textContent = '⏳ جارٍ رفع «' + fl.name + '» ' + Math.round(x * 100) + '%'; }); if (pst) Object.assign(att, pst); d.media.push(att); UI.toast('✅ تم رفع الملف', 'success'); }
+        try { const pst = isV ? await this.posterOf(fl) : null; const att = await this.upload(fl, (x) => { st.textContent = '⏳ جارٍ رفع «' + fl.name + '» ' + Math.round(x * 100) + '%'; });
+          if (isV) { st.textContent = '🔎 جارٍ فحص الفيديو…'; if (await this.scanVideo(fl, att)) { this.uploading = false; st.hidden = true; return UI.toast('🚫 ' + this.BRAND_MSG, 'error', 9000); } }
+          if (pst) Object.assign(att, pst); d.media.push(att); UI.toast('✅ تم رفع الملف', 'success'); }
         catch (er) { UI.toast(er.message || 'تعذّر الرفع', 'error', 6000); } this.uploading = false; if (this.sheet && this.view === 'compose') this.render();
       };
       f.onsubmit = async (e) => {

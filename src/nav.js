@@ -128,8 +128,6 @@
       if (dr) new MutationObserver((ms) => ms.forEach((m) => { m.addedNodes.forEach((n) => { if (n.classList && n.classList.contains('dialog-overlay')) add(n, (el) => this.closeOverlay(el)); }); m.removedNodes.forEach(gone); })).observe(dr, { childList: true });
       new MutationObserver((ms) => ms.forEach((m) => {
         m.addedNodes.forEach((n) => { if (n.classList && n.classList.contains('comm-sheet')) add(n, () => { if (window.Community) Community.close(); else n.remove(); return !n.isConnected; }); });
-        // عرض الفيديو بملء الشاشة: الرجوع يغلقه أولاً
-        m.addedNodes.forEach((n) => { if (n.classList && n.classList.contains('vr-ov')) add(n, () => { if (window.Vid && Vid.closeReels) Vid.closeReels(); else n.remove(); return !n.isConnected; }); });
         // نافذة المساعد (كلود): الرجوع يغلقها أولاً ولا يظهر سؤال الخروج إلا من سطح المكتب
         m.addedNodes.forEach((n) => { if (n.classList && n.classList.contains('cl-win')) add(n, () => { if (window.ClaudeAI) ClaudeAI.close(); else n.remove(); return !n.isConnected; }); });
         m.removedNodes.forEach(gone);

@@ -3,7 +3,7 @@
  *  • تحميل مسبق ذكي: دفعة (20 مقطعاً افتراضياً) تبدأ بالأخف حجماً فيجهز الأول فوراً وتكتمل البقية أثناء المشاهدة.
  *  • ذاكرة مؤقتة على الجهاز (Cache Storage): تُحذف الأقدم تلقائياً فوق الحد (50–80 مقطعاً) ولا تنزل عن 50 مقطعاً،
  *    والمقاطع «المثبّتة» محفوظة دائماً ولا تُحسب. نسخة من آخر قائمة منشورات للتصفح دون اتصال.
- *  • ملء الشاشة مع التمرير للمقطع التالي (مثل الريلز) وأدوات تفاعل: إعجاب، تعليق، مشاركة، تنزيل، سرعة، تثبيت للمشاهدة دون إنترنت.
+ *  • ملء الشاشة: أدوات المتصفح الأصلية فقط، ويستمر نفس عنصر التشغيل (لا تشغيل ثانٍ ولا صوت مزدوج)؛ اسحب للأعلى/الأسفل للمقطع التالي/السابق.
  *  • الجودة: الملف المرفوع واحد، فخيار «الجودة» هنا يضبط سلوك التشغيل والتحميل (توفير بيانات / تلقائي / أعلى جودة). */
 (function () {
   'use strict';
@@ -12,20 +12,8 @@
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (_) { /* لا شيء */ } return null; };
   const E = (s) => (window.UI && UI.esc ? UI.esc(String(s == null ? '' : s)) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
   const CSS = `.vwrap{position:relative;margin:8px 0;border-radius:12px;overflow:hidden;background:#000}.vwrap .comm-vid{display:block;width:100%;max-height:520px;margin:0;border-radius:0;object-fit:contain}
-.vb{position:absolute;z-index:2;width:38px;height:38px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:1.05rem;cursor:pointer;display:grid;place-items:center}.vb-snd{inset-block-end:10px;inset-inline-start:10px}.vb-exp{inset-block-end:10px;inset-inline-end:10px}
 .comm-vsz.ready{background:rgba(16,185,129,.9);color:#fff}
-.vr-ov{position:fixed;inset:0;z-index:1400;background:#000;color:#fff;display:flex;flex-direction:column;direction:rtl}
-.vr-top{position:absolute;z-index:5;inset-inline:0;top:0;display:flex;gap:8px;align-items:center;padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 8px;background:linear-gradient(#000a,#0000)}.vr-top .sp{flex:1}
-.vr-btn{min-width:42px;height:42px;padding:0 10px;border-radius:21px;border:0;background:rgba(255,255,255,.16);color:#fff;font:inherit;font-size:1rem;cursor:pointer;backdrop-filter:blur(6px)}.vr-btn.on{background:rgba(124,58,237,.85)}
-.vr-list{flex:1;overflow-y:scroll;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none}.vr-list::-webkit-scrollbar{display:none}
-.vr-it{position:relative;height:100%;min-height:100dvh;scroll-snap-align:start;scroll-snap-stop:always;display:grid;place-items:center;background:#000}
-.vr-it video,.vr-it .vr-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}.vr-it .vr-poster{filter:blur(0)}
-.vr-side{position:absolute;z-index:4;inset-inline-start:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 90px);display:flex;flex-direction:column;gap:12px;align-items:center}
-.vr-side button{width:48px;min-height:48px;border-radius:24px;border:0;background:rgba(0,0,0,.5);color:#fff;font-size:1.2rem;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 0}.vr-side small{font-size:.7rem;line-height:1}.vr-side .on{background:rgba(236,72,153,.85)}
-.vr-info{position:absolute;z-index:4;inset-inline:12px 76px;bottom:calc(env(safe-area-inset-bottom,0px) + 54px);text-shadow:0 1px 4px #000;pointer-events:none}.vr-info p{margin:4px 0 0;font-size:.9rem;max-height:3.6em;overflow:hidden}
-.vr-seek{position:absolute;z-index:5;inset-inline:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);width:calc(100% - 20px);accent-color:#a78bfa}
-.vr-load{position:absolute;z-index:3;font-size:2rem;opacity:.9;pointer-events:none}.vr-load[hidden]{display:none}
-.vr-hint{position:absolute;z-index:5;inset-inline:0;bottom:calc(env(safe-area-inset-bottom,0px) + 120px);text-align:center;font-size:.85rem;opacity:.8;pointer-events:none}
+.comm-vid:fullscreen{object-fit:contain!important;max-height:none!important;width:100%;height:100%;background:#000}
 .vs-row{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:10px 0}.vs-row label{flex:1}`;
   const Vid = {
     prefs: Object.assign({ sound: false, q: 'auto', max: 60, batch: 20, next: true, speed: 1 }, (() => { try { return JSON.parse(ls(PK) || '{}'); } catch (_) { return {}; } })()),
@@ -116,7 +104,7 @@
     // ---------- الصوت المستمر ----------
     setSound(on) {
       this.prefs.sound = !!on; this.save(); this._p = true;
-      document.querySelectorAll('video.comm-vid, video.vr-v').forEach((v) => { v._fb = false; v.muted = !on; }); this._p = false; this.icons();
+      document.querySelectorAll('video.comm-vid').forEach((v) => { v._fb = false; v.muted = !on; }); this._p = false; this.icons();
     },
     icons() { document.querySelectorAll('.vb-snd, [data-r=snd]').forEach((b) => { b.textContent = this.prefs.sound ? '🔊' : '🔇'; b.setAttribute('aria-pressed', String(this.prefs.sound)); b.title = this.prefs.sound ? 'كتم الصوت' : 'تشغيل الصوت'; }); },
     /** تشغيل مع احترام تفضيل الصوت؛ إن منع المتصفح الصوت نشغّل صامتاً ونُبقي التفضيل كما هو */
@@ -128,68 +116,45 @@
     hint() { if (this._h) return; this._h = 1; UI.toast('🔇 المتصفح منع الصوت التلقائي — اضغط زر الصوت لتفعيله', 'info', 4500); },
     watchVol(v) { v.addEventListener('volumechange', () => { if (this._p || v._fb) return; const on = !v.muted && v.volume > 0; if (on !== this.prefs.sound) this.setSound(on); }); },
 
-    /** يلفّ فيديو الخلاصة بزرّي الصوت وملء الشاشة (التمرير) ويربطه بالتفضيلات */
+    /** يلفّ فيديو الخلاصة: أدوات المتصفح الأصلية فقط (صوت، ملء الشاشة، ثلاث نقاط، شريط التقدم) دون أزرار مكرّرة */
     wrap(v, el, auto) {
       this.css(); const w = document.createElement('div'); w.className = 'vwrap'; w.style.aspectRatio = el.style.aspectRatio || '9/16';
-      v.setAttribute('controlslist', 'nofullscreen'); v.muted = !(this.prefs.sound || !auto); if (!auto && !this.prefs.sound) { this.prefs.sound = true; this.save(); } v.playbackRate = this.prefs.speed || 1; this.watchVol(v);
-      v.addEventListener('click', () => { if (v.controls) return; if (v.muted) { this.setSound(true); if (v.paused) this.play(v); return; } if (v.paused) { v.dataset.up = ''; this.play(v); } else { v.dataset.up = '1'; v.pause(); } });
-      w.append(v); w.insertAdjacentHTML('beforeend', '<button type="button" class="vb vb-snd" data-vb="snd" aria-label="الصوت"></button><button type="button" class="vb vb-exp" data-vb="exp" aria-label="ملء الشاشة مع التمرير للتالي" title="ملء الشاشة والتمرير">⛶</button>');
-      queueMicrotask(() => this.icons()); return w;
+      v.controls = true; v.removeAttribute('controlslist'); v._meta = { mode: el.dataset.mode, size: +el.dataset.size, type: el.dataset.type, name: el.dataset.name };
+      v.muted = !(this.prefs.sound || !auto); if (!auto && !this.prefs.sound) { this.prefs.sound = true; this.save(); } v.playbackRate = this.prefs.speed || 1; this.watchVol(v);
+      v.addEventListener('pause', () => { if (!document.hidden && !v.ended && !this._p && !v._auto) v.dataset.up = '1'; }); v.addEventListener('play', () => { v.dataset.up = ''; });
+      w.append(v); this.fsBind(v); return w;
     },
 
     // ---------- تصفّح دون اتصال: نسخة من آخر قائمة ----------
     async snap(key, posts) { try { await Store.set('vsnap:' + key, { ts: Date.now(), posts: (posts || []).slice(0, 40) }); } catch (_) { /* لا شيء */ } },
     async snapGet(key) { try { const s = await Store.get('vsnap:' + key); return s && Array.isArray(s.posts) ? s : null; } catch (_) { return null; } },
 
-    // ---------- ملء الشاشة مع التمرير ----------
-    reels(startId) {
-      if (this.ov || !window.Community) return; this.css();
-      const items = []; for (const p of Community.feed.concat(Community.pfeed || [])) for (const m of p.media || []) if (m.t === 'file' && /^video\//.test(m.type || '') && /^[0-9a-f]{32}$/.test(m.id || '') && !items.some((x) => x.m.id === m.id)) items.push({ p, m });
-      if (!items.length) return UI.toast('لا فيديوهات في هذه القائمة', 'warn');
-      const ov = document.createElement('div'); ov.className = 'vr-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'عرض الفيديو بملء الشاشة'); this.ov = ov;
-      const rx = (pid) => { const c = (Control.st.counts['p' + pid] || {}), mine = (Control.st.rx['p' + pid] || []); return { n: c.like || 0, on: mine.includes('like') }; };
-      ov.innerHTML = '<div class="vr-top"><button class="vr-btn" data-r="x" aria-label="إغلاق">✕</button><span class="sp"></span><button class="vr-btn" data-r="spd" aria-label="السرعة"></button><button class="vr-btn" data-r="snd"></button><button class="vr-btn" data-r="set" aria-label="إعدادات الفيديو">⚙</button></div><div class="vr-list">'
-        + items.map((x, i) => { const r = rx(x.p.id), au = x.p.author || {}; return `<section class="vr-it" data-i="${i}"><img class="vr-poster" alt="" ${/^data:image\/jpeg;base64,/.test(x.m.poster || '') ? 'src="' + E(x.m.poster) + '"' : ''}><video class="vr-v" playsinline preload="none" data-id="${E(x.m.id)}"></video><div class="vr-load" hidden>⏳</div>
-<div class="vr-side"><button data-r="like" class="${r.on ? 'on' : ''}" aria-label="إعجاب">❤<small>${r.n || ''}</small></button><button data-r="cm" aria-label="التعليقات">💬<small>${x.p.comments || ''}</small></button><button data-r="sh" aria-label="مشاركة">📤</button><button data-r="dl" aria-label="تنزيل إلى الجهاز">📥</button><button data-r="pin" aria-label="حفظ للمشاهدة دون إنترنت">📌</button></div>
-<div class="vr-info"><b>${E(au.name || '')}</b>${x.p.text ? '<p>' + E(x.p.text) + '</p>' : ''}</div><input class="vr-seek" type="range" min="0" max="1000" value="0" aria-label="شريط التقدم"></section>`; }).join('') + '</div>';
-      document.body.appendChild(ov); this.icons(); const list = ov.querySelector('.vr-list'), spd = ov.querySelector('[data-r=spd]'); spd.textContent = (this.prefs.speed || 1) + '×';
-      const secs = [...ov.querySelectorAll('.vr-it')]; let cur = -1;
-      const load = async (i) => {
-        const s = secs[i]; if (!s) return; const v = s.querySelector('video'), it = items[i]; if (v.src) return; const ld = s.querySelector('.vr-load'); ld.hidden = false;
-        try { const direct = it.m.mode === 'r2' && Community.base() && !this.has(it.m.id); const u = direct ? Community.base() + '/v1/files/' + it.m.id : await this.blobUrl(it.m.id, it.m, true); if (u) v.src = u; else UI.toast('تعذّر تحميل الفيديو (تحقق من الاتصال)', 'warn'); } catch (_) { UI.toast('تعذّر تحميل الفيديو', 'warn'); }
-        ld.hidden = true;
-      };
-      const activate = (i) => {
-        if (i === cur) return; cur = i;
-        secs.forEach((s, k) => { const v = s.querySelector('video'); if (k !== i) { if (!v.paused) v.pause(); if (Math.abs(k - i) > 2 && v.src && v.src.startsWith('blob:')) { /* نحرر ذاكرة المقاطع البعيدة */ v.removeAttribute('src'); v.load(); s.querySelector('.vr-poster').style.display = ''; } } });
-        load(i).then(() => { load(i + 1); if (i > 0) load(i - 1); }); const v = secs[i].querySelector('video');
-        const go = () => { if (cur !== i) return; v.loop = !this.prefs.next; v.playbackRate = this.prefs.speed || 1; secs[i].querySelector('.vr-poster').style.display = 'none'; this.play(v); };
-        if (v.src) go(); else { const t = setInterval(() => { if (cur !== i) return clearInterval(t); if (v.src) { clearInterval(t); go(); } }, 120); setTimeout(() => clearInterval(t), 20000); }
-      };
-      const io = new IntersectionObserver((es) => { for (const en of es) if (en.isIntersecting && en.intersectionRatio >= 0.6) activate(+en.target.dataset.i); }, { root: list, threshold: [0.6] });
-      secs.forEach((s) => { io.observe(s); const v = s.querySelector('video'), sk = s.querySelector('.vr-seek'); this.watchVol(v);
-        v.addEventListener('timeupdate', () => { if (v.duration && !sk._d) sk.value = Math.round(v.currentTime / v.duration * 1000); });
-        v.addEventListener('ended', () => { if (this.prefs.next) { const n = secs[+s.dataset.i + 1]; if (n) n.scrollIntoView({ behavior: 'smooth' }); else UI.toast('هذا آخر مقطع', 'info'); } });
-        v.addEventListener('click', () => { if (v.paused) { v.dataset.up = ''; this.play(v); } else v.pause(); });
-        sk.addEventListener('pointerdown', () => { sk._d = true; }); sk.addEventListener('pointerup', () => { sk._d = false; }); sk.addEventListener('input', () => { if (v.duration) v.currentTime = v.duration * sk.value / 1000; }); });
-      const close = () => { io.disconnect(); this.ov = null; secs.forEach((s) => { const v = s.querySelector('video'); v.pause(); v.removeAttribute('src'); v.load(); }); ov.remove(); try { if (document.fullscreenElement) document.exitFullscreen(); } catch (_) { /* لا شيء */ } document.removeEventListener('keydown', key); };
-      this.closeReels = close;
-      const key = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { const n = secs[cur + (e.key === 'ArrowDown' ? 1 : -1)]; if (n) { e.preventDefault(); n.scrollIntoView({ behavior: 'smooth' }); } } else if (e.key === 'm' || e.key === 'M') this.setSound(!this.prefs.sound); };
-      document.addEventListener('keydown', key);
-      ov.addEventListener('click', async (e) => {
-        const b = e.target.closest('[data-r]'); if (!b) return; const r = b.dataset.r, s = b.closest('.vr-it'), i = s ? +s.dataset.i : cur, it = items[i];
-        if (r === 'x') return close(); if (r === 'snd') return this.setSound(!this.prefs.sound); if (r === 'set') return this.settings();
-        if (r === 'spd') { const L = [0.75, 1, 1.25, 1.5, 2], n = L[(L.indexOf(this.prefs.speed || 1) + 1) % L.length]; this.prefs.speed = n; this.save(); spd.textContent = n + '×'; secs.forEach((x) => { x.querySelector('video').playbackRate = n; }); return; }
-        if (!it) return;
-        if (r === 'like') { await Control.react('p' + it.p.id, 'like'); const q = rx(it.p.id); b.classList.toggle('on', q.on); b.querySelector('small').textContent = q.n || ''; return; }
-        if (r === 'cm') { close(); Community.post = it.p.id; return Community.go('comments'); }
-        if (r === 'sh') return Control.share(Community.postText(it.p));
-        if (r === 'dl') { try { const u = await this.blobUrl(it.m.id, it.m, true), a = document.createElement('a'); a.href = u; a.download = it.m.name || 'video'; document.body.appendChild(a); a.click(); a.remove(); UI.toast('بدأ التنزيل إلى جهازك', 'success'); } catch (_) { UI.toast('تعذّر التنزيل', 'error'); } return; }
-        if (r === 'pin') { await this.blobUrl(it.m.id, it.m, true).catch(() => null); const on = !(this.idx()[it.m.id] || {}).pin; if (await this.pin(it.m.id, on)) { b.classList.toggle('on', on); UI.toast(on ? '📌 حُفظ للمشاهدة دون إنترنت' : 'أُلغي التثبيت', 'success'); } }
-      });
-      const hint = document.createElement('div'); hint.className = 'vr-hint'; hint.textContent = '⬆ اسحب للأعلى للتالي'; ov.appendChild(hint); setTimeout(() => hint.remove(), 3500);
-      const at = Math.max(0, items.findIndex((x) => x.m.id === startId)); setTimeout(() => { secs[at].scrollIntoView(); activate(at); }, 30);
-      try { if (ov.requestFullscreen && !(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform())) ov.requestFullscreen().catch(() => {}); } catch (_) { /* لا شيء */ }
+    // ---------- ملء الشاشة: العنصر نفسه (لا تشغيل ثانٍ) + سحب للتالي/السابق ----------
+    /** المقاطع المتاحة بترتيب الظهور في القائمة: فيديو يعمل أو بطاقة لم تبدأ بعد */
+    fsList() { const r = (window.Community && Community.sheet) || document; return [...r.querySelectorAll('.vwrap video.comm-vid, .comm-vp[data-id]')]; },
+    fsMeta(x) { return x.tagName === 'VIDEO' ? x._meta : { mode: x.dataset.mode, size: +x.dataset.size, type: x.dataset.type, name: x.dataset.name }; },
+    async fsGo(v, d) {
+      if (this._sw) return; const L = this.fsList(), i = L.findIndex((x) => x === v || (x.dataset.id === v.dataset.id && x.tagName !== 'VIDEO')), n = L[i + d];
+      if (i < 0 || !n) return UI.toast(d > 0 ? 'هذا آخر مقطع' : 'هذا أول مقطع', 'info', 1500);
+      const id = n.dataset.id, meta = this.fsMeta(n); if (!meta) return; this._sw = true;
+      try {
+        let u = this.urls.get(id) || (window.Community && Community.vcache.get(id)) || await this.blobUrl(id, meta, false);
+        if (!u) u = meta.mode === 'r2' && Community.base() ? Community.base() + '/v1/files/' + id : await this.blobUrl(id, meta, true);
+        if (!u) return UI.toast('تعذّر تحميل الفيديو (تحقق من الاتصال)', 'warn');
+        v.src = u; v.dataset.id = id; v._meta = meta; v.setAttribute('aria-label', meta.name || 'فيديو'); await this.play(v);
+      } catch (_) { UI.toast('تعذّر تحميل الفيديو', 'warn'); } finally { this._sw = false; }
+    },
+    fsBind(v) {
+      if (v._fsb) return; v._fsb = 1; let y0 = 0, x0 = 0, h0 = 0, on = false;
+      v.addEventListener('touchstart', (e) => { const t = e.touches[0]; on = !!this.fs && e.touches.length === 1; y0 = t.clientY; x0 = t.clientX; h0 = window.innerHeight; if (y0 > h0 * 0.82) on = false; /* شريط التحكم الأصلي */ }, { passive: true });
+      v.addEventListener('touchend', (e) => { if (!on) return; on = false; const t = e.changedTouches[0], dy = t.clientY - y0, dx = t.clientX - x0; if (Math.abs(dy) > 70 && Math.abs(dx) < Math.abs(dy) * 0.6) this.fsGo(v, dy < 0 ? 1 : -1); }, { passive: true });
+      v.addEventListener('ended', () => { if (this.fs && this.prefs.next) this.fsGo(v, 1); });
+    },
+    fsChange() {
+      const fe = document.fullscreenElement || document.webkitFullscreenElement;
+      if (fe && fe.tagName === 'VIDEO' && fe.classList.contains('comm-vid')) { this.fs = { v: fe, id: fe.dataset.id, src: fe.currentSrc || fe.src, meta: fe._meta, t: fe.currentTime }; fe.loop = !this.prefs.next; this.fsBind(fe); return; }
+      const f = this.fs; this.fs = null; if (!f) return; const v = f.v; v.loop = true;
+      if (v.dataset.id !== f.id) { const was = !v.paused; v.src = f.src; v.dataset.id = f.id; v._meta = f.meta; v.setAttribute('aria-label', (f.meta && f.meta.name) || 'فيديو'); v.currentTime = 0; if (was) this.play(v); }   // نعيد المقطع الأصلي مكانه
     },
 
     // ---------- إعدادات الفيديو ----------
@@ -210,10 +175,8 @@
       f.addEventListener('submit', (e) => { e.preventDefault(); p.q = f.querySelector('#vs-q').value; p.max = +f.querySelector('#vs-m').value; p.batch = Math.max(1, Math.min(30, +f.querySelector('#vs-b').value || 20)); p.next = f.querySelector('#vs-n').checked; this.save(); this.setSound(f.querySelector('#vs-snd').checked); ov.remove(); this.trim(); UI.toast('✅ حُفظت إعدادات الفيديو', 'success'); this.plan(); });
     },
   };
-  document.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-vb]'); if (!b) return; e.preventDefault(); e.stopPropagation();
-    const v = b.closest('.vwrap') && b.closest('.vwrap').querySelector('video'); if (b.dataset.vb === 'snd') { Vid.setSound(!Vid.prefs.sound); if (Vid.prefs.sound && v && v.paused) Vid.play(v); } else if (b.dataset.vb === 'exp') Vid.reels(v && v.dataset.id);
-  }, true);
+  document.addEventListener('fullscreenchange', () => Vid.fsChange()); document.addEventListener('webkitfullscreenchange', () => Vid.fsChange());
+  document.addEventListener('keydown', (e) => { if (Vid.fs && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); Vid.fsGo(Vid.fs.v, e.key === 'ArrowDown' ? 1 : -1); } });
   window.addEventListener('online', () => Vid.plan());
   window.Vid = Vid;
 })();

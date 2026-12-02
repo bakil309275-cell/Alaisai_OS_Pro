@@ -15,7 +15,7 @@
 .chat-m small{display:block;opacity:.75;font-size:.7rem;margin-top:2px}.chat-m.tmp{opacity:.6}.chat-x{position:absolute;inset-block-start:-8px;inset-inline-end:-6px;border:0;border-radius:50%;width:20px;height:20px;font-size:.7rem;background:rgba(0,0,0,.55);color:#fff;cursor:pointer;display:none}.chat-m:hover .chat-x,.chat-m:focus-within .chat-x{display:block}
 .chat-in{display:flex;gap:6px;align-items:flex-end;position:sticky;bottom:0;background:var(--panel,#fff);padding:8px 0;border-top:1px solid var(--border,#ddd)}.chat-in textarea{flex:1;min-height:42px;max-height:110px;resize:none;border:1px solid var(--border,#ccc);border-radius:12px;padding:9px 12px;background:transparent;color:inherit;font:inherit}
 .chat-ic{width:44px;height:44px;border-radius:12px;border:1px solid var(--border,#ccc);background:transparent;color:inherit;cursor:pointer;font-size:1.15rem}.chat-ic.go{background:var(--accent,#2563eb);color:#fff;border-color:transparent}.chat-ic:disabled{opacity:.5}
-.chat-rec{flex:1;display:flex;align-items:center;gap:10px;padding:0 6px}.chat-rec i{width:12px;height:12px;border-radius:50%;background:#ef4444;animation:chat-p 1s infinite}@keyframes chat-p{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){.chat-rec i{animation:none}}
+.chat-rec{flex:1;display:flex;align-items:center;gap:10px;padding:0 6px}.chat-rec i{width:12px;height:12px;border-radius:50%;background:#ef4444;animation:chat-p 1s infinite}.chat-rec.paused i{animation:none;background:#f59e0b}@keyframes chat-p{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){.chat-rec i{animation:none}}
 .chat-vp{border:0;border-radius:999px;padding:6px 12px;cursor:pointer;font:inherit;background:rgba(255,255,255,.2);color:inherit}.chat-m.th .chat-vp{background:rgba(124,58,237,.2)}
 .chat-note{font-size:.8rem;opacity:.75;min-height:1.2em}`;
   const C = () => window.Community;
@@ -113,23 +113,36 @@
       if (this.rec) return; if (!navigator.mediaDevices || !window.MediaRecorder) return UI.toast('متصفحك لا يدعم تسجيل الصوت', 'warn');
       let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (_) { return UI.toast('اسمح للتطبيق باستخدام الميكروفون لتسجيل مقطع', 'warn', 4500); }
       const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((m) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
-      const mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined), parts = []; this.typ = 2; let t0 = Date.now(), cancel = false;
+      const mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined), parts = []; this.typ = 2; let cancel = false;
       mr.ondataavailable = (e) => { if (e.data && e.data.size) parts.push(e.data); };
+      const r0 = { acc: 0, seg: Date.now(), paused: false };
       mr.onstop = async () => {
         stream.getTracks().forEach((x) => x.stop()); clearInterval(this.rt); this.typ = 0; this.rec = null; this.paintIn(false); if (cancel || !parts.length) return;
-        const base = (mr.mimeType || mime || 'audio/webm').split(';')[0], dur = Math.round((Date.now() - t0) / 1000); if (dur < 1) return UI.toast('المقطع قصير جداً', 'warn');
+        const base = (mr.mimeType || mime || 'audio/webm').split(';')[0], dur = Math.round(this.recMs(r0) / 1000); if (dur < 1) return UI.toast('المقطع قصير جداً', 'warn');
         const file = new File(parts, 'voice-' + Date.now() + (base.includes('mp4') ? '.m4a' : base.includes('ogg') ? '.ogg' : '.webm'), { type: base });
         if (file.size > 4 * 1048576) return UI.toast('المقطع كبير (الحد 4 م.ب)', 'warn');
         UI.toast('⏳ جارٍ إرسال المقطع…', 'info', 2500);
         try { const att = await C().upload(file); await this.send({ fid: att.id, dur }); } catch (e) { UI.toast((e && e.message) || 'تعذّر إرسال المقطع', 'error'); }
       };
-      this.rec = { mr, cancel: () => { cancel = true; } }; mr.start(); this.paintIn(true);
-      this.rt = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000), el = document.getElementById('chat-rt'); if (el) el.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); if (s >= 120) this.stopRec(false); }, 500);
+      this.rec = Object.assign(r0, { mr, cancel: () => { cancel = true; } }); mr.start(); this.paintIn(true);
+      this.rt = setInterval(() => { const s = Math.floor(this.recMs(r0) / 1000), el = document.getElementById('chat-rt'); if (el) el.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); if (s >= 120) this.stopRec(false); }, 500);
+    },
+    /** مدة التسجيل الفعلية (دون فترات الإيقاف المؤقت) */
+    recMs(r) { return r.acc + (r.paused ? 0 : Date.now() - r.seg); },
+    /** إيقاف مؤقت/استئناف التسجيل الصوتي: المقطع يبقى واحداً ولا تُحتسب فترة الإيقاف */
+    pauseRec() {
+      const r = this.rec; if (!r || typeof r.mr.pause !== 'function' || !['recording', 'paused'].includes(r.mr.state)) return;
+      try {
+        if (!r.paused) { r.mr.pause(); r.acc += Date.now() - r.seg; r.paused = true; this.typ = 0; } else { r.mr.resume(); r.seg = Date.now(); r.paused = false; this.typ = 2; }
+      } catch (_) { return UI.toast('تعذّر إيقاف التسجيل مؤقتاً', 'warn'); }
+      const b = document.querySelector('[data-ch=rpause]'), w = document.querySelector('.chat-rec');
+      if (b) { b.textContent = r.paused ? '🎙' : '⏸'; b.setAttribute('aria-label', r.paused ? 'استئناف التسجيل' : 'إيقاف التسجيل مؤقتاً'); b.title = b.getAttribute('aria-label'); }
+      if (w) { w.classList.toggle('paused', r.paused); const sp = w.querySelector('span'); if (sp) sp.textContent = r.paused ? 'متوقف مؤقتاً' : 'يسجّل…'; }
     },
     stopRec(cancel) { const r = this.rec; if (!r) return; if (cancel) r.cancel(); try { r.mr.stop(); } catch (_) { /* لا شيء */ } },
     paintIn(rec) {
       const w = document.getElementById('chat-in'); if (!w) return;
-      w.innerHTML = rec ? '<button class="chat-ic" data-ch="rx" aria-label="إلغاء التسجيل">🗑</button><div class="chat-rec" role="status"><i aria-hidden="true"></i><span>يسجّل…</span><b id="chat-rt">0:00</b></div><button class="chat-ic go" data-ch="rsend" aria-label="إرسال المقطع">➤</button>'
+      w.innerHTML = rec ? '<button class="chat-ic" data-ch="rx" aria-label="إلغاء التسجيل">🗑</button><div class="chat-rec" role="status"><i aria-hidden="true"></i><span>يسجّل…</span><b id="chat-rt">0:00</b></div>' + (this.rec && typeof this.rec.mr.pause === 'function' ? '<button class="chat-ic" data-ch="rpause" aria-label="إيقاف التسجيل مؤقتاً" title="إيقاف التسجيل مؤقتاً">⏸</button>' : '') + '<button class="chat-ic go" data-ch="rsend" aria-label="إرسال المقطع">➤</button>'
         : '<button class="chat-ic" data-ch="rec" aria-label="تسجيل مقطع صوتي" title="تسجيل مقطع صوتي">🎙</button><textarea id="chat-tx" rows="1" maxlength="1000" placeholder="اكتب رسالة…" aria-label="رسالتك"></textarea><button class="chat-ic go" data-ch="send" aria-label="إرسال">➤</button>';
       const ta = document.getElementById('chat-tx'); if (ta) { ta.addEventListener('input', () => { this.typ = 1; clearTimeout(this.tTimer); this.tTimer = setTimeout(() => { if (this.typ === 1) this.typ = 0; }, 4000); }); ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.send(); } }); }
     },
@@ -139,7 +152,7 @@
       if (a === 'open') return this.open(+b.dataset.id);
       if (a === 'back') { this.cur = null; this.leave(); return C().render(); }
       if (a === 'hide') { const r = await this.beat({ hide: b.checked }); if (!r) { b.checked = !b.checked; UI.toast('تعذّر تحديث الخصوصية', 'error'); } else UI.toast(this.hide ? '🙈 حالتك مخفية الآن' : '👁 حالتك ظاهرة لأصدقائك', 'success'); return; }
-      if (a === 'send') return this.send(); if (a === 'rec') return this.startRec(); if (a === 'rx') return this.stopRec(true); if (a === 'rsend') return this.stopRec(false);
+      if (a === 'send') return this.send(); if (a === 'rec') return this.startRec(); if (a === 'rpause') return this.pauseRec(); if (a === 'rx') return this.stopRec(true); if (a === 'rsend') return this.stopRec(false);
       if (a === 'play') return this.play(b);
       if (a === 'del') { if (!(await UI.confirm('حذف هذه الرسالة عند الطرفين؟', { okText: 'حذف' }))) return; const r = await C().call('/v1/dm/' + b.dataset.id, { method: 'DELETE' }); if (r && r.ok) { const el = document.querySelector('[data-mid="' + b.dataset.id + '"]'); if (el) el.remove(); } else UI.toast('تعذّر الحذف', 'error'); }
     },

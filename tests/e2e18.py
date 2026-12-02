@@ -18,7 +18,7 @@ try:
     page.goto(BASE); page.wait_for_selector('#comm-btn'); page.wait_for_timeout(800); page.click('#comm-btn'); page.wait_for_selector('.comm-sheet'); page.click('.comm-tab[data-v=me]'); page.click('[data-c=regtoggle]')
     page.fill('input[name=name]','صانع'); page.fill('input[name=ident]','vid1@x.com'); page.fill('input[name=password]','secret-pass-1'); page.click('.comm-form button[type=submit]'); page.wait_for_selector('.comm-fbar')
     page.click('.comm-fbar [data-c=compose]'); page.wait_for_selector('form[data-f=post]'); page.click('[data-ddt=dest]'); page.check('input[data-dk=platform]'); page.click('[data-ddt=dest]')
-    page.set_input_files('input[name=file]', '/tmp/t_e2e18.webm'); page.wait_for_selector('.comm-th img', timeout=25000)
+    page.set_input_files('input[name=file]', '/tmp/t_e2e18.webm'); page.wait_for_selector('#dialog-root button[type=submit]'); page.click('#dialog-root button[type=submit]'); page.wait_for_selector('.comm-th img', timeout=25000)
     check('غلاف الفيديو يُولَّد ويظهر في المعاينة', True)
     page.fill('textarea[name=text]','فيديو قصير'); page.click('.comm-form button[type=submit]'); page.wait_for_selector('.comm-dchip'); page.click('[data-c=go][data-v=feed]'); page.wait_for_selector('.comm-vp, video.comm-vid', timeout=15000)
     page.wait_for_timeout(300)
@@ -31,8 +31,7 @@ try:
     page.wait_for_timeout(1200)
     st=page.evaluate("(()=>{const v=document.querySelector('video.comm-vid');return {muted:v.muted,paused:v.paused,t:v.currentTime,ar:v.style.aspectRatio}})()")
     check('يعمل تلقائياً صامتاً أثناء الظهور', st['muted'] and not st['paused'] and st['t']>0, str(st))
-    page.click('video.comm-vid'); page.wait_for_timeout(300)
-    check('النقر يرفع الصوت', page.evaluate("document.querySelector('video.comm-vid').muted")==False)
+    check('أدوات المتصفح الأصلية فقط: بلا أزرار صوت/تكبير مكرّرة', page.evaluate("(()=>{const v=document.querySelector('video.comm-vid');return v.controls && !v.getAttribute('controlslist') && !document.querySelector('.vb, .vb-snd, .vb-exp')})()"))
     # زر R2 للمالك
     page.evaluate("Community.owner=%s"%json.dumps(OWN)); page.click('.comm-tab[data-v=owner]') if page.locator('.comm-tab[data-v=owner]').count() else page.evaluate("Community.go('owner')")
     page.wait_for_selector('#own-stor [data-stor]', timeout=10000); check('بطاقة التخزين تعرض R2 مربوطاً وزر التفعيل', 'مربوطة' in page.inner_text('#own-stor') and 'D1' in page.inner_text('#own-stor'))
