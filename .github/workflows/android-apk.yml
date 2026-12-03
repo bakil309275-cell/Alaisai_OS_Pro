@@ -28,15 +28,12 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '${{ inputs.cap == ''6'' && ''17'' || ''21'' }}' }
       - name: تجهيز ملفات الويب داخل الغلاف
-        run: |
-          mkdir -p native/www
-          cp -r index.html 404.html privacy.html terms.html manifest.json sw.js favicon.ico release-manifest.json assets src claude catalog control addons promo store native/www/ 2>/dev/null || true
-          test -f native/www/index.html
+        run: node tools/android-prepare.mjs www
       - name: إنشاء مشروع أندرويد
         working-directory: native
         run: |
           CAP=${{ inputs.cap || '8' }}
-          npm install --no-audit --no-fund @capacitor/core@^$CAP @capacitor/cli@^$CAP @capacitor/android@^$CAP @capacitor/app@^$CAP
+          npm install --no-audit --no-fund @capacitor/core@^$CAP @capacitor/cli@^$CAP @capacitor/android@^$CAP @capacitor/app@^$CAP @capacitor/local-notifications@^$CAP
           npx cap add android
           npx cap sync android
       - name: أدوات الصور
@@ -44,9 +41,7 @@ jobs:
       - name: الأيقونة ورقم الإصدار
         run: |
           IM=$(command -v magick || command -v convert)
-          VN=$(grep -o "APP_VERSION = '[^']*'" src/version.js | grep -o "[0-9][0-9.]*")
-          G=native/android/app/build.gradle
-          sed -i "s/versionCode [0-9]*/versionCode ${{ github.run_number }}/; s/versionName \"[^\"]*\"/versionName \"$VN\"/" $G
+          BUILD_NUMBER=${{ github.run_number }} node tools/android-prepare.mjs patch
           R=native/android/app/src/main/res
           echo '<?xml version="1.0" encoding="utf-8"?><resources><color name="ic_launcher_background">#0b1124</color></resources>' > $R/values/ic_launcher_background.xml
           for d in mdpi:48:108 hdpi:72:162 xhdpi:96:216 xxhdpi:144:324 xxxhdpi:192:432; do
