@@ -321,3 +321,5 @@ html.is-native #toast-wrap{bottom:calc(18px + var(--sab))}
 .up-hint{margin:6px 0}
 .pr-ind{position:fixed;z-index:2000;inset-inline-start:50%;width:40px;height:40px;margin-inline-start:-20px;border-radius:50%;display:grid;place-items:center;font-size:1.3rem;background:var(--panel,#fff);color:var(--accent,#2563eb);box-shadow:0 2px 10px rgba(0,0,0,.35);pointer-events:none;opacity:0;transition:opacity .15s}
 .pr-ind.on{opacity:1}.pr-ind.spin{animation:pr-spin .8s linear infinite}@keyframes pr-spin{to{transform:translateY(var(--pr-y,40px)) rotate(360deg)}}@media (prefers-reduced-motion:reduce){.pr-ind.spin{animation:none}}
+
+.comm-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.ctl-stat{background:var(--surface-2,rgba(127,127,127,.12));border-radius:12px;padding:8px;text-align:center}.ctl-stat b{display:block;font-size:1.3rem}.ctl-stat span{font-size:.8rem;opacity:.8}

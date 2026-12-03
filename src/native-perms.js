@@ -1,0 +1,23 @@
+/* أذونات تطبيق أندرويد المغلَّف: تُعلَن كلها في AndroidManifest عند البناء، وتُطلب هنا مرة واحدة عند أول تشغيل بشرح واضح
+ * (الإشعارات للتنبيهات، الميكروفون للرسائل الصوتية، الكاميرا اختيارية وتُطلب عند أول استعمال). لا أثر في المتصفح العادي. */
+(function () {
+  const C = window.Capacitor, native = !!((C && C.isNativePlatform && C.isNativePlatform()) || window.NATIVE_FORCE);
+  const LN = () => (C && C.Plugins && C.Plugins.LocalNotifications) || null;
+  const flag = (v) => { try { if (v === undefined) return localStorage.getItem('alaisai_perm'); localStorage.setItem('alaisai_perm', v); } catch (_) { /* لا شيء */ } return null; };
+  const Perms = {
+    native, ln: LN,
+    async notif() { const p = LN(); if (!p) return false; try { let r = await p.checkPermissions(); if (r.display !== 'granted') r = await p.requestPermissions(); return r.display === 'granted'; } catch (_) { return false; } },
+    async media(kind) { try { const s = await navigator.mediaDevices.getUserMedia(kind === 'cam' ? { video: true } : { audio: true }); s.getTracks().forEach((t) => t.stop()); return true; } catch (_) { return false; } },
+    async ask() {
+      const n = await this.notif(), m = await this.media('mic'); flag('done');
+      UI.toast((n ? '🔔 الإشعارات ✓ ' : '🔔 الإشعارات ✗ ') + (m ? ' 🎙 الميكروفون ✓' : ' 🎙 الميكروفون ✗') + (n && m ? '' : ' — يمكنك تفعيلها من إعدادات التطبيق في أندرويد'), n && m ? 'success' : 'warn', 6000);
+    },
+    async first() {
+      if (!native || flag()) return;
+      const ok = await UI.confirm('لتعمل كل مزايا التطبيق يحتاج إذنك لـ: 🔔 الإشعارات (تنبيهات الإعلانات والرسائل) و🎙 الميكروفون (الرسائل الصوتية). الكاميرا تُطلب عند مسح رمز QR فقط. هل تمنحها الآن؟', { title: 'أذونات التطبيق', okText: 'منح الأذونات', cancelText: 'لاحقاً' });
+      if (ok) await this.ask(); else flag('later');
+    },
+  };
+  window.Perms = Perms;
+  if (native) setTimeout(() => Perms.first().catch(() => {}), 2500);
+})();

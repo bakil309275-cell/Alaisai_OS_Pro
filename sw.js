@@ -1,6 +1,6 @@
 /* Alaisai OS - Service Worker
  * غيّر VERSION عند كل إصدار ليصل التحديث للمستخدمين. */
-const VERSION = '2.18.0';
+const VERSION = '2.19.0';
 const BUILD = 'dev'; // يستبدله سير العمل برمز الإيداع عند النشر ليصل التحديث للجميع
 const CACHE = `alaisai-${VERSION}-${BUILD}`;
 const CORE = [
@@ -32,6 +32,8 @@ const CORE = [
   './src/ownersearch.js',
   './src/nav.js',
   './src/cloud.js',
+  './src/devices.js',
+  './src/mirror.js',
   './src/qr.js',
   './src/share.js',
   './src/uploader.js',
@@ -39,6 +41,7 @@ const CORE = [
   './src/explorer.js',
   './src/admin.js',
   './src/native-update.js',
+  './src/native-perms.js',
   './src/main.js',
   './claude/ui.js',
   './claude/ui.js?v=' + VERSION,

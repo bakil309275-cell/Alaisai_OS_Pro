@@ -86,6 +86,7 @@
       document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 5 * 60000) gsync(); });
       window.addEventListener('online', () => setTimeout(gsync, 1500));
       this.netWatch();
+      try { if (localStorage.getItem('alaisai_prim')) UI.loadScript('src/mirror.js').catch(() => {}); } catch (_) { /* لا شيء */ }
       window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); this.installPrompt = e; this.updateInstallBtn(); });
       window.addEventListener('appinstalled', () => { this.installPrompt = null; this.updateInstallBtn(); UI.toast('✅ تم تثبيت التطبيق', 'success'); });
       this.updateInstallBtn();

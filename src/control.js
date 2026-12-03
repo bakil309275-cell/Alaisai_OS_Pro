@@ -98,6 +98,7 @@
     /** تنبيهات الإعلانات: إذن الإشعارات + مزامنة دورية في الخلفية (أندرويد للتطبيق المثبّت) أو عند فتح التطبيق */
     async toggleNotify() {
       if (this.st.notify) { this.st.notify = false; await this.saveSt(); try { const reg = await navigator.serviceWorker.ready; if (reg.periodicSync) await reg.periodicSync.unregister('alaisai-channel'); } catch (_) { /* لا شيء */ } return UI.toast('أُوقفت التنبيهات'); }
+      if (window.Perms && Perms.ln()) { if (!(await Perms.notif())) return UI.toast('لم يُسمح بالإشعارات: فعّلها من إعدادات التطبيق في أندرويد', 'warn'); this.st.notify = true; await this.saveSt(); return UI.toast('🔔 فُعّلت. ستصلك التنبيهات الجديدة عند فتح التطبيق', 'success'); }
       if (!('Notification' in window)) return UI.toast('هذا المتصفح لا يدعم التنبيهات', 'warn');
       const p = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
       if (p !== 'granted') return UI.toast('لم يُسمح بالإشعارات من إعدادات المتصفح', 'warn');
@@ -106,6 +107,7 @@
       UI.toast(bg ? '🔔 فُعّلت. ستصلك الإعلانات الجديدة حتى والتطبيق مغلق (يتأخر الوصول أحياناً بحسب نظام الجوال)' : '🔔 فُعّلت. ستصلك التنبيهات عند فتح التطبيق، وتثبيته على الشاشة الرئيسية يتيح الوصول في الخلفية', 'success');
     },
     async notifyNew(items) {
+      if (this.st.notify && document.hidden && window.Perms && Perms.ln()) { try { await Perms.ln().schedule({ notifications: items.slice(0, 3).map((i, k) => ({ id: (Date.now() % 1e8) + k, title: String(i.title).slice(0, 80), body: String(i.body || '').slice(0, 140), schedule: { at: new Date(Date.now() + 800) } })) }); } catch (_) { /* لا شيء */ } return; }
       if (!this.st.notify || !document.hidden || !('Notification' in window) || Notification.permission !== 'granted') return;
       try { const reg = await navigator.serviceWorker.ready; for (const i of items.slice(0, 3)) await reg.showNotification(String(i.title).slice(0, 80), { body: String(i.body || '').slice(0, 140), tag: 'ch-' + i.id, lang: 'ar', dir: 'rtl', icon: './assets/images/icon-192.png', data: { url: './?news=1' } }); } catch (_) { /* لا شيء */ }
     },
@@ -121,14 +123,31 @@
       [this._good, c.api].concat(Array.isArray(c.apis) ? c.apis.slice(0, 5) : []).forEach((u) => { u = ok(u); if (u && !l.includes(u)) l.push(u); }); return l;
     },
     api() { return this.bases()[0] || ''; },
-    /** طلب مع تجاوز تلقائي للرابط التالي عند فشل الشبكة (حجب النطاق أو انقطاعه). يعيد {r, base} أو null */
+    /** معامل بطء الشبكة: يمدّد المهل على الشبكات الضعيفة (2G/3G أو وضع توفير البيانات) فلا تُقطع الطلبات قبل أوانها */
+    slow() { const c = typeof navigator !== 'undefined' && navigator.connection; if (!c) return 1; const t = c.effectiveType; return t === 'slow-2g' || t === '2g' ? 2.5 : t === '3g' ? 1.6 : 1; },
+    /** طلب مع تجاوز تلقائي للرابط التالي عند فشل الشبكة (حجب النطاق أو انقطاعه). يعيد {r, base} أو null.
+     *  طلبات القراءة (GET) تُسابَق: إن تأخر الرابط الأول 2.5 ثانية يبدأ الثاني بالتوازي ويفوز الأسرع؛ وتُعاد مرة واحدة عند فشل عابر.
+     *  طلبات الكتابة تُجرَّب بالتتابع فقط كي لا تتكرر. */
     async fetchApi(path, init, ms, only) {
-      const list = only ? [only] : this.bases();
-      for (const base of list) {
-        const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms || 8000);
-        try { const r = await fetch(base + path, Object.assign({ signal: ac.signal, cache: 'no-store' }, init)); if (!only) this._good = base; this.netSet(true); return { r, base }; }
-        catch (_) { /* الرابط التالي */ } finally { clearTimeout(t); }
+      const list = only ? [only] : this.bases(); init = init || {};
+      const idem = ['GET', 'HEAD'].includes(String(init.method || 'GET').toUpperCase()), tmo = Math.round((ms || 8000) * this.slow());
+      const one = async (base, ac) => { const t = setTimeout(() => ac.abort(), tmo); try { return { r: await fetch(base + path, Object.assign({}, init, { signal: ac.signal, cache: 'no-store' })), base }; } finally { clearTimeout(t); } };
+      let res = null;
+      if (idem && list.length > 1) {
+        res = await new Promise((resolve) => {
+          let done = false, fails = 0; const acs = list.map(() => new AbortController()), began = new Set(), timers = [];
+          const fin = (v, w) => { if (done) return; done = true; timers.forEach(clearTimeout); acs.forEach((a, k) => { if (k !== w) a.abort(); }); resolve(v); };
+          const go = (i) => { if (done || i >= list.length || began.has(i)) return; began.add(i); one(list[i], acs[i]).then((v) => fin(v, i), () => { fails++; if (fails === list.length) fin(null, -1); else go(i + 1); }); timers.push(setTimeout(() => go(i + 1), 2500 * this.slow())); };
+          go(0);
+        });
+      } else {
+        for (let k = 0; k < list.length && !res; k++) {
+          for (let tr = 0; tr < (idem ? 2 : 1) && !res; tr++) {
+            try { res = await one(list[k], new AbortController()); } catch (e) { if (tr === 0 && idem && !(e && e.name === 'AbortError')) await new Promise((r) => setTimeout(r, 700)); else tr = 9; }
+          }
+        }
       }
+      if (res) { if (!only) this._good = res.base; this.netSet(true); return res; }
       if (!only && list.length) this.netSet(false);
       return null;
     },
@@ -338,7 +357,7 @@
     async panel(v) {
       this.pv = v;
       if (!this.draft) { try { this.draft = await Store.get(K_DRAFT); } catch (_) { /* لا شيء */ } if (!this.draft) this.draft = this.ch ? clone(this.ch) : emptyCh(); this.draft.pubset = this.draft.pubset || { owner: 'bakil309275-cell', repo: 'Alaisai_OS_Pro', branch: 'main', path: 'control/channel.json' }; }
-      const tabs = [['items', '📣 الإعلانات والمنشورات'], ['addons', '🧩 الإضافات'], ['subs', '🔑 الاشتراكات'], ['contact', '💬 التواصل'], ['inbox', '📥 الرسائل والإحصاءات'], ['pub', '🚀 النشر والتنظيف']];
+      const tabs = [['items', '📣 الإعلانات والمنشورات'], ['addons', '🧩 الإضافات'], ['subs', '🔑 الاشتراكات'], ['contact', '💬 التواصل'], ['inbox', '📥 الرسائل والإحصاءات'], ['dev', '🖥️ أجهزتي الشخصية'], ['pub', '🚀 النشر والتنظيف']];
       v.innerHTML = `<div class="ctl-owner"><p class="muted">كل تعديل هنا مسودة على جهازك حتى تضغط «نشر»؛ عندها يصل لجميع المستخدمين خلال دقائق.</p>
         <div class="tabs sub" role="tablist">${tabs.map(([k, l]) => `<button class="btn" role="tab" aria-selected="${k === this.sub}" data-c="sub" data-k="${k}">${l}</button>`).join('')}</div><div id="ctl-body"></div>
         <div class="ctl-bar"><button class="btn btn-primary" data-c="publish">🚀 نشر للجميع</button><span class="muted sm">${this.draft.seq ? 'آخر نشر: ' + fmt(this.draft.updated) + ' (رقم ' + this.draft.seq + ')' : 'لم يُنشر شيء بعد'}</span></div></div>`;
@@ -368,6 +387,9 @@
         this.issued(); this.loadReq();
       } else if (this.sub === 'contact') {
         const c = d.contact; h.innerHTML = `<p class="muted">وسائل التواصل التي تظهر للمستخدمين في «تواصل مع المالك».</p><div class="admin-row"><span class="grow">واتساب: ${E(c.whatsapp || '—')}</span></div><div class="admin-row"><span class="grow">تيليجرام: ${E(c.telegram || '—')}</span></div><div class="admin-row"><span class="grow">البريد: ${E(c.email || '—')}</span></div><div class="admin-row"><span class="grow">فيسبوك: ${E(c.facebook || '—')}</span></div><div class="admin-row"><span class="grow">ملاحظة: ${E(c.note || '—')}</span></div><div class="ctl-bar"><button class="btn" data-c="editcontact">✏️ تعديل</button><button class="btn" data-c="testcontact">معاينة نافذة التواصل</button></div>`;
+      } else if (this.sub === 'dev') {
+        h.innerHTML = '<p class="muted">⏳ جارٍ التحميل…</p>';
+        (async () => { if (!window.Devices) await UI.loadScript('src/devices.js').catch(() => {}); if (!window.Devices) return (h.innerHTML = '<p class="muted">تعذّر تحميل الوحدة</p>'); Devices.render(h, this); })();
       } else if (this.sub === 'inbox') {
         h.innerHTML = `<p class="muted">طبقة اختيارية: تفاعلات الإعجاب، وعدّاد المستخدمين، وصندوق رسائل مباشر. تحتاج واجهة خلفية مجانية على Cloudflare (خطواتها في <code dir="ltr">tools/worker/README.md</code>). التطبيق يعمل كاملاً بدونها.</p>
           <div class="admin-row"><span class="grow">رابط الواجهة: <code dir="ltr">${E(d.api || 'غير مضبوط')}</code>${(d.apis || []).length ? ' + ' + d.apis.length + ' بديل' : ''}</span></div>

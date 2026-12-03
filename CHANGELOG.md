@@ -1,6 +1,15 @@
 # سجل التغييرات
 
-## 2.18.0 — 2026-12-01 (النسخة المعتمدة)
+## 2.19.0 — 2026-12-03 (النسخة المعتمدة)
+- `Community.sharePost`: مشاركة الوسائط كملفات حقيقية (Web Share Files) مع حفظ احتياطي؛ `postText` بلا اسم الناشر؛ زر النسخ للنص فقط
+- العامل: `GET /v1/users?q=` (بحث بالاسم) و`GET /v1/me/activity` (متابعون/تفاعل/تعليقات)؛ 35 اختباراً
+- `src/mirror.js`: التخزين الأساسي (مرآة/أساسي، تشفير اختياري، اسم مخفي، استعادة) مربوط بنافذة «مساحات التخزين»
+- `src/devices.js`: أجهزة المالك الشخصية؛ `tools/worker/selfhost.mjs` لتشغيل الخادم على جهاز شخصي (`docs/PERSONAL_SERVER.md`)
+- `Control.fetchApi`: سباق GET عبر الروابط، مهل حسب جودة الشبكة، إعادة محاولة
+- أندرويد: `tools/android-prepare.mjs` (أذونات كاملة + إصدار)، `tools/build-android.sh`، `docs/ANDROID_STUDIO.md`، `src/native-perms.js`، إشعارات محلية
+- اختبار CI: تجاهل `?v=` في فحص SW CORE
+
+## 2.18.0 — 2026-12-01
 - `Control.net/netCheck`: فحص اتصال فعلي (`/v1/health`) يغذّي `#sync-indicator` (وردي/أخضر) وشارة المنصة (🌸 غير متصل، وكذلك في وضع اللقطة)
 - `src/vplayer.js`: إزالة الأزرار المخصصة وطبقة reels؛ ملء الشاشة بالعنصر نفسه (`fsChange/fsGo`) والسحب للتالي بتبديل المصدر واستعادته عند الخروج
 - منع محتوى المنصات الأخرى: إقرار ملكية إلزامي (`own`)، `BRAND_NAME/BRAND_META` على الاسم ورأس/ذيل الملف، `/v1/files/:id/scan` بـ Workers AI (`env.AI` + `SCAN_MODEL`)، رصد `brand` للمالك، عمود `files.scan`

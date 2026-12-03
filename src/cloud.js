@@ -177,7 +177,7 @@
     // ---------- الواجهة ----------
     open() { OS.openSystem('💽 مساحات التخزين', (vp) => this.ui(vp)); },
     async ui(vp) {
-      vp.innerHTML = '<div class="sys-pad hub"><p class="muted">اربط عدداً غير محدود من المصادر لتجتمع في مساحة واحدة: جهازك، درايف، WebDAV، مجلد على القرص، أو مكتبة روابط. الملفات تبقى عند مزوّدها، والأسرار مشفّرة على جهازك فقط.</p><div id="hub-sum" class="hub-sum"></div><div class="ctl-bar"><button class="btn btn-primary" data-h="add">＋ ربط مصدر</button><button class="btn" data-h="all">🗂 كل الملفات</button><button class="btn" data-h="def">⚙️ الكتابة الافتراضية</button></div><div id="hub-list"></div><div id="hub-view"></div></div>';
+      vp.innerHTML = '<div class="sys-pad hub"><p class="muted">اربط عدداً غير محدود من المصادر لتجتمع في مساحة واحدة: جهازك، درايف، WebDAV، مجلد على القرص، أو مكتبة روابط. الملفات تبقى عند مزوّدها، والأسرار مشفّرة على جهازك فقط.</p><div id="hub-sum" class="hub-sum"></div><div class="ctl-bar"><button class="btn btn-primary" data-h="add">＋ ربط مصدر</button><button class="btn" data-h="all">🗂 كل الملفات</button><button class="btn" data-h="def">⚙️ الكتابة الافتراضية</button><button class="btn" data-h="prim">🛡 التخزين الأساسي</button></div><div id="hub-list"></div><div id="hub-view"></div></div>';
       vp.onclick = (e) => { const b = e.target.closest('[data-h]'); if (b) this.act(b.dataset.h, b.dataset, vp); };
       this.draw(vp);
     },
@@ -194,6 +194,7 @@
       const view = vp.querySelector('#hub-view');
       try {
         if (a === 'add') return this.addDialog(vp);
+        if (a === 'prim') { if (!window.Mirror) await UI.loadScript('src/mirror.js'); return window.Mirror && Mirror.dialog(); }
         if (a === 'def') {
           const v = await UI.dialog({ title: 'مصدر الكتابة الافتراضي', message: 'تلقائي: يُحفظ على الجهاز أولاً، وعند امتلائه ينتقل للمصدر التالي.', okText: 'حفظ', fields: [{ id: 'd', label: 'المصدر', type: 'select', value: this.def, options: [['auto', 'تلقائي (الجهاز ثم الباقي)']].concat(this.writable().map((s) => [s.id, s.name])) }] });
           if (v) { this.def = v.d; await this.save(); UI.toast('تم الحفظ', 'success'); } return;

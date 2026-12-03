@@ -816,6 +816,32 @@ async function platform(req, env, p, u, c) {
     }
     return J({ user: o });
   }
+  // بحث عن أشخاص بالاسم (للتسجيل فقط): نتيجة موجزة تنقر لفتح صفحة الحساب وطلب الصداقة
+  if (p === '/v1/users' && m === 'GET') {
+    const me = await who(req, env, c); if (!me) return J({ error: 'سجّل الدخول أولاً' }, 401);
+    const qs = (u.searchParams.get('q') || '').trim().slice(0, 40); if (qs.length < 2) return J({ users: [] });
+    const like = '%' + qs.replace(/[\\%_]/g, (x) => '\\' + x) + '%';
+    const rs = await rows(env, "SELECT id, name, avts, kind, bio FROM users WHERE banned = 0 AND id != ? AND name LIKE ? ESCAPE '\\' ORDER BY (name LIKE ? ESCAPE '\\') DESC, ts DESC LIMIT 20", me.id, like, qs.replace(/[\\%_]/g, (x) => '\\' + x) + '%');
+    const out = [];
+    for (const x of rs) {
+      const f = await one(env, 'SELECT a, st FROM friends WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)', me.id, x.id, x.id, me.id);
+      out.push({ id: x.id, name: x.name, av: x.avts || 0, kind: x.kind || 'person', bio: String(x.bio || '').slice(0, 80), friend: !f ? 'none' : f.st === 'ok' ? 'friends' : f.a === me.id ? 'sent' : 'incoming', following: !!(await one(env, 'SELECT 1 x FROM follows WHERE a = ? AND b = ?', me.id, x.id)) });
+    }
+    return J({ users: out });
+  }
+  // نشاطي: كم متابعاً لدي، وتفاعل الناس مع منشوراتي وتعليقاتهم
+  if (p === '/v1/me/activity' && m === 'GET') {
+    const me = await who(req, env, c); if (!me) return J({ error: 'سجّل الدخول أولاً' }, 401);
+    const n = async (sqlq, ...a) => (await one(env, sqlq, ...a)).n;
+    const followers = await n('SELECT COUNT(*) n FROM follows WHERE b = ?', me.id), following = await n('SELECT COUNT(*) n FROM follows WHERE a = ?', me.id);
+    const friends = await n("SELECT COUNT(*) n FROM friends WHERE (a = ? OR b = ?) AND st = 'ok'", me.id, me.id), posts = await n('SELECT COUNT(*) n FROM posts WHERE uid = ? AND hidden = 0', me.id);
+    const reacts = await n("SELECT COUNT(*) n FROM reactions r JOIN posts p ON r.item = 'p' || p.id WHERE p.uid = ? AND p.hidden = 0", me.id);
+    const comments = await n('SELECT COUNT(*) n FROM comments c JOIN posts p ON c.post = p.id WHERE p.uid = ? AND c.hidden = 0 AND c.uid != ?', me.id, me.id);
+    const nf = await rows(env, 'SELECT u.id, u.name, u.avts, f.ts FROM follows f JOIN users u ON u.id = f.a WHERE f.b = ? AND u.banned = 0 ORDER BY f.ts DESC LIMIT 10', me.id);
+    const rc = await rows(env, 'SELECT c.id, c.post, c.text, c.ts, u.id uid, u.name FROM comments c JOIN posts p ON c.post = p.id JOIN users u ON u.id = c.uid WHERE p.uid = ? AND c.hidden = 0 AND c.uid != ? AND p.hidden = 0 ORDER BY c.ts DESC LIMIT 15', me.id, me.id);
+    const top = await rows(env, "SELECT p.id, substr(p.text, 1, 60) t, (SELECT COUNT(*) FROM reactions r WHERE r.item = 'p' || p.id) rx, (SELECT COUNT(*) FROM comments c WHERE c.post = p.id AND c.hidden = 0) cm FROM posts p WHERE p.uid = ? AND p.hidden = 0 ORDER BY rx + cm DESC, p.ts DESC LIMIT 5", me.id);
+    return J({ followers, following, friends, posts, reacts, comments, newFollowers: nf.map((x) => ({ id: x.id, name: x.name, av: x.avts || 0, ts: x.ts })), recent: rc.map((x) => ({ id: x.id, post: x.post, text: String(x.text || '').slice(0, 120), ts: x.ts, by: { id: x.uid, name: x.name } })), top: top.map((x) => ({ id: x.id, text: x.t || '🎬', rx: x.rx, cm: x.cm })) });
+  }
   if ((mm = /^\/v1\/follow\/(\d{1,12})$/.exec(p)) && m === 'POST') {
     const me = await who(req, env, c); if (!me) return J({ error: 'سجّل الدخول أولاً' }, 401); const id = +mm[1], b = await body(req);
     if (id === me.id || !(await one(env, 'SELECT id FROM users WHERE id = ? AND banned = 0', id))) return J({ error: 'bad' }, 400);

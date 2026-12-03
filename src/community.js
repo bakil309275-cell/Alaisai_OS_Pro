@@ -251,7 +251,7 @@
       return `<article class="ctl-card comm-post${p.official ? ' official' : ''}"><header class="comm-ph"><button type="button" class="comm-avb"${link} aria-label="صفحة ${E(au.name)}">${p.official ? '<span class="comm-av" aria-hidden="true">⭐</span>' : this.av(au)}</button><span class="grow"><strong${link} class="${au.id ? 'comm-lnk' : ''}">${E(au.name)}</strong>${KIND_L[au.kind] ? ` <span class="badge">${KIND_L[au.kind]}</span>` : ''}${p.official ? ' <span class="badge">رسمي</span>' : ''}${p.pin ? ' <span class="badge">📌 مثبّت</span>' : ''}<small>${ago(p.ts)}${this.scope.startsWith('group:') ? ' · ' + E(absT(p.ts)) : ''}</small></span></header>`
         + (p.text ? `<p class="comm-tx">${E(p.text)}</p>` : '') + (p.media || []).map((m) => this.media(m)).join('') + (okUrl(p.link) ? `<p><a href="${E(p.link)}" target="_blank" rel="noopener noreferrer">${E(p.link)}</a></p>` : '')
         + (tags ? `<div class="comm-tags">${tags}</div>` : '')
-        + Control.rxBar({ id: 'p' + p.id }) + `<footer>${full ? '' : `<button class="btn btn-sm" data-c="comments" data-id="${p.id}">💬 ${p.comments || 0}</button>`}<button class="btn btn-sm" data-c="share" data-id="${p.id}">📤 مشاركة</button><button class="btn btn-sm" data-c="copy" data-id="${p.id}">📋 نسخ</button>`
+        + Control.rxBar({ id: 'p' + p.id }) + `<footer>${full ? '' : `<button class="btn btn-sm" data-c="comments" data-id="${p.id}">💬 ${p.comments || 0}</button>`}<button class="btn btn-sm" data-c="share" data-id="${p.id}">📤 مشاركة</button>${p.text && !this.hasVid(p) ? `<button class="btn btn-sm" data-c="copy" data-id="${p.id}">📋 نسخ</button>` : ''}`
         + (me && p.mine ? `<button class="btn btn-sm" data-c="del" data-id="${p.id}">🗑 حذف</button>` : '') + (me && !p.mine && !p.official ? `<button class="btn btn-sm" data-c="report" data-id="${p.id}">🚩 بلاغ</button>` : '')
         + (this.owner ? `<button class="btn btn-sm" data-c="mod" data-op="pin" data-id="${p.id}">${p.pin ? '📍 إلغاء التثبيت' : '📌 تثبيت'}</button><button class="btn btn-sm" data-c="mod" data-op="hide" data-id="${p.id}">🙈 إخفاء</button><button class="btn btn-sm btn-danger" data-c="mod" data-op="delpost" data-id="${p.id}">🗑 حذف</button>${au.id ? `<button class="btn btn-sm btn-danger" data-c="mod" data-op="ban" data-id="${au.id}">🚫 حظر</button>` : ''}` : '') + '</footer></article>';
     },
@@ -407,7 +407,7 @@
       const me = this.st.user;
       if (me) {
         b.innerHTML = `<div class="ctl-card comm-me">${this.av(me, true)}<strong>${E(me.name)}</strong>${KIND_L[me.kind] ? ` <span class="badge">${KIND_L[me.kind]}</span>` : ''}${me.bio ? `<p class="comm-tx muted">${E(me.bio)}</p>` : '<p class="muted sm">أضف نبذة عنك من «تعديل الملف الشخصي».</p>'}<div class="comm-bar"><button class="btn btn-primary" data-c="compose">✏️ منشور جديد</button><button class="btn" data-c="edit">⚙️ تعديل الملف الشخصي</button></div><div class="comm-bar"><button class="btn" data-c="prof" data-id="${me.id}" data-from="me">👁 صفحتي العامة</button><button class="btn" data-c="logout">خروج</button></div></div>`
-          + '<div id="comm-fr"></div><div id="comm-grp"></div>'; this.grpList(); this.loadGroups();
+          + '<div id="comm-act"></div><div class="ctl-card"><strong>🔎 ابحث عن شخص بالاسم</strong><input id="comm-us" type="search" class="field" placeholder="اكتب حرفين على الأقل من الاسم…" autocomplete="off" maxlength="40" aria-label="بحث عن شخص بالاسم"><div id="comm-ur" aria-live="polite"></div></div><div id="comm-fr"></div><div id="comm-grp"></div>'; this.grpList(); this.loadGroups(); this.activity(); this.usBind();
         this.call('/v1/friends').then((r) => {
           const h = document.getElementById('comm-fr'); if (!h || !r || !r.friends) return;
           const row = (u, ex) => `<div class="admin-row"><button type="button" class="comm-avb" data-c="prof" data-id="${u.id}" data-from="me">${this.av(u)}</button><span class="grow comm-lnk" data-c="prof" data-id="${u.id}" data-from="me">${E(u.name)}</span>${ex || ''}</div>`;
@@ -570,7 +570,57 @@
     /** يدفع روابط صفحاتك الخارجية لملفك العام ليراها عملاؤك (محاولة بلا إزعاج) */
     pushLinks() { if (this.st.user && this.api()) this.call('/v1/me', { method: 'POST', body: { links: this.st.pages.map((g) => ({ n: g.name, u: g.u })) } }).then((r) => { if (r && r.ok) { this.st.user = r.user; this.save(); } }); },
     keepDraft() { const f = this.sheet && this.sheet.querySelector('form[data-f=post]'); if (f) { this.draft.text = f.elements.text.value; this.draft.link = f.elements.link.value; } },
-    postText(p) { return p.author.name + ': ' + p.text + (p.link ? '\n' + p.link : ''); },
+    /** نص المنشور فقط (بلا اسم الناشر) — يُستعمل للنسخ والمشاركة النصية */
+    // ---------- بحث الأشخاص بالاسم ----------
+    usBind() {
+      const i = document.getElementById('comm-us'); if (!i) return; let t = 0, seq = 0;
+      i.addEventListener('input', () => {
+        clearTimeout(t); const v = i.value.trim(), h = document.getElementById('comm-ur'); if (!h) return;
+        if (v.length < 2) { h.innerHTML = ''; return; }
+        h.innerHTML = '<p class="muted sm">⏳ جارٍ البحث…</p>';
+        t = setTimeout(async () => {
+          const my = ++seq, r = await this.call('/v1/users?q=' + encodeURIComponent(v)), hh = document.getElementById('comm-ur'); if (!hh || my !== seq) return;
+          if (!r || !r.users) { hh.innerHTML = '<p class="muted sm">تعذّر البحث (تحقق من الاتصال)</p>'; return; }
+          const FS = { friends: '🤝 صديق', sent: '⏳ طلب مُرسَل', incoming: '📩 أرسل لك طلباً', none: '' };
+          hh.innerHTML = r.users.length ? r.users.map((u) => `<div class="admin-row"><button type="button" class="comm-avb" data-c="prof" data-id="${u.id}" data-from="me" aria-label="صفحة ${E(u.name)}">${this.av(u)}</button><span class="grow comm-lnk" data-c="prof" data-id="${u.id}" data-from="me"><strong>${E(u.name)}</strong>${u.bio ? `<small class="muted"> — ${E(u.bio)}</small>` : ''}</span>${FS[u.friend] ? `<span class="badge">${FS[u.friend]}</span>` : ''}${u.following ? '<span class="badge">✔ تتابعه</span>' : ''}</div>`).join('') : '<p class="muted sm">لا نتائج بهذا الاسم</p>';
+        }, 350);
+      });
+    },
+    // ---------- نشاطي: المتابعون والتفاعل مع منشوراتي ----------
+    async activity() {
+      const h = document.getElementById('comm-act'); if (!h) return; const r = await this.call('/v1/me/activity'), hh = document.getElementById('comm-act'); if (!hh || !r || r.followers === undefined) return;
+      const ago = (t) => { const d = Math.max(0, Date.now() - t), m = Math.round(d / 60000); return m < 1 ? 'الآن' : m < 60 ? m + ' د' : m < 1440 ? Math.round(m / 60) + ' س' : Math.round(m / 1440) + ' يوم'; };
+      const stat = (n, l) => `<div class="ctl-stat"><b>${n}</b><span>${l}</span></div>`;
+      hh.innerHTML = `<div class="ctl-card"><strong>📊 نشاطي</strong><div class="comm-stats">${stat(r.followers, 'متابِع')}${stat(r.following, 'أتابعهم')}${stat(r.friends, 'أصدقاء')}${stat(r.posts, 'منشور')}${stat(r.reacts, 'تفاعل')}${stat(r.comments, 'تعليق')}</div>`
+        + (r.newFollowers.length ? `<h4>أحدث المتابعين</h4>` + r.newFollowers.map((u) => `<div class="admin-row"><button type="button" class="comm-avb" data-c="prof" data-id="${u.id}" data-from="me">${this.av(u)}</button><span class="grow comm-lnk" data-c="prof" data-id="${u.id}" data-from="me">${E(u.name)}</span><small class="muted">${ago(u.ts)}</small></div>`).join('') : '')
+        + (r.recent.length ? `<h4>أحدث التعليقات على منشوراتي</h4>` + r.recent.map((c) => `<div class="admin-row"><span class="grow"><strong class="comm-lnk" data-c="prof" data-id="${c.by.id}" data-from="me">${E(c.by.name)}</strong>: ${E(c.text)}</span><small class="muted">${ago(c.ts)}</small></div>`).join('') : '')
+        + (r.top.length ? `<h4>الأكثر تفاعلاً</h4>` + r.top.map((x) => `<div class="admin-row"><span class="grow">${E(x.text)}</span><small class="muted">❤ ${x.rx} • 💬 ${x.cm}</small></div>`).join('') : '') + '</div>';
+    },
+    postText(p) { return [p.text, p.link].filter(Boolean).join('\n'); },
+    mediaFiles(p) { return (p.media || []).filter((m) => m.t === 'file' && /^[0-9a-f]{32}$/.test(m.id || '') && /^(video|audio|image)\//.test(m.type || '')); },
+    hasVid(p) { return this.mediaFiles(p).some((m) => /^video\//.test(m.type)); },
+    /** اسم ملف سليم بامتداده الصحيح ليُحفظ فيديو حقيقياً لا «ملفاً فارغاً» */
+    fname(m) { const ext = ({ 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/ogg': 'ogv', 'video/quicktime': 'mov', 'audio/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' })[m.type] || 'bin'; let n = String(m.name || 'alaisai').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim() || 'alaisai'; return /\.[A-Za-z0-9]{2,4}$/.test(n) ? n : n + '.' + ext; },
+    /** مشاركة منشور: الفيديو/الصوت/الصور تُرسل ملفات حقيقية، والمنشور النصي يُرسل نصاً */
+    async sharePost(p) {
+      const ms = this.mediaFiles(p).slice(0, 4), txt = this.postText(p);
+      if (!ms.length) return Control.share(txt);
+      UI.toast('⏳ تجهيز الملف للمشاركة…', 'info', 2500);
+      const files = [];
+      try {
+        for (const m of ms) {
+          let bl = window.Vid ? await Vid.get(m.id) : null;
+          if (!bl) bl = await this.fetchFile(m.id, { mode: m.mode, chunks: Math.ceil((+m.size || 0) / 262144), type: m.type });
+          if (bl) files.push(new File([bl], this.fname(m), { type: m.type || bl.type || 'application/octet-stream' }));
+        }
+      } catch (_) { /* نكمل بما توفّر */ }
+      if (!files.length) return UI.toast('تعذّر تجهيز الملف (تحقق من الاتصال)', 'warn');
+      const data = { files }; if (p.text) data.text = txt;
+      if (navigator.canShare && navigator.canShare(data) && navigator.share) { try { await navigator.share(data); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+      // الجهاز/المتصفح لا يدعم مشاركة الملفات: نحفظ الملف الحقيقي بدل نسخ نص
+      for (const f of files) { const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 30000); }
+      UI.toast('📥 لا يدعم جهازك مشاركة الملفات مباشرة، فحُفظ الفيديو لتشاركه من المعرض', 'info', 6000);
+    },
     async act(a, ds) {
       if (a === 'addvid' || a === 'rmmedia') this.keepDraft();
       if (a === 'close') return this.close();
@@ -648,7 +698,7 @@
       if (a === 'osearch') { if (!window.OwnerSearch) await UI.loadScript('src/ownersearch.js'); return OwnerSearch.open(); }
       if (a === 'vset') { if (!window.Vid) await UI.loadScript('src/vplayer.js').catch(() => {}); return window.Vid && Vid.settings(); }
       if (a === 'comments') { this.post = +ds.id; return this.go('comments'); }
-      if (a === 'share' || a === 'copy') { const p = this.findPost(+ds.id); if (!p) return; if (a === 'share') return Control.share(this.postText(p)); try { await navigator.clipboard.writeText(this.postText(p)); UI.toast('تم النسخ', 'success'); } catch (_) { UI.toast('تعذّر النسخ', 'error'); } return; }
+      if (a === 'share' || a === 'copy') { const p = this.findPost(+ds.id); if (!p) return; if (a === 'share') return this.sharePost(p); if (!p.text) return; try { await navigator.clipboard.writeText(p.text); UI.toast('تم النسخ', 'success'); } catch (_) { UI.toast('تعذّر النسخ', 'error'); } return; }
       if (a === 'react') { Control.react(ds.raw, ds.k).then(() => { const el = this.sheet && this.sheet.querySelector(`[data-a="react"][data-id="${ds.raw}"]`); if (el) el.closest('.ctl-rx').outerHTML = Control.rxBar({ id: ds.raw }); }); return; }
       if (a === 'del') { if (!(await UI.confirm('حذف منشورك؟', { okText: 'حذف' }))) return; await this.call('/v1/posts/' + ds.id, { method: 'DELETE' }); this.go('feed'); return this.load(); }
       if (a === 'report') { if (!(await UI.confirm('الإبلاغ عن هذا المنشور للمالك؟', { okText: 'إبلاغ', danger: false }))) return; const r = await this.call('/v1/report', { method: 'POST', body: { post: +ds.id } }); return UI.toast(r && r.ok ? 'وصل بلاغك' : 'تعذّر الإرسال', r && r.ok ? 'success' : 'error'); }

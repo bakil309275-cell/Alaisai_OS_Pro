@@ -436,4 +436,17 @@ await t('منع فيديوهات المنصات الأخرى: إقرار + اس�
   const pr2 = await c3('/v1/posts', { method: 'POST', body: { text: 'x', media: [{ t: 'file', id: a.id }] } }); assert.equal(pr2.s, 200, 'بعد الفحص ينشر');
   const b = await up(clean); r = await c3('/v1/files/' + b.id + '/scan', { method: 'POST', body: { frames: [jpg(150)] } }); assert.equal(r.s, 422, 'علامة مائية مرصودة بالذكاء'); assert.equal(r.j.brand, true);
 });
+await t('بحث الأشخاص بالاسم + نشاطي (متابعون/تفاعل/تعليقات)', async () => {
+  const A = await reg('act-a@x.com', 'سلمان القحطاني'), B = await reg('act-b@x.com', 'سلمى الحربي'), Cc = await reg('act-c@x.com', 'خالد');
+  let r = await call('/v1/users?q=سل', { auth: A.t }); assert.equal(r.s, 200); assert.ok(r.j.users.some((x) => x.name === 'سلمى الحربي'), 'يجد بالاسم'); assert.ok(!r.j.users.some((x) => x.id === A.id), 'لا يعيدني');
+  r = await call('/v1/users?q=%25', { auth: A.t }); assert.equal(r.j.users.length, 0, 'علامة % حرفية');
+  assert.equal((await call('/v1/users?q=سل')).s, 401, 'يتطلب تسجيلاً');
+  assert.equal((await call('/v1/users?q=س', { auth: A.t })).j.users.length, 0, 'حرف واحد لا يكفي');
+  await call('/v1/follow/' + A.id, { method: 'POST', auth: B.t, body: {} }); await call('/v1/friend/' + B.id, { method: 'POST', auth: A.t, body: { op: 'send' } });
+  r = await call('/v1/users?q=سلمى', { auth: A.t }); assert.equal(r.j.users[0].friend, 'sent');
+  const pst = await call('/v1/posts', { method: 'POST', auth: A.t, body: { text: 'منشور تجريبي', scopes: ['platform'] } }); assert.equal(pst.s, 200);
+  const pid = pst.j.post ? pst.j.post.id : pst.j.id;
+  await call('/v1/posts/' + pid + '/comments', { method: 'POST', auth: B.t, body: { text: 'تعليق رائع' } });
+  const act = await call('/v1/me/activity', { auth: A.t }); assert.equal(act.s, 200); assert.equal(act.j.followers, 1); assert.equal(act.j.posts, 1); assert.equal(act.j.comments, 1); assert.equal(act.j.recent[0].by.name, 'سلمى الحربي'); assert.equal(act.j.newFollowers[0].name, 'سلمى الحربي'); assert.equal(act.j.top[0].cm, 1);
+});
 console.log(`\n${n} اختبار ناجح`); process.exit(bad ? 1 : 0);
