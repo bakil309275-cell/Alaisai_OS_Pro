@@ -1,8 +1,8 @@
 {
  "format": "alaisai-channel",
  "version": 1,
- "seq": 4,
- "updated": 1796345863402,
+ "seq": 5,
+ "updated": 1796346190705,
  "api": "https://alaisai-pro-api.bakil309275.workers.dev",
  "contact": {
   "whatsapp": "",
@@ -31,5 +31,7 @@
    "expires": 1797281005484,
    "pin": true
   }
- ]
+ ],
+ "channels": [],
+ "pay": []
 }
