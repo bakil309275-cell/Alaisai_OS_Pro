@@ -407,7 +407,7 @@
       const me = this.st.user;
       if (me) {
         b.innerHTML = `<div class="ctl-card comm-me">${this.av(me, true)}<strong>${E(me.name)}</strong>${KIND_L[me.kind] ? ` <span class="badge">${KIND_L[me.kind]}</span>` : ''}${me.bio ? `<p class="comm-tx muted">${E(me.bio)}</p>` : '<p class="muted sm">أضف نبذة عنك من «تعديل الملف الشخصي».</p>'}<div class="comm-bar"><button class="btn btn-primary" data-c="compose">✏️ منشور جديد</button><button class="btn" data-c="edit">⚙️ تعديل الملف الشخصي</button></div><div class="comm-bar"><button class="btn" data-c="prof" data-id="${me.id}" data-from="me">👁 صفحتي العامة</button><button class="btn" data-c="logout">خروج</button></div></div>`
-          + '<div id="comm-act"></div><div class="ctl-card"><strong>🔎 ابحث عن شخص بالاسم</strong><input id="comm-us" type="search" class="field" placeholder="اكتب حرفين على الأقل من الاسم…" autocomplete="off" maxlength="40" aria-label="بحث عن شخص بالاسم"><div id="comm-ur" aria-live="polite"></div></div><div id="comm-fr"></div><div id="comm-grp"></div>'; this.grpList(); this.loadGroups(); this.activity(); this.usBind();
+          + '<div id="comm-ver"></div><div id="comm-act"></div><div class="ctl-card"><strong>🔎 ابحث عن شخص بالاسم</strong><input id="comm-us" type="search" class="field" placeholder="اكتب حرفين على الأقل من الاسم…" autocomplete="off" maxlength="40" aria-label="بحث عن شخص بالاسم"><div id="comm-ur" aria-live="polite"></div></div><div id="comm-fr"></div><div id="comm-grp"></div>'; this.grpList(); this.loadGroups(); this.verBox(); this.activity(); this.usBind();
         this.call('/v1/friends').then((r) => {
           const h = document.getElementById('comm-fr'); if (!h || !r || !r.friends) return;
           const row = (u, ex) => `<div class="admin-row"><button type="button" class="comm-avb" data-c="prof" data-id="${u.id}" data-from="me">${this.av(u)}</button><span class="grow comm-lnk" data-c="prof" data-id="${u.id}" data-from="me">${E(u.name)}</span>${ex || ''}</div>`;
@@ -425,7 +425,8 @@
     },
     async signedIn(r) {
       this.st.token = r.token; this.st.user = r.user; if (Array.isArray(r.user.links) && r.user.links.length && !this.st.pages.length) this.st.pages = r.user.links.slice(0, 8).map((g, i) => ({ id: 'g' + i + Date.now().toString(36), name: g.n, u: g.u }));
-      this.vch = null; await this.save(); UI.toast('أهلاً ' + r.user.name, 'success'); this.loadGroups(); this.go('feed'); this.feed = []; this.load(); this.guardPoll();
+      this.vch = null; await this.save(); UI.toast('أهلاً ' + r.user.name, 'success');
+      if (r.verify && r.verify.needed) setTimeout(() => UI.toast(r.verify.mailed ? '✉️ أرسلنا رمز التأكيد إلى ' + r.verify.to + ' — أدخله من «حسابي». تفقّد البريد المزعج أيضاً' : 'تعذّر إرسال رمز التأكيد الآن؛ اطلب إعادة الإرسال من «حسابي»', r.verify.mailed ? 'info' : 'warn', 9000), 1500); this.loadGroups(); this.go('feed'); this.feed = []; this.load(); this.guardPoll();
     },
     /** شاشة التحقق من جهاز جديد: رمز البريد أو موافقة جهاز موثوق أو اعتماد المالك */
     verifyView(b) {
@@ -571,6 +572,15 @@
     pushLinks() { if (this.st.user && this.api()) this.call('/v1/me', { method: 'POST', body: { links: this.st.pages.map((g) => ({ n: g.name, u: g.u })) } }).then((r) => { if (r && r.ok) { this.st.user = r.user; this.save(); } }); },
     keepDraft() { const f = this.sheet && this.sheet.querySelector('form[data-f=post]'); if (f) { this.draft.text = f.elements.text.value; this.draft.link = f.elements.link.value; } },
     /** نص المنشور فقط (بلا اسم الناشر) — يُستعمل للنسخ والمشاركة النصية */
+    // ---------- تأكيد البريد الإلكتروني ----------
+    verBox() {
+      const h = document.getElementById('comm-ver'); if (!h) return; const u = this.st.user;
+      if (!u || u.ver !== 0) { h.innerHTML = ''; return; }
+      h.innerHTML = `<div class="ctl-card"><strong>✉️ أكّد بريدك الإلكتروني</strong><p class="muted sm">أرسلنا رمزاً من 6 أرقام إلى بريدك (${E(String(u.email || u.ident || ''))}). أدخله لتأكيد حسابك. إن لم يصل فتفقّد البريد المزعج أو اطلب إعادة الإرسال.</p><div class="admin-row"><input class="field grow" id="ver-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="••••••" dir="ltr" aria-label="رمز التأكيد"><button class="btn btn-primary" id="ver-ok">تأكيد</button><button class="btn" id="ver-re">🔁 إعادة الإرسال</button></div></div>`;
+      const done = async () => { this.st.user.ver = 1; await this.save(); UI.toast('✅ تم تأكيد بريدك', 'success'); this.verBox(); };
+      document.getElementById('ver-ok').onclick = async () => { const c = document.getElementById('ver-code').value.trim(); if (!/^\d{6}$/.test(c)) return UI.toast('أدخل الرمز المكوّن من 6 أرقام', 'warn'); const r = await this.call('/v1/auth/verify-email', { method: 'POST', body: { code: c } }); if (r && r.ok) return done(); UI.toast(r && r.error ? r.error : 'تعذّر الاتصال بالخادم', 'error'); };
+      document.getElementById('ver-re').onclick = async () => { const r = await this.call('/v1/auth/resend-email', { method: 'POST', body: {} }); if (r && r.already) return done(); if (r && r.ok) return UI.toast(r.mailed ? '✉️ أُرسل رمز جديد إلى ' + r.to : 'تعذّر إرسال البريد الآن، حاول لاحقاً', r.mailed ? 'success' : 'warn', 6000); UI.toast(r && r.error ? r.error : 'تعذّر الاتصال بالخادم', 'error'); };
+    },
     // ---------- بحث الأشخاص بالاسم ----------
     usBind() {
       const i = document.getElementById('comm-us'); if (!i) return; let t = 0, seq = 0;
@@ -616,7 +626,15 @@
       } catch (_) { /* نكمل بما توفّر */ }
       if (!files.length) return UI.toast('تعذّر تجهيز الملف (تحقق من الاتصال)', 'warn');
       const data = { files }; if (p.text) data.text = txt;
-      if (navigator.canShare && navigator.canShare(data) && navigator.share) { try { await navigator.share(data); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+      // داخل تطبيق أندرويد: لوحة المشاركة الأصلية عبر الإضافة (WebView لا يدعم مشاركة الملفات من الويب)
+      if (window.Perms && Perms.native && Perms.shareFiles) { try { await Perms.shareFiles(files, p.text ? txt : '', 'العيسائي برو'); return; } catch (e) { if (/cancel/i.test(String(e && e.message))) return; } }
+      if (navigator.canShare && navigator.canShare(data) && navigator.share) {
+        try { await navigator.share(data); return; } catch (e) {
+          if (e && e.name === 'AbortError') return;
+          // انتهت صلاحية لمسة المستخدم أثناء تجهيز الملف الكبير: نطلب لمسة جديدة لتظهر لوحة المشاركة
+          if (e && e.name === 'NotAllowedError') { if (!(await UI.confirm('الملف جاهز. اضغط لاختيار جهة المشاركة (مدير الملفات، واتساب…).', { title: '📤 جاهز للمشاركة', okText: 'اختيار جهة المشاركة', cancelText: 'إلغاء' }))) return; try { await navigator.share(data); return; } catch (e2) { if (e2 && e2.name === 'AbortError') return; } }
+        }
+      }
       // الجهاز/المتصفح لا يدعم مشاركة الملفات: نحفظ الملف الحقيقي بدل نسخ نص
       for (const f of files) { const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 30000); }
       UI.toast('📥 لا يدعم جهازك مشاركة الملفات مباشرة، فحُفظ الفيديو لتشاركه من المعرض', 'info', 6000);

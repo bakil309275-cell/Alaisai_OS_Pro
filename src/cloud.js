@@ -4,7 +4,7 @@
 (function () {
   const E = UI.esc, K_SRC = 'cloud', K_SEC = 'cloudsec', K_IDX = 'poolidx', K_H = 'cloudfs';
   const FOLDER = 'AlaisaiPro', GFOLDER = 'العيسائي برو';
-  const TYPES = { local: ['📱', 'هذا الجهاز'], link: ['🔗', 'مكتبة روابط'], webdav: ['🌐', 'WebDAV'], gdrive: ['🟢', 'Google Drive'], fsa: ['💽', 'مجلد على جهازك'] };
+  const TYPES = { local: ['📱', 'هذا الجهاز'], link: ['🔗', 'مكتبة روابط'], webdav: ['🌐', 'WebDAV'], gdrive: ['🟢', 'Google Drive'], fsa: ['💽', 'مجلد على جهازك'], capfs: ['📁', 'مجلد على الهاتف'] };
   const rid = () => 's' + Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 6);
   const fmtSize = (n) => (n == null ? '—' : n < 1024 ? n + ' ب' : n < 1048576 ? Math.round(n / 1024) + ' ك.ب' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' م.ب' : (n / 1073741824).toFixed(2) + ' غ.ب');
   const b64 = (t) => btoa(unescape(encodeURIComponent(t)));
@@ -92,6 +92,32 @@
     };
   };
 
+  // مجلد على الهاتف داخل تطبيق أندرويد (Capacitor Filesystem): WebView لا يدعم showDirectoryPicker فنستعمل الإضافة الأصلية.
+  // يُجرَّب Documents/AlaisaiPro (ظاهر لك) ثم مجلد التطبيق الخارجي ثم الداخلي المخفي، ويُحفظ ما نجح في إعداد المصدر.
+  const CAPDIRS = [['DOCUMENTS', 'Documents/AlaisaiPro'], ['EXTERNAL', 'مجلد التطبيق الخارجي'], ['DATA', 'داخل التطبيق (مخفي)']];
+  const capNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem);
+  const capfs = (s) => {
+    const FS = () => window.Capacitor.Plugins.Filesystem, B = 'AlaisaiPro', D = () => s.dir || 'DOCUMENTS';
+    const b64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('تعذّرت قراءة الملف')); r.readAsDataURL(blob); });
+    const perm = async () => { try { const p = await FS().checkPermissions(); if (p && p.publicStorage && p.publicStorage !== 'granted') await FS().requestPermissions(); } catch (_) { /* بعض الإصدارات لا تحتاجه */ } };
+    return {
+      async list() { await perm(); try { const r = await FS().readdir({ path: B, directory: D() }); return (r.files || []).filter((f) => !f.type || f.type === 'file').map((f) => ({ ref: f.name, name: f.name, size: f.size || 0, type: '', t: f.mtime || 0 })); } catch (_) { return []; } },
+      async put(name, blob) { await perm(); const n = safe(name); await FS().writeFile({ path: B + '/' + n, data: await b64(blob), directory: D(), recursive: true }); return { ref: n, size: blob.size }; },
+      async get(ref) { await perm(); const r = await FS().readFile({ path: B + '/' + ref, directory: D() }); const d = r.data; if (typeof d !== 'string') return d; const bin = atob(d), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u]); },
+      async del(ref) { await perm(); try { await FS().deleteFile({ path: B + '/' + ref, directory: D() }); } catch (_) { /* غير موجود */ } },
+      async quota() { return null; },
+    };
+  };
+  /** يختار أول مجلد يقبل الكتابة فعلاً ويعيد {dir, label} أو يرمي سبب الفشل */
+  const capProbe = async () => {
+    const FS = window.Capacitor.Plugins.Filesystem; let last = '';
+    try { const p = await FS.checkPermissions(); if (p && p.publicStorage && p.publicStorage !== 'granted') await FS.requestPermissions(); } catch (_) { /* لا شيء */ }
+    for (const [dir, label] of CAPDIRS) {
+      try { await FS.writeFile({ path: 'AlaisaiPro/.probe', data: 'MQ==', directory: dir, recursive: true }); try { await FS.deleteFile({ path: 'AlaisaiPro/.probe', directory: dir }); } catch (_) { /* لا شيء */ } return { dir, label }; } catch (e) { last = String((e && e.message) || e); }
+    }
+    throw new Error(last || 'تعذّرت الكتابة في أي مجلد');
+  };
+
   const local = () => ({
     async list() { return (await Vault.list('cloud:local')).map((x) => ({ ref: x.key, name: x.name, size: x.size, type: x.type, t: x.t })); },
     async put(name, blob, ref) { const k = ref || 'f' + rid(); await Vault.put('cloud:local', k, safe(name), blob.type, await blob.arrayBuffer()); return { ref: k, size: blob.size }; },
@@ -102,7 +128,7 @@
 
   const Cloud = {
     sources: [], sec: {}, idx: {}, handles: {}, def: 'auto', cfg: null,
-    TYPES, direct, fmtSize,
+    TYPES, direct, fmtSize, capProbe,
     async init() {
       try { const c = (await Store.get(K_SRC)) || {}; this.sources = Array.isArray(c.sources) ? c.sources : []; this.def = c.def || 'auto'; } catch (_) { /* لا شيء */ }
       try { this.idx = (await Store.get(K_IDX)) || {}; } catch (_) { /* لا شيء */ }
@@ -118,6 +144,7 @@
       if (s.type === 'local') return local();
       if (s.type === 'webdav') return dav(s, this.sec[s.id] || {});
       if (s.type === 'gdrive') return gdrive(s);
+      if (s.type === 'capfs') return capfs(s);
       if (s.type === 'fsa') { const h = this.handles[s.id]; if (!h) throw new Error('انقطع الوصول للمجلد، أعد ربطه'); return fsa(s, h); }
       return null;
     },
@@ -227,7 +254,7 @@
       v.querySelector('[data-hq]').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); v.querySelector('[data-hl]').innerHTML = files.filter((f) => !q || f.name.toLowerCase().includes(q)).map((f) => this.fileRow(f)).join(''); };
     },
     async addDialog(vp) {
-      const opts = [['link', '🔗 مكتبة روابط (درايف/دروب بوكس/أي رابط)'], ['webdav', '🌐 WebDAV (نكست كلاود، NAS…)'], ['gdrive', '🟢 Google Drive']].concat(window.showDirectoryPicker ? [['fsa', '💽 مجلد على جهازك']] : []);
+      const opts = [['link', '🔗 مكتبة روابط (درايف/دروب بوكس/أي رابط)'], ['webdav', '🌐 WebDAV (نكست كلاود، NAS…)'], ['gdrive', '🟢 Google Drive']].concat(window.showDirectoryPicker ? [['fsa', '💽 مجلد على جهازك']] : []).concat(capNative() ? [['capfs', '📁 مجلد على الهاتف (Documents/AlaisaiPro)']] : []);
       const t = await UI.dialog({ title: 'ربط مصدر تخزين', okText: 'التالي', fields: [{ id: 't', label: 'النوع', type: 'select', options: opts }] }); if (!t) return;
       if (t.t === 'link') { const v = await UI.dialog({ title: 'مكتبة روابط', message: 'اجمع روابط ملفاتك من أي سحابة في مكان واحد. لا تُنقل الملفات؛ تُفتح من مزوّدها.', okText: 'إنشاء', fields: [{ id: 'n', label: 'الاسم', value: 'روابطي', required: true, maxlength: 60 }] }); if (!v) return; await this.addSource({ type: 'link', name: v.n.trim(), links: [] }); return this.draw(vp); }
       if (t.t === 'webdav') {
@@ -242,6 +269,10 @@
         if (!v) return; const s = { type: 'gdrive', name: v.n.trim(), clientId: v.c.trim() };
         try { await gtoken(s.clientId, true); await gdrive(s).list(); } catch (e) { return UI.toast('تعذّر الربط: ' + e.message, 'error'); }
         await this.addSource(s); UI.toast('تم الربط', 'success'); return this.draw(vp);
+      }
+      if (t.t === 'capfs') {
+        let r; try { r = await capProbe(); } catch (e) { return UI.toast('تعذّر الوصول لمجلد على الهاتف: ' + e.message + ' — امنح التطبيق إذن التخزين من إعدادات أندرويد ثم أعد المحاولة', 'error', 9000); }
+        await this.addSource({ type: 'capfs', name: '📁 ' + r.label, dir: r.dir }); UI.toast('✅ رُبط: ' + r.label, 'success'); return this.draw(vp);
       }
       if (t.t === 'fsa') {
         let h; try { h = await window.showDirectoryPicker({ mode: 'readwrite' }); } catch (_) { return; }

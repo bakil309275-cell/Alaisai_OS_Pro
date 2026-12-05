@@ -31,7 +31,7 @@
     },
     async push(force) {
       if (!this.cfg || this._busy) return false; if (!force && !this.cfg.dirty) return true;
-      if (navigator.onLine === false && this.src() && this.src().type !== 'fsa') { this.st = 'wait'; return false; }
+      if (navigator.onLine === false && this.src() && !['fsa', 'capfs'].includes(this.src().type)) { this.st = 'wait'; return false; }
       this._busy = true; this.st = 'busy'; this.err = '';
       try {
         const s = this.src(); if (!s) throw new Error('المصدر غير مربوط، اختره من جديد');
@@ -66,7 +66,7 @@
     /** نافذة الإعداد والاستعادة */
     async dialog() {
       if (!window.Cloud) await UI.loadScript('src/cloud.js').catch(() => {}); if (!Cloud.sources.length) await Cloud.init().catch(() => {});
-      const srcs = Cloud.sources.filter((s) => ['fsa', 'webdav', 'gdrive'].includes(s.type));
+      const srcs = Cloud.sources.filter((s) => ['fsa', 'capfs', 'webdav', 'gdrive'].includes(s.type));
       const c = this.cfg, i = srcs.findIndex((s) => c && s.id === c.src);
       const root = document.createElement('div'); root.className = 'sys-pad';
       root.innerHTML = `<p class="muted">اجعل مساحة التخزين مرجعاً لبياناتك فلا تضيع منشوراتك وملاحظاتك إن مُسحت بيانات المتصفح. اربط أولاً مجلداً على جهازك أو WebDAV أو Google Drive من «ربط مصدر».</p><p id="prim-st" class="ctl-card"></p>`

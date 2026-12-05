@@ -13,6 +13,7 @@
   const E = (s) => (window.UI && UI.esc ? UI.esc(String(s == null ? '' : s)) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
   const CSS = `.vwrap{position:relative;margin:8px 0;border-radius:12px;overflow:hidden;background:#000}.vwrap .comm-vid{display:block;width:100%;max-height:520px;margin:0;border-radius:0;object-fit:contain}
 .comm-vsz.ready{background:rgba(16,185,129,.9);color:#fff}
+@media (pointer:coarse){.vwrap video.comm-vid:not(:fullscreen)::-webkit-media-controls-panel{transform:translateY(22px)}}
 .comm-vid:fullscreen{object-fit:contain!important;max-height:none!important;width:100%;height:100%;background:#000}
 .vs-row{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:10px 0}.vs-row label{flex:1}`;
   const Vid = {

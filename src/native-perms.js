@@ -12,6 +12,13 @@
       const n = await this.notif(), m = await this.media('mic'); flag('done');
       UI.toast((n ? '🔔 الإشعارات ✓ ' : '🔔 الإشعارات ✗ ') + (m ? ' 🎙 الميكروفون ✓' : ' 🎙 الميكروفون ✗') + (n && m ? '' : ' — يمكنك تفعيلها من إعدادات التطبيق في أندرويد'), n && m ? 'success' : 'warn', 6000);
     },
+    /** مشاركة ملفات حقيقية عبر لوحة أندرويد (تظهر كل التطبيقات ومدير الملفات): WebView لا يدعم Web Share للملفات فنكتبها في الذاكرة المؤقتة ونمرّرها لإضافة Share */
+    async shareFiles(files, text, title) {
+      const P = C && C.Plugins, FS = P && P.Filesystem, SH = P && P.Share; if (!FS || !SH) throw new Error('no-native-share');
+      const b64 = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('read')); r.readAsDataURL(b); });
+      const uris = []; for (const f of files) { const r = await FS.writeFile({ path: 'share/' + f.name, data: await b64(f), directory: 'CACHE', recursive: true }); uris.push(r.uri); }
+      await SH.share({ title: title || 'العيسائي برو', text: text || undefined, files: uris, dialogTitle: 'مشاركة عبر' });
+    },
     async first() {
       if (!native || flag()) return;
       const ok = await UI.confirm('لتعمل كل مزايا التطبيق يحتاج إذنك لـ: 🔔 الإشعارات (تنبيهات الإعلانات والرسائل) و🎙 الميكروفون (الرسائل الصوتية). الكاميرا تُطلب عند مسح رمز QR فقط. هل تمنحها الآن؟', { title: 'أذونات التطبيق', okText: 'منح الأذونات', cancelText: 'لاحقاً' });

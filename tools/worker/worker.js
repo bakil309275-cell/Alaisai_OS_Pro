@@ -31,6 +31,8 @@ const MIGRATE = [
   'ALTER TABLE users ADD COLUMN avts INTEGER DEFAULT 0', 'ALTER TABLE users ADD COLUMN links TEXT', 'ALTER TABLE users ADD COLUMN kind TEXT', 'ALTER TABLE users ADD COLUMN showc INTEGER DEFAULT 0',
   "ALTER TABLE posts ADD COLUMN scopes TEXT DEFAULT ',platform,'",
   'ALTER TABLE files ADD COLUMN scan INTEGER DEFAULT 0',
+  'ALTER TABLE users ADD COLUMN ver INTEGER DEFAULT 1',
+  'CREATE TABLE IF NOT EXISTS emailv (uid INTEGER PRIMARY KEY, code TEXT, ts INTEGER, tries INTEGER DEFAULT 0, sent INTEGER DEFAULT 0, day INTEGER DEFAULT 0)',
 ];
 const TABLES = [
   'CREATE TABLE IF NOT EXISTS udev (uid INTEGER, did TEXT, label TEXT, ok INTEGER DEFAULT 1, ts INTEGER, last INTEGER, PRIMARY KEY (uid, did))',
@@ -75,8 +77,8 @@ async function who(req, env, c) {
 }
 const pub = (u) => ({ id: u.id, name: u.name, av: u.avts || 0 });
 const links = (v) => { let a = v; if (typeof a === 'string') { try { a = JSON.parse(a); } catch (_) { a = []; } } const o = []; for (const x of Array.isArray(a) ? a.slice(0, 8) : []) if (x && typeof x.n === 'string' && HTTPS.test(x.u || '')) o.push({ n: x.n.trim().slice(0, 30), u: x.u }); return o; };
-const mine = (u) => ({ ...pub(u), bio: u.bio || '', email: u.email || '', phone: u.phone || '', showc: !!u.showc, kind: u.kind || 'person', links: links(u.links) });
-const ME = 'id, name, banned, frozen, ident, bio, email, phone, avts, links, kind, showc';
+const mine = (u) => ({ ...pub(u), bio: u.bio || '', email: u.email || '', phone: u.phone || '', showc: !!u.showc, ver: u.ver === 0 ? 0 : 1, kind: u.kind || 'person', links: links(u.links) });
+const ME = 'id, name, banned, frozen, ident, bio, email, phone, avts, links, kind, showc, ver';
 const scopesOf = (v) => { const a = Array.isArray(v) ? v.filter((x) => typeof x === 'string' && SCOPE.test(x)) : []; const g = a.find((x) => x.startsWith('group:')); return g ? [g] : [...new Set(a.length ? a : ['platform'])].slice(0, 6); }; // منشور المجموعة الخاصة لا يُنشر معه في غيرها
 const member = async (env, gid, uid) => !!(uid && await one(env, "SELECT 1 x FROM gmem WHERE gid = ? AND uid = ? AND st = 'm'", gid, uid));
 const postGate = async (env, id, me) => { const r = await one(env, 'SELECT scopes FROM posts WHERE id = ? AND hidden = 0', id); if (!r) return 404; const g = /,group:(\d+),/.exec(r.scopes || ''); return !g || await member(env, +g[1], me && me.id) ? 0 : 403; };
@@ -617,6 +619,13 @@ async function sendMail(env, to, subject, text) {
   if (!env.RESEND_KEY || !env.MAIL_FROM || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to || '')) return false;
   try { const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: 'Bearer ' + env.RESEND_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject, text }) }); return r.ok; } catch (_) { return false; }
 }
+// يولّد رمز تأكيد البريد ويرسله؛ يعيد true إن سُلِّمت الرسالة لمزوّد البريد
+async function mailCode(env, u) {
+  const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000)), now = Date.now(), day = Math.floor(now / 86400000), old = await one(env, 'SELECT sent, day FROM emailv WHERE uid = ?', u.id);
+  const sent = old && old.day === day ? old.sent + 1 : 1;
+  await q(env, 'INSERT OR REPLACE INTO emailv (uid, code, ts, tries, sent, day) VALUES (?,?,?,0,?,?)', u.id, await hmac(secret(env), 'ev' + u.id + code), now, sent, day).run();
+  return sendMail(env, u.ident, 'رمز تأكيد بريدك في العيسائي برو', `مرحباً ${u.name} 👋\n\nمرحباً بك في العيسائي برو.\nرمز تأكيد بريدك الإلكتروني:\n\n${code}\n\nصالح لمدة 30 دقيقة. أدخله في التطبيق (حسابي ← تأكيد البريد).\n\nإن لم تنشئ هذا الحساب فتجاهل الرسالة؛ لن يُفعَّل شيء.`);
+}
 const maskMail = (e) => e.replace(/^(.).*(@.*)$/, '$1***$2');
 const rnd = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((x) => x.toString(16).padStart(2, '0')).join('');
 // ----- بحث المعرفة -----
@@ -660,7 +669,28 @@ async function platform(req, env, p, u, c) {
     const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
     await q(env, 'INSERT INTO users (ident, name, salt, hash, ts, did) VALUES (?,?,?,?,?,?)', ident, name, salt, await hashPw(pw, salt), now, did).run();
     const r = await one(env, 'SELECT ' + ME + ' FROM users WHERE ident = ?', ident);
-    await q(env, 'INSERT OR REPLACE INTO udev (uid, did, label, ok, ts, last) VALUES (?,?,?,1,?,?)', r.id, did, devLabel(req.headers.get('user-agent')), now, now).run(); return J({ token: await mint(env, r.id), user: mine(r) });
+    await q(env, 'INSERT OR REPLACE INTO udev (uid, did, label, ok, ts, last) VALUES (?,?,?,1,?,?)', r.id, did, devLabel(req.headers.get('user-agent')), now, now).run();
+    // تأكيد البريد: إن كان معرّف الحساب بريداً نرسل إليه رمزاً من 6 أرقام (يُخزَّن مشفّراً) ويُوسَم الحساب «غير مؤكَّد» حتى إدخاله
+    let verify = null;
+    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(ident)) { await q(env, 'UPDATE users SET ver = 0 WHERE id = ?', r.id).run(); r.ver = 0; verify = { needed: true, mailed: await mailCode(env, r), to: maskMail(ident) }; }
+    return J({ token: await mint(env, r.id), user: mine(r), verify });
+  }
+  if ((p === '/v1/auth/verify-email' || p === '/v1/auth/resend-email') && m === 'POST') {
+    const me = await who(req, env, c); if (!me) return J({ error: 'سجّل الدخول أولاً' }, 401);
+    const u = await one(env, 'SELECT ' + ME + ' FROM users WHERE id = ?', me.id); if (!u || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(u.ident)) return J({ error: 'حسابك لا يستعمل بريداً إلكترونياً' }, 400);
+    if (u.ver !== 0) return J({ ok: true, already: true });
+    if (p === '/v1/auth/resend-email') {
+      const e = await one(env, 'SELECT ts, sent, day FROM emailv WHERE uid = ?', u.id);
+      if (e && now - e.ts < 60000) return J({ error: 'انتظر دقيقة قبل إعادة الإرسال' }, 429);
+      if (e && e.day === Math.floor(now / 86400000) && e.sent >= 6) return J({ error: 'بلغت حد الإرسال اليومي، حاول غداً' }, 429);
+      return J({ ok: true, mailed: await mailCode(env, u), to: maskMail(u.ident) });
+    }
+    const b = await body(req); const e = await one(env, 'SELECT * FROM emailv WHERE uid = ?', u.id);
+    if (!e || !b || !/^\d{6}$/.test(String(b.code))) return J({ error: 'أدخل الرمز المكوّن من 6 أرقام' }, 400);
+    if (e.ts < now - 1800000) return J({ error: 'انتهت صلاحية الرمز، اطلب رمزاً جديداً' }, 410);
+    if (e.tries >= 5) return J({ error: 'محاولات كثيرة، اطلب رمزاً جديداً' }, 429);
+    if (!c.same(e.code, await hmac(secret(env), 'ev' + u.id + b.code))) { await q(env, 'UPDATE emailv SET tries = tries + 1 WHERE uid = ?', u.id).run(); return J({ error: 'الرمز غير صحيح' }, 400); }
+    await q(env, 'UPDATE users SET ver = 1 WHERE id = ?', u.id).run(); await q(env, 'DELETE FROM emailv WHERE uid = ?', u.id).run(); return J({ ok: true });
   }
   if (p === '/v1/auth/login' && m === 'POST') {
     const b = await body(req); if (!b) return J({ error: 'bad' }, 400); const ident = str(b.ident, 60).toLowerCase(), ip = await ipHash(env, req);

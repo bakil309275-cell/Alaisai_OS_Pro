@@ -76,6 +76,45 @@ with sync_playwright() as p:
     }""")
     check('نتيجة البحث تنقر لصفحة الحساب مع حالة الصداقة', 'data-c="prof"' in r['res'] and 'سلمى' in r['res'] and 'طلب مُرسَل' in r['res'], r['res'][:200])
     check('لوحة نشاطي تعرض المتابعين والتفاعل', '3' in r['act'] and 'متابِع' in r['act'] and 'رائع' in r['act'], r['act'][:200])
+    # تأكيد البريد (واجهة)
+    r=page.evaluate("""async()=>{
+      const h=document.createElement('div'); h.innerHTML='<div id="comm-ver"></div>'; document.body.append(h);
+      Community.st.user={id:1,name:'ليلى',ident:'layla@x.com',ver:0}; Community.save=async()=>{}; const calls=[];
+      Community.call=async(p,o)=>{calls.push(p+' '+JSON.stringify(o&&o.body||{})); return {ok:true,mailed:true,to:'l***@x.com'}};
+      Community.verBox(); const shown=document.getElementById('ver-code')!==null;
+      document.getElementById('ver-code').value='123456'; document.getElementById('ver-ok').click(); await new Promise(r=>setTimeout(r,200));
+      return {shown, calls, ver:Community.st.user.ver, hidden:document.getElementById('comm-ver').innerHTML===''}
+    }""")
+    check('لافتة تأكيد البريد تظهر وتُرسل الرمز وتختفي بعد النجاح', r['shown'] and r['calls'][0]=='/v1/auth/verify-email {"code":"123456"}' and r['ver']==1 and r['hidden'], json.dumps(r,ensure_ascii=False))
+    # تطبيق أندرويد: مجلد على الهاتف + مشاركة أصلية (إضافات Capacitor وهمية)
+    r=page.evaluate("""async()=>{
+      const mem=new Map(), log=[]; const fail=new Set(['DOCUMENTS']);
+      window.Capacitor={isNativePlatform:()=>true,Plugins:{
+        Filesystem:{checkPermissions:async()=>({publicStorage:'granted'}),requestPermissions:async()=>({}),
+          async writeFile(o){ if(fail.has(o.directory)) throw new Error('denied'); mem.set(o.directory+'/'+o.path,o.data); return {uri:'file:///cache/'+o.path}},
+          async deleteFile(o){ mem.delete(o.directory+'/'+o.path)}, async readFile(o){ return {data:mem.get(o.directory+'/'+o.path)}},
+          async readdir(o){ const pre=o.directory+'/'+o.path+'/'; return {files:[...mem.keys()].filter(k=>k.startsWith(pre)&&!k.endsWith('.probe')).map(k=>({name:k.slice(pre.length),type:'file',size:3,mtime:1}))}}},
+        Share:{async share(o){ log.push(o)}}}};
+      await UI.loadScript('src/cloud.js').catch(()=>{}); await Cloud.init();
+      const pr=await Cloud.capProbe();
+      const s={id:'c1',type:'capfs',name:'x',dir:pr.dir}; Cloud.sources=[s];
+      await Cloud.put('a.txt', new Blob(['hello']), {src:'c1'}); const L=(await Cloud.list('c1')).filter(x=>x.name==='a.txt'); const back=await (await Cloud.getBlob('c1',L[0].ref)).text();
+      await UI.loadScript('src/native-perms.js'); 
+      await Perms.shareFiles([new File([new Uint8Array(4)],'clip.mp4',{type:'video/mp4'})],'نص','عنوان');
+      return {dir:pr.dir, names:L.map(x=>x.name), back, share:log[0]&&{n:log[0].files.length,u:log[0].files[0],t:log[0].text}, native:Perms.native}
+    }""")
+    check('المجلد على الهاتف: يتراجع من Documents إلى المجلد الخارجي عند الرفض', r['dir']=='EXTERNAL', json.dumps(r,ensure_ascii=False))
+    check('المجلد على الهاتف: كتابة وقراءة وسرد', r['names']==['a.txt'] and r['back']=='hello', json.dumps(r,ensure_ascii=False))
+    check('مشاركة أندرويد الأصلية بملف حقيقي', r['native'] and r['share'] and r['share']['n']==1 and r['share']['u'].endswith('share/clip.mp4') and r['share']['t']=='نص', json.dumps(r,ensure_ascii=False))
+    # المتصفح: انتهاء صلاحية اللمسة يطلب لمسة جديدة بدل الحفظ الصامت
+    r=page.evaluate("""async()=>{
+      window.Capacitor=undefined; Perms.native=false; await UI.loadScript('src/community.js').catch(()=>{});
+      let n=0, asked=0; navigator.canShare=()=>true; navigator.share=async()=>{ if(++n===1){ const e=new Error('x'); e.name='NotAllowedError'; throw e } };
+      UI.confirm=async()=>{ asked++; return true }; Community.fetchFile=async()=>new Blob([new Uint8Array(5)],{type:'video/mp4'});
+      await Community.sharePost({author:{id:1,name:'a'},text:'',media:[{t:'file',id:'b'.repeat(32),name:'v',type:'video/mp4',size:5,mode:'d1'}]});
+      return {n,asked}
+    }""")
+    check('انتهاء اللمسة: يُطلب تأكيد ثم تظهر لوحة المشاركة', r['n']==2 and r['asked']==1, json.dumps(r))
     check('لا أخطاء صفحة', not errs, str(errs))
     br.close()
 print('e2e25: fails=%d'%len(fails)); sys.exit(1 if fails else 0)

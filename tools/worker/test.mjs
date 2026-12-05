@@ -248,7 +248,7 @@ await t('الجهاز الجديد: رمز بريد، موافقة جهاز مو
   env.RESEND_KEY = 'rk'; env.MAIL_FROM = 'a@b.c';
   try {
     assert.equal((await g('/v1/auth/register', { method: 'POST', body: { name: 'منى', ident: 'mona@x.com', password: 'secret-pass-1' } })).s, 400, 'بدون did');
-    const r = await g('/v1/auth/register', { method: 'POST', body: { name: 'منى', ident: 'mona@x.com', password: 'secret-pass-1', did: GA } }); assert.equal(r.s, 200); const TA1 = r.j.token;
+    const r = await g('/v1/auth/register', { method: 'POST', body: { name: 'منى', ident: 'mona@x.com', password: 'secret-pass-1', did: GA } }); assert.equal(r.s, 200); const TA1 = r.j.token; assert.equal(r.j.verify.mailed, true, 'أُرسل رمز تأكيد البريد'); assert.match(sent[0].subject, /تأكيد بريدك/); sent.length = 0;
     assert.equal((await g('/v1/auth/login', { method: 'POST', body: { ident: 'mona@x.com', password: 'secret-pass-1', did: GA } })).j.token !== undefined, true, 'الجهاز الأول مباشرة');
     let l = await g('/v1/auth/login', { method: 'POST', body: { ident: 'mona@x.com', password: 'secret-pass-1', did: GB } }); assert.equal(l.s, 200); assert.ok(!l.j.token && l.j.challenge, 'جهاز جديد = تحدٍّ'); assert.equal(l.j.challenge.mail, 'm***@x.com');
     assert.equal(sent.length, 1); assert.match(sent[0].text, /رمز التحقق: \d{6}/); assert.match(sent[0].text, /مرحباً منى/); const code = /(\d{6})/.exec(sent[0].text)[1], ch = l.j.challenge;
@@ -448,5 +448,26 @@ await t('بحث الأشخاص بالاسم + نشاطي (متابعون/تفا�
   const pid = pst.j.post ? pst.j.post.id : pst.j.id;
   await call('/v1/posts/' + pid + '/comments', { method: 'POST', auth: B.t, body: { text: 'تعليق رائع' } });
   const act = await call('/v1/me/activity', { auth: A.t }); assert.equal(act.s, 200); assert.equal(act.j.followers, 1); assert.equal(act.j.posts, 1); assert.equal(act.j.comments, 1); assert.equal(act.j.recent[0].by.name, 'سلمى الحربي'); assert.equal(act.j.newFollowers[0].name, 'سلمى الحربي'); assert.equal(act.j.top[0].cm, 1);
+});
+await t('تأكيد البريد عند التسجيل: رمز بالبريد، تحقق، إعادة إرسال، حدود', async () => {
+  const sent = []; const realFetch = globalThis.fetch; globalThis.fetch = async (u, o) => { if (String(u).includes('resend.com')) { sent.push(JSON.parse(o.body)); return new Response('{}', { status: 200 }); } return realFetch(u, o); };
+  env.RESEND_KEY = 'rk'; env.MAIL_FROM = 'a@b.c';
+  try {
+    const r = await g('/v1/auth/register', { method: 'POST', body: { name: 'ليلى', ident: 'layla@x.com', password: 'secret-pass-9', did: 'e'.repeat(32) } }); assert.equal(r.s, 200);
+    assert.equal(r.j.user.ver, 0, 'غير مؤكَّد'); assert.equal(r.j.verify.needed, true); assert.equal(r.j.verify.to, 'l***@x.com'); assert.equal(sent.length, 1); assert.equal(sent[0].to[0], 'layla@x.com');
+    const code = /(\d{6})/.exec(sent[0].text)[1], T = r.j.token, bad = code === '000000' ? '111111' : '000000';
+    assert.equal((await g('/v1/auth/verify-email', { method: 'POST', auth: T, body: { code: bad } })).s, 400, 'رمز خاطئ');
+    assert.equal((await g('/v1/auth/resend-email', { method: 'POST', auth: T, body: {} })).s, 429, 'لا إعادة قبل دقيقة');
+    assert.equal((await g('/v1/auth/verify-email', { method: 'POST', body: { code } })).s, 401, 'يتطلب تسجيل دخول');
+    const ok = await g('/v1/auth/verify-email', { method: 'POST', auth: T, body: { code } }); assert.equal(ok.s, 200); assert.equal(ok.j.ok, true);
+    assert.equal((await g('/v1/me', { auth: T })).j.user.ver, 1, 'صار مؤكَّداً');
+    assert.equal((await g('/v1/auth/verify-email', { method: 'POST', auth: T, body: { code } })).j.already, true);
+    // معرّف اسم مستخدم (ليس بريداً) لا يحتاج تأكيداً
+    const u = await g('/v1/auth/register', { method: 'POST', body: { name: 'سعد', ident: 'saad_user', password: 'secret-pass-9', did: 'f'.repeat(32) } }); assert.equal(u.j.verify, null); assert.equal(u.j.user.ver, 1);
+    // 5 محاولات خاطئة تُلغي الرمز
+    const r2 = await g('/v1/auth/register', { method: 'POST', body: { name: 'نورة', ident: 'noura@x.com', password: 'secret-pass-9', did: 'a1'.repeat(16) } }); const c2 = /(\d{6})/.exec(sent[sent.length - 1].text)[1], b2 = c2 === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i++) await g('/v1/auth/verify-email', { method: 'POST', auth: r2.j.token, body: { code: b2 } });
+    assert.equal((await g('/v1/auth/verify-email', { method: 'POST', auth: r2.j.token, body: { code: c2 } })).s, 429, 'بعد 5 محاولات');
+  } finally { globalThis.fetch = realFetch; delete env.RESEND_KEY; delete env.MAIL_FROM; }
 });
 console.log(`\n${n} اختبار ناجح`); process.exit(bad ? 1 : 0);
