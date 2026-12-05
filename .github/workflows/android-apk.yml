@@ -33,7 +33,7 @@ jobs:
         working-directory: native
         run: |
           CAP=${{ inputs.cap || '8' }}
-          npm install --no-audit --no-fund @capacitor/core@^$CAP @capacitor/cli@^$CAP @capacitor/android@^$CAP @capacitor/app@^$CAP @capacitor/local-notifications@^$CAP
+          npm install --no-audit --no-fund @capacitor/core@^$CAP @capacitor/cli@^$CAP @capacitor/android@^$CAP @capacitor/app@^$CAP @capacitor/local-notifications@^$CAP @capacitor/filesystem@^$CAP @capacitor/share@^$CAP
           npx cap add android
           npx cap sync android
       - name: أدوات الصور
