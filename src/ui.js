@@ -8,6 +8,7 @@
   UI.toast = (msg, type = 'info', ms = 3000) => {
     const wrap = document.getElementById('toast-wrap');
     if (!wrap) return;
+    while (wrap.children.length >= 4) wrap.firstElementChild.remove();
     const t = document.createElement('div');
     t.className = 'toast ' + type;
     t.setAttribute('role', type === 'error' ? 'alert' : 'status');
@@ -27,6 +28,7 @@
     new Promise((resolve) => {
       const prev = document.activeElement;
       const root = document.getElementById('dialog-root');
+      if (!root) return resolve(null);
       const uid = 'dlg' + Math.random().toString(36).slice(2, 7);
       const overlay = document.createElement('div');
       overlay.className = 'dialog-overlay';
@@ -39,6 +41,9 @@
 
       const ctl = (f) => {
         const id = `${uid}_${f.id}`;
+        if (f.type === 'checkbox') {
+          return `<label class="comm-ddi" for="${id}"><input id="${id}" name="${UI.esc(f.id)}" type="checkbox"> <span>${UI.esc(f.label || '')}</span></label>`;
+        }
         const common = `id="${id}" name="${UI.esc(f.id)}" class="field${f.mono ? ' code-editor' : ''}"` +
           `${f.required ? ' required' : ''}${f.maxlength ? ` maxlength="${+f.maxlength}"` : ''}` +
           `${f.placeholder ? ` placeholder="${UI.esc(f.placeholder)}"` : ''}` +
@@ -67,7 +72,9 @@
       // القيم الابتدائية تُضبط عبر الخصائص لا عبر HTML (آمن ضد الحقن)
       fields.forEach((f) => {
         const el = form.elements[f.id];
-        if (el && f.value != null) el.value = f.value;
+        if (!el) return;
+        if (f.type === 'checkbox') el.checked = !!f.value;
+        else if (f.value != null) el.value = f.value;
       });
 
       const done = (val) => {
@@ -77,7 +84,10 @@
       };
       const readValues = () => {
         const out = {};
-        fields.forEach((f) => { out[f.id] = form.elements[f.id].value; });
+        fields.forEach((f) => {
+          const el = form.elements[f.id];
+          out[f.id] = f.type === 'checkbox' ? !!el.checked : el.value;
+        });
         return out;
       };
       form.addEventListener('submit', (e) => {
@@ -101,6 +111,48 @@
       });
       (form.querySelector('input,textarea,select') || form.querySelector('button')).focus();
     });
+
+  /** صوت تنبيه لطيف عبر Web Audio API (يعمل في المتصفح وWebView دون ملفات خارجية) */
+  UI.beep = (kind = 'ok') => {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      const ctx = new AC();
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const notes = kind === 'warn' ? [660, 520, 660] : [587.33, 880, 1046.5];
+      let t = ctx.currentTime + 0.02;
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator(), g = ctx.createGain();
+        osc.type = kind === 'warn' ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.exponentialRampToValueAtTime(0.14, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t + (idx === notes.length - 1 ? 0.24 : 0.13));
+        osc.connect(g); g.connect(ctx.destination);
+        osc.start(t); osc.stop(t + 0.26);
+        t += 0.12;
+      });
+      setTimeout(() => { try { ctx.close(); } catch (_) {} }, 1200);
+    } catch (_) { /* قد يمنع المتصفح الصوت قبل أول تفاعل */ }
+  };
+
+  /** إشعار مباشر داخل التطبيق + إشعار النظام عند السماح + صوت تنبيه */
+  UI.notify = (title, body = '', tag = 'alaisai-alert') => {
+    UI.beep(tag === 'guard' ? 'warn' : 'ok');
+    UI.toast((title ? title + ': ' : '') + body, tag === 'guard' ? 'warn' : 'success', 7000);
+    try {
+      if (window.Perms && Perms.ln()) {
+        Perms.ln().schedule({ notifications: [{ id: Math.floor(Date.now() % 1e8), title: String(title).slice(0, 80), body: String(body).slice(0, 160), schedule: { at: new Date(Date.now() + 200) } }] }).catch(() => {});
+        return;
+      }
+      if ('Notification' in window && Notification.permission === 'granted') {
+        if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+          navigator.serviceWorker.ready.then((reg) => reg.showNotification(title, { body, tag, lang: 'ar', dir: 'rtl', icon: './assets/images/icon-192.png' })).catch(() => {});
+        } else {
+          new Notification(title, { body, tag, lang: 'ar', dir: 'rtl', icon: './assets/images/icon-192.png' });
+        }
+      }
+    } catch (_) { /* لا شيء */ }
+  };
 
   UI.confirm = (message, { title = 'تأكيد', okText = 'تأكيد', danger = true } = {}) =>
     UI.dialog({ title, message, okText, danger }).then((v) => !!v);

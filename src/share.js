@@ -27,7 +27,7 @@
         if (s === 'mail') return window.open('mailto:?subject=' + enc('العيسائي برو') + '&body=' + enc(t), '_self');
         if (s === 'copy') return clip(t, 'تم نسخ الرسالة');
         if (s === 'link') return clip(u, 'تم نسخ الرابط');
-        if (s === 'qr') { cv.toBlob((bl) => { const a = document.createElement('a'); a.href = URL.createObjectURL(bl); a.download = 'alaisai-pro-qr.png'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }); }
+        if (s === 'qr') { cv.toBlob((bl) => { if (!bl) return UI.toast('تعذّر حفظ رمز QR', 'error'); const a = document.createElement('a'); a.href = URL.createObjectURL(bl); a.download = 'alaisai-pro-qr.png'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }); }
       });
       ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); ov.remove(); } });
       ov.querySelector('[data-s=native]').focus();

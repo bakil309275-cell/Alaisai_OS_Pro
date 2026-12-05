@@ -12,9 +12,15 @@
   const PAGE_T = [['facebook', 'فيسبوك'], ['whatsapp', 'واتساب'], ['telegram', 'تلغرام'], ['instagram', 'انستغرام'], ['x', 'إكس'], ['youtube', 'يوتيوب'], ['tiktok', 'تيك توك'], ['site', 'موقع أو صفحة أخرى']];
   const TABS = [['feed', '🏠', 'الموجز'], ['chan', '📣', 'القناة'], ['mine', '🔑', 'اشتراكي'], ['me', '👤', 'حسابي']];
   const Community = {
-    st: { token: '', user: null, pages: [] }, sheet: null, feed: [], pfeed: [], scope: 'platform', ctx: null, groups: [], invites: [], q: '', searching: false, draft: { text: '', link: '', media: [], dest: [] }, view: 'feed', post: null, conn: 'load', filter: 'all', owner: null, ready: null,
-    init() { return this.ready || (this.ready = Store.get(K).then((s) => { if (s && typeof s === 'object') this.st = Object.assign(this.st, s); if (!Array.isArray(this.st.pages)) this.st.pages = []; }).catch(() => {})); },
+    st: { token: '', user: null, pages: [], vch: null }, sheet: null, feed: [], pfeed: [], scope: 'platform', ctx: null, groups: [], invites: [], q: '', searching: false, draft: { text: '', link: '', media: [], dest: [] }, view: 'feed', post: null, conn: 'load', filter: 'all', owner: null, ready: null, _prov: null, fp: null, _guardAsked: new Set(),
+    init() { return this.ready || (this.ready = Store.get(K).then((s) => { if (s && typeof s === 'object') this.st = Object.assign(this.st, s); if (!Array.isArray(this.st.pages)) this.st.pages = []; if (this.st.vch) this.vch = this.st.vch; }).catch(() => {})); },
     save() { return Store.set(K, this.st).catch(() => {}); },
+    async fetchProviders(force) {
+      if (this._prov && !force) return this._prov;
+      const r = await this.call('/v1/auth/providers');
+      if (r && typeof r.email === 'boolean') this._prov = r;
+      return this._prov || { email: false, sms: false, google: false, googleClientId: '' };
+    },
     api() { return Control.api(); },
     channels() { return ((Control.ch && Control.ch.channels) || []).filter((x) => x && x.name && okUrl(x.url)).slice(0, 6); },
     async call(path, o = {}) {
@@ -54,7 +60,7 @@
     close() { if (window.Vid) Vid.stop(); if (window.Chat) Chat.stop(); clearInterval(this._vp); clearTimeout(this._gp); if (this.sheet) this.sheet.remove(); this.sheet = null; if (window.Nav) Nav.sync('comm-view', false); },
     go(v) { this.view = v; if (window.Nav) Nav.sync('comm-view', v !== 'feed', () => this.go('feed')); this.nav(); this.render(); const b = document.getElementById('comm-body'); if (b) b.scrollTop = 0; },
     nav() {
-      const n = document.getElementById('comm-nav'); if (!n) return; const main = { compose: 'feed', comments: 'feed', sent: 'feed', grp: 'feed', prof: this.pback === 'me' ? 'me' : 'feed', edit: 'me', verify: 'me', guard: 'owner' }[this.view] || this.view;
+      const n = document.getElementById('comm-nav'); if (!n) return; const main = { compose: 'feed', comments: 'feed', sent: 'feed', grp: 'feed', prof: this.pback === 'me' ? 'me' : 'feed', edit: 'me', verify: 'me', forgot: 'me', guard: 'owner' }[this.view] || this.view;
       const tabs = (this.st.user ? [TABS[0], TABS[1], ['chat', '💬', 'الأصدقاء'], TABS[2], TABS[3]] : TABS).concat(this.owner ? [['owner', '🛡', 'المالك'], ['osearch', '🔎', 'بحث']] : []), un = window.Chat ? Chat.total() : 0;
       n.innerHTML = tabs.map(([k, i, l]) => `<button type="button" class="comm-tab" data-c="${k === 'osearch' ? 'osearch' : 'go'}" data-v="${k}" aria-current="${k === main}">${i}<span>${l}</span>${k === 'chat' && un ? `<b class="chat-un" aria-label="${un} رسائل غير مقروءة">${un}</b>` : ''}</button>`).join('');
       const hd = this.sheet && this.sheet.querySelector('.comm-head strong'); if (hd) hd.textContent = this.ctx ? '💬 مجتمع ' + this.ctx.name : '💬 منصة العيسائي';
@@ -139,8 +145,18 @@
       this._vio = new IntersectionObserver((es) => { for (const en of es) { const t = en.target;
         if (t.tagName === 'VIDEO') { if (en.intersectionRatio < 0.4) { if (!t.paused) t.pause(); } else if (t.paused && !t.dataset.up) { if (window.Vid) Vid.play(t); else t.play().catch(() => {}); } continue; }
         if (en.intersectionRatio >= 0.5 && auto(t) && !(navigator.connection && navigator.connection.saveData)) { document.querySelectorAll('video.comm-vid').forEach((x) => { if (x !== t && !x.paused) x.pause(); }); this.vstart(t, true).then(() => { const v = document.querySelector('video.comm-vid[data-id="' + t.dataset.id + '"]'); if (v) this._vio.observe(v); }); } } }, { threshold: [0, 0.4, 0.5] });
+      const wrapLoose = () => {
+        if (!window.Vid) return;
+        document.querySelectorAll('video.comm-vid').forEach((v) => {
+          if (v.closest('.vwrap')) return;
+          const p = v.parentNode, nxt = v.nextSibling;
+          const w = Vid.wrap(v, v, false);
+          if (p) p.insertBefore(w, nxt);
+        });
+      };
       document.querySelectorAll('.comm-vp, video.comm-vid[data-id]').forEach((x) => this._vio.observe(x));
-      if (window.Vid) { Vid.refresh(); Vid.plan(); } else if (document.querySelector('.comm-vp')) UI.loadScript('src/vplayer.js').then(() => { Vid.refresh(); Vid.plan(); }).catch(() => {});
+      if (window.Vid) { wrapLoose(); Vid.refresh(); Vid.plan(); }
+      else if (document.querySelector('.comm-vp, video.comm-vid')) UI.loadScript('src/vplayer.js').then(() => { wrapLoose(); Vid.refresh(); Vid.plan(); }).catch(() => {});
     },
     /** يجلب ملفاً مرفوعاً كاملاً كـ Blob (قطعاً في وضع D1 أو دفعة واحدة في R2) */
     async fetchFile(id, meta) {
@@ -252,7 +268,7 @@
         + (p.text ? `<p class="comm-tx">${E(p.text)}</p>` : '') + (p.media || []).map((m) => this.media(m)).join('') + (okUrl(p.link) ? `<p><a href="${E(p.link)}" target="_blank" rel="noopener noreferrer">${E(p.link)}</a></p>` : '')
         + (tags ? `<div class="comm-tags">${tags}</div>` : '')
         + Control.rxBar({ id: 'p' + p.id }) + `<footer>${full ? '' : `<button class="btn btn-sm" data-c="comments" data-id="${p.id}">💬 ${p.comments || 0}</button>`}<button class="btn btn-sm" data-c="share" data-id="${p.id}">📤 مشاركة</button>${p.text && !this.hasVid(p) ? `<button class="btn btn-sm" data-c="copy" data-id="${p.id}">📋 نسخ</button>` : ''}`
-        + (me && p.mine ? `<button class="btn btn-sm" data-c="del" data-id="${p.id}">🗑 حذف</button>` : '') + (me && !p.mine && !p.official ? `<button class="btn btn-sm" data-c="report" data-id="${p.id}">🚩 بلاغ</button>` : '')
+        + (me && p.mine ? `<button class="btn btn-sm" data-c="del" data-id="${p.id}">🗑 حذف</button>` : '') + (!p.mine ? `<button class="btn btn-sm" data-c="report" data-id="${p.id}">🚩 بلاغ</button>` : '')
         + (this.owner ? `<button class="btn btn-sm" data-c="mod" data-op="pin" data-id="${p.id}">${p.pin ? '📍 إلغاء التثبيت' : '📌 تثبيت'}</button><button class="btn btn-sm" data-c="mod" data-op="hide" data-id="${p.id}">🙈 إخفاء</button><button class="btn btn-sm btn-danger" data-c="mod" data-op="delpost" data-id="${p.id}">🗑 حذف</button>${au.id ? `<button class="btn btn-sm btn-danger" data-c="mod" data-op="ban" data-id="${au.id}">🚫 حظر</button>` : ''}` : '') + '</footer></article>';
     },
     /** الأصدقاء المباشر: يُحمَّل ملفه عند أول فتح */
@@ -264,8 +280,8 @@
     empty(ico, t, d, btn) { return `<div class="comm-empty"><div class="ico" aria-hidden="true">${ico}</div><strong>${E(t)}</strong><p class="muted">${E(d)}</p>${btn || ''}</div>`; },
     render() {
       const b = document.getElementById('comm-body'); if (!b) return;
-      const f = { feed: this.feedView, compose: this.composeView, sent: this.sentView, comments: this.commentsView, grp: this.grpView, chan: this.chanView, mine: this.mineView, me: this.meView, edit: this.editView, prof: this.profView, owner: this.ownerView, verify: this.verifyView, guard: this.guardView, chat: this.chatView }[this.view];
-      f.call(this, b); this.vwatch();
+      const f = { feed: this.feedView, compose: this.composeView, sent: this.sentView, comments: this.commentsView, grp: this.grpView, chan: this.chanView, mine: this.mineView, me: this.meView, edit: this.editView, prof: this.profView, owner: this.ownerView, verify: this.verifyView, forgot: this.forgotView, guard: this.guardView, chat: this.chatView }[this.view];
+      (f || this.feedView).call(this, b); this.vwatch();
     },
     /** الشريط العلوي: ثابت لا يختفي مع تمرير المنشورات، ويُمرَّر أفقياً (دائرة الحساب، حقل التفكير، بحث، ثم المرشِّحات) */
     bar() {
@@ -291,7 +307,7 @@
       if (this.conn === 'off') {
         h += this.empty('🌐', 'المنصة التفاعلية غير مفعّلة بعد', 'لم يربط المالك الخادم السحابي. تجد إعلانات المالك في تبويب «القناة».', '<button class="btn btn-primary" data-c="go" data-v="chan">📣 فتح القناة</button>');
       } else if (this.conn === 'err') {
-        h += this.empty('📡', 'تعذّر الاتصال بالخادم', 'تحقق من الشبكة ثم أعد المحاولة. إن استمر فالخادم غير منشور أو الرابط غير صحيح.', '<button class="btn btn-primary" data-c="reload">🔄 إعادة المحاولة</button> <button class="btn" data-c="diag">🩺 تشخيص الاتصال</button> <button class="btn" data-c="go" data-v="chan">📣 القناة</button>');
+        h += this.empty('📡', 'تعذّر الاتصال بالخادم', 'قد يكون النطاق المباشر محجوباً في شبكتك. اضغط «الاتصال بدون VPN» لاختيار أسرع مسار تلقائياً أو إضافة رابط بديل.', '<button class="btn btn-primary" data-c="reload">🔄 إعادة المحاولة</button> <button class="btn" data-c="diag">🚀 الاتصال بدون VPN</button> <button class="btn" data-c="go" data-v="chan">📣 القناة</button>');
       } else if (this.conn === 'load' && !this.feed.length) h += this.skel();
       else {
         if (this.snapTs) h += `<div class="ctl-card" role="status"><strong>📴 تصفّح دون اتصال</strong><p class="muted sm">هذه نسخة محفوظة بتاريخ ${E(new Date(this.snapTs).toLocaleString('ar'))}. الفيديوهات المحفوظة على جهازك تعمل، وبقية المحتوى يظهر عند عودة الاتصال.</p><button class="btn btn-sm" data-c="reload">🔄 تحديث</button></div>`;
@@ -390,7 +406,7 @@
       const items = Control.visible().slice(0, 30), ch = this.channels(), c = (Control.ch && Control.ch.contact) || {};
       let h = '<div class="comm-bar"><button class="btn" data-c="contact">📩 تواصل مع المالك</button><button class="btn" data-c="shareapp">📤 شارك العيسائي برو</button></div>';
       if (ch.length) h += '<div class="ctl-card"><strong>صفحات المالك وقنواته</strong><div class="comm-bar">' + ch.map((x) => `<a class="btn btn-sm" href="${E(x.url)}" target="_blank" rel="noopener noreferrer">${E(x.name)}</a>`).join('') + '</div></div>';
-      h += items.length ? items.map((i) => `<article class="ctl-card"><header><strong>${E(i.title)}</strong>${i.pin ? ' <span class="badge">📌</span>' : ''}</header>${i.body ? `<p class="comm-tx">${E(i.body)}</p>` : ''}${Control.rxBar(i)}<footer>${i.link ? `<a class="btn btn-sm" href="${E(i.link)}" target="_blank" rel="noopener noreferrer">فتح الرابط</a>` : ''}<button class="btn btn-sm" data-c="shareitem" data-id="${E(i.id)}">📤 مشاركة</button></footer></article>`).join('') : this.empty('📣', 'لا إعلانات الآن', 'ستظهر هنا إعلانات المالك وتحديثاته.');
+      h += items.length ? items.map((i) => `<article class="ctl-card"><header><strong>${E(i.title)}</strong>${i.pin ? ' <span class="badge">📌</span>' : ''}</header>${i.body ? `<p class="comm-tx">${E(i.body)}</p>` : ''}${Control.rxBar(i)}<footer>${i.link ? `<a class="btn btn-sm" href="${E(i.link)}" target="_blank" rel="noopener noreferrer">فتح الرابط</a>` : ''}<button class="btn btn-sm" data-c="shareitem" data-id="${E(i.id)}">📤 مشاركة</button><button class="btn btn-sm" data-c="reportitem" data-id="${E(i.id)}">🚩 بلاغ</button></footer></article>`).join('') : this.empty('📣', 'لا إعلانات الآن', 'ستظهر هنا إعلانات المالك وتحديثاته.');
       if (c.note) h += `<p class="muted">${E(c.note)}</p>`; b.innerHTML = h;
       Control.loadCounts(items.map((i) => i.id)).then((ok) => { if (ok && this.view === 'chan' && this.sheet) { const y = b.scrollTop; this.chanView(b); b.scrollTop = y; } });
     },
@@ -403,11 +419,13 @@
         + '<h4>اشتراكاتي</h4>' + (subs.length ? subs.map(([a, code]) => { const p = this.plan(code) || {}, exp = p.e ? p.e < Date.now() : false; return `<div class="ctl-card"><header><strong>${E(a === '*' ? 'كل الإضافات' : a)}</strong> <span class="badge">${exp ? '⛔ منتهٍ' : '✅ فعّال'}</span></header><p class="muted sm">${p.e ? (exp ? 'انتهى في ' : 'ينتهي في ') + day(p.e) : 'مدة مفتوحة'}</p>${exp ? `<button class="btn btn-sm btn-primary" data-c="subreq" data-a="${E(a)}">جدّد</button>` : ''}</div>`; }).join('') : this.empty('🔑', 'لا اشتراكات فعّالة', 'الإضافات المجانية تعمل دون اشتراك. اطلب اشتراكاً للإضافات المدفوعة.'))
         + (pay.length ? '<h4>طرق الدفع</h4><div class="ctl-card">' + pay.map((x) => `<p><b>${E(x.name)}:</b> <span dir="ltr">${E(x.details)}</span></p>`).join('') + '</div>' : '');
     },
-    meView(b) {
+    async meView(b) {
       const me = this.st.user;
       if (me) {
-        b.innerHTML = `<div class="ctl-card comm-me">${this.av(me, true)}<strong>${E(me.name)}</strong>${KIND_L[me.kind] ? ` <span class="badge">${KIND_L[me.kind]}</span>` : ''}${me.bio ? `<p class="comm-tx muted">${E(me.bio)}</p>` : '<p class="muted sm">أضف نبذة عنك من «تعديل الملف الشخصي».</p>'}<div class="comm-bar"><button class="btn btn-primary" data-c="compose">✏️ منشور جديد</button><button class="btn" data-c="edit">⚙️ تعديل الملف الشخصي</button></div><div class="comm-bar"><button class="btn" data-c="prof" data-id="${me.id}" data-from="me">👁 صفحتي العامة</button><button class="btn" data-c="logout">خروج</button></div></div>`
-          + '<div id="comm-ver"></div><div id="comm-act"></div><div class="ctl-card"><strong>🔎 ابحث عن شخص بالاسم</strong><input id="comm-us" type="search" class="field" placeholder="اكتب حرفين على الأقل من الاسم…" autocomplete="off" maxlength="40" aria-label="بحث عن شخص بالاسم"><div id="comm-ur" aria-live="polite"></div></div><div id="comm-fr"></div><div id="comm-grp"></div>'; this.grpList(); this.loadGroups(); this.verBox(); this.activity(); this.usBind();
+        b.innerHTML = `<div class="ctl-card comm-me">${this.av(me, true)}<strong>${E(me.name)}</strong>${KIND_L[me.kind] ? ` <span class="badge">${KIND_L[me.kind]}</span>` : ''}${me.bio ? `<p class="comm-tx muted">${E(me.bio)}</p>` : '<p class="muted sm">أضف نبذة عنك من «تعديل الملف الشخصي».</p>'}<p class="muted sm">${me.email ? '📧 ' + E(me.email) : '⚠️ بلا بريد'} · ${me.phone ? '📱 ' + E(me.phone) : '⚠️ بلا هاتف'}</p><div class="comm-bar"><button class="btn btn-primary" data-c="compose">✏️ منشور جديد</button><button class="btn" data-c="edit">⚙️ تعديل الملف والأمان</button></div><div class="comm-bar"><button class="btn" data-c="prof" data-id="${me.id}" data-from="me">👁 صفحتي العامة</button><button class="btn" data-c="logout">خروج</button></div></div>`
+          + '<div class="ctl-card" id="my-dev"><strong>📱 أجهزتي الموثوقة</strong><p class="muted sm">جارٍ التحميل…</p></div>'
+          + '<div id="comm-ver"></div><div id="comm-act"></div><div class="ctl-card"><strong>🔎 ابحث عن شخص بالاسم</strong><input id="comm-us" type="search" class="field" placeholder="اكتب حرفين على الأقل من الاسم…" autocomplete="off" maxlength="40" aria-label="بحث عن شخص بالاسم"><div id="comm-ur" aria-live="polite"></div></div><div id="comm-fr"></div><div id="comm-grp"></div>';
+        this.devicesCard(b); this.grpList(); this.loadGroups(); this.verBox(); this.activity(); this.usBind();
         this.call('/v1/friends').then((r) => {
           const h = document.getElementById('comm-fr'); if (!h || !r || !r.friends) return;
           const row = (u, ex) => `<div class="admin-row"><button type="button" class="comm-avb" data-c="prof" data-id="${u.id}" data-from="me">${this.av(u)}</button><span class="grow comm-lnk" data-c="prof" data-id="${u.id}" data-from="me">${E(u.name)}</span>${ex || ''}</div>`;
@@ -415,66 +433,316 @@
         });
         return;
       }
-      b.innerHTML = `<form class="comm-form" data-f="auth"><h3>${this.reg ? '📝 إنشاء حساب' : '👤 تسجيل الدخول'}</h3>${this.api() ? '' : '<p class="muted">المنصة غير مفعّلة بعد، لذا لا يمكن إنشاء حساب الآن.</p>'}${this.reg ? '<label class="lbl" for="au-n">الاسم الظاهر</label><input id="au-n" class="field" name="name" maxlength="40" autocomplete="name">' : ''}<label class="lbl" for="au-i">بريد أو هاتف أو اسم مستخدم</label><input id="au-i" class="field" name="ident" maxlength="60" dir="ltr" autocomplete="username"><label class="lbl" for="au-p">كلمة المرور (8 أحرف فأكثر)</label><input id="au-p" class="field" name="password" type="password" maxlength="100" dir="ltr" autocomplete="${this.reg ? 'new-password' : 'current-password'}"><div class="comm-bar"><button class="btn btn-primary" type="submit">${this.reg ? 'إنشاء الحساب' : 'دخول'}</button><button type="button" class="btn" data-c="regtoggle">${this.reg ? 'لدي حساب' : 'حساب جديد'}</button></div></form>`;
+      const pend = this.vch || this.st.vch;
+      if (pend && pend.expires && Date.now() > pend.expires) { this.vch = this.st.vch = null; this.save(); }
+      const pv = this._prov || await this.fetchProviders();
+      if (!b.isConnected || this.view !== 'me' || this.st.user) return;
+      const pendHtml = this.vch ? (this.vch.st === 'ok'
+        ? `<div class="ctl-card v-ok"><strong>✅ تم اعتماد جهازك من المالك، يمكنك الدخول الآن</strong><p class="muted sm">تم اعتماد «${E(this.vch.label || 'هذا الجهاز')}» للحساب ${E(this.vch.name || '')}.</p><div class="comm-bar"><button type="button" class="btn btn-primary" data-c="venter">🚀 الدخول الآن</button><button type="button" class="btn btn-sm" data-c="vcancel">إلغاء</button></div></div>`
+        : `<div class="ctl-card v-live"><strong>${this.vch.ownerReq ? '⏳ طلبك تحت المراجعة من المالك' : '🔒 لديك تحقق من جهاز جديد قيد الانتظار'}</strong><p class="muted sm">${this.vch.ownerReq ? 'طلب اعتماد الجهاز محفوظ ويمكنك متابعته الآن أو اختيار وسيلة تحقق أخرى.' : 'أكمل التحقق لإدخال هذا الجهاز إلى حسابك.'}</p><div class="comm-bar"><button type="button" class="btn btn-primary btn-sm" data-c="go" data-v="verify">👁 متابعة الطلب والتحقق</button><button type="button" class="btn btn-sm" data-c="vcancel">إلغاء الطلب</button></div></div>`) : '';
+      b.innerHTML = pendHtml + `<form class="comm-form" data-f="auth"><h3>${this.reg ? '📝 إنشاء حساب' : '👤 تسجيل الدخول'}</h3>${this.api() ? '' : '<p class="muted">المنصة غير مفعّلة بعد، لذا لا يمكن إنشاء حساب الآن.</p>'}
+        ${this.reg ? '<label class="lbl" for="au-n">الاسم الظاهر</label><input id="au-n" class="field" name="name" maxlength="40" autocomplete="name" required>' : ''}
+        <label class="lbl" for="au-i">بريد أو هاتف أو اسم مستخدم</label><input id="au-i" class="field" name="ident" maxlength="60" dir="ltr" autocomplete="username" required>
+        ${this.reg ? '<label class="lbl" for="au-em">البريد الإلكتروني (اختياري لاستعادة الحساب والتحقق)</label><input id="au-em" class="field" name="email" type="email" maxlength="80" dir="ltr" autocomplete="email"><label class="lbl" for="au-ph">رقم الهاتف (اختياري للتحقق عبر SMS)</label><input id="au-ph" class="field" name="phone" type="tel" maxlength="25" dir="ltr" autocomplete="tel">' : ''}
+        <label class="lbl" for="au-p">كلمة المرور (8 أحرف فأكثر)</label><input id="au-p" class="field" name="password" type="password" maxlength="100" dir="ltr" autocomplete="${this.reg ? 'new-password' : 'current-password'}" required>
+        <div class="comm-bar"><button class="btn btn-primary" type="submit">${this.reg ? 'إنشاء الحساب' : 'دخول'}</button><button type="button" class="btn" data-c="regtoggle">${this.reg ? 'لدي حساب' : 'حساب جديد'}</button>${!this.reg ? '<button type="button" class="btn" data-c="forgot">🔑 نسيت كلمة المرور؟</button>' : ''}</div>
+        <button type="button" class="btn-google" data-c="gsign"><span aria-hidden="true">G</span><span>${this.reg ? 'التسجيل السريع بحساب Google' : 'تسجيل الدخول بحساب Google'}</span></button>
+        ${pv && pv.google ? '' : '<p class="muted sm">ملاحظة: خيار Google يتطلب تفعيله من المالك في إعدادات مزودي التحقق.</p>'}</form>`;
       b.querySelector('form').onsubmit = async (e) => {
-        e.preventDefault(); const f = e.target.elements, r = await this.call(this.reg ? '/v1/auth/register' : '/v1/auth/login', { method: 'POST', body: { name: f.name ? f.name.value : '', ident: f.ident.value, password: f.password.value, did: Control.st.did } });
-        if (r && r.challenge) { this.vch = Object.assign({ ident: f.ident.value }, r.challenge); return this.go('verify'); }
+        e.preventDefault(); const f = e.target.elements;
+        const body = { name: f.name ? f.name.value : '', ident: f.ident.value, password: f.password.value, did: Control.st.did };
+        if (f.email) body.email = f.email.value;
+        if (f.phone) body.phone = f.phone.value;
+        const r = await this.call(this.reg ? '/v1/auth/register' : '/v1/auth/login', { method: 'POST', body });
+        if (r && r.challenge) {
+          this.vch = this.st.vch = Object.assign({ ident: f.ident.value, st: 'pending', ownerReq: false, method: r.challenge.mail ? 'email' : '' }, r.challenge);
+          await this.save();
+          return this.go('verify');
+        }
         if (!r || !r.token) return UI.toast(r && r.error ? r.error : 'تعذّر الاتصال بالخادم', 'error');
         await this.signedIn(r);
       };
     },
     async signedIn(r) {
       this.st.token = r.token; this.st.user = r.user; if (Array.isArray(r.user.links) && r.user.links.length && !this.st.pages.length) this.st.pages = r.user.links.slice(0, 8).map((g, i) => ({ id: 'g' + i + Date.now().toString(36), name: g.n, u: g.u }));
-      this.vch = null; await this.save(); UI.toast('أهلاً ' + r.user.name, 'success');
+      this.vch = this.st.vch = null; this.fp = null; await this.save(); UI.toast('أهلاً ' + r.user.name, 'success'); this.loadGroups(); this.go('feed'); this.feed = []; this.load(); this.guardPoll();
       if (r.verify && r.verify.needed) setTimeout(() => UI.toast(r.verify.mailed ? '✉️ أرسلنا رمز التأكيد إلى ' + r.verify.to + ' — أدخله من «حسابي». تفقّد البريد المزعج أيضاً' : 'تعذّر إرسال رمز التأكيد الآن؛ اطلب إعادة الإرسال من «حسابي»', r.verify.mailed ? 'info' : 'warn', 9000), 1500); this.loadGroups(); this.go('feed'); this.feed = []; this.load(); this.guardPoll();
     },
-    /** شاشة التحقق من جهاز جديد: رمز البريد أو موافقة جهاز موثوق أو اعتماد المالك */
-    verifyView(b) {
-      const c = this.vch; if (!c) return this.go('me');
-      b.innerHTML = `<form class="comm-form" data-f="verify"><h3>🔒 التحقق من هويتك</h3><p>مرحباً <b>${E(c.name)}</b> 👋 يبدو أنك تحاول الدخول إلى حسابك من جهاز آخر (${E(c.label || 'جهاز جديد')}). حرصاً على حماية حسابك وللتأكد من أنك صاحبه:</p><ul class="sm">${c.mail ? `<li>📧 أرسل العيسائي برو رمز تحقق إلى بريدك <b dir="ltr">${E(c.mail)}</b>، انسخه واكتبه هنا.</li>` : ''}<li>📱 أو افتح العيسائي برو على جهازك الموثوق ووافق على الطلب فيدخل هذا الجهاز تلقائياً.</li><li>🆘 إن لم يتيسر أيٌّ منهما فاضغط «طلب مساعدة المالك».</li></ul><label class="lbl" for="vf-c">رمز التحقق (6 أرقام)</label><input id="vf-c" class="field" name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" dir="ltr"><p class="muted sm" id="vf-st" role="status">⏳ بانتظار الرمز أو موافقة جهازك الموثوق…</p><div class="comm-bar"><button class="btn btn-primary" type="submit">تحقق ودخول</button><button type="button" class="btn" data-c="vhelp">👤 طلب مساعدة المالك</button><button type="button" class="btn" data-c="vcancel">إلغاء</button></div></form>`;
-      const stat = (t) => { const e = document.getElementById('vf-st'); if (e) e.textContent = t; };
+    /** تسجيل الدخول أو التحقق عبر حساب Google (Google Identity Services) */
+    async googleAuth(forChallenge) {
+      const pv = await this.fetchProviders(true);
+      const cid = pv && pv.googleClientId;
+      if (!pv || !pv.google || !cid) {
+        return UI.dialog({ title: '🌐 حساب Google غير مفعل', message: 'خدمة الدخول والتحقق عبر حساب Google غير مفعلة حالياً في إعدادات النظام.\nيمكن للمالك تفعيلها وإدخال Client ID من لوحة المالك ← إعدادات مزودي التحقق، أو يمكنك استخدام وسيلة تحقق أخرى.', okText: 'حسناً', hideCancel: true });
+      }
+      const root = document.getElementById('dialog-root'), ov = document.createElement('div'); ov.className = 'dialog-overlay';
+      ov.innerHTML = `<div class="dialog" role="dialog" aria-modal="true" aria-label="المصادقة عبر Google" style="max-width:400px"><h3>🌐 ${forChallenge ? 'التحقق بحساب Google' : 'الدخول عبر حساب Google'}</h3><p class="muted sm">اختر حسابك في Google للمتابعة بأمان.</p><div id="g-btn-slot" style="display:flex;justify-content:center;margin:14px 0;min-height:44px">⏳ جارٍ تحميل Google…</div><div class="dialog-actions"><button type="button" class="btn" data-gx="x">إلغاء</button></div></div>`;
+      root.appendChild(ov);
+      const close = () => ov.remove();
+      ov.querySelector('[data-gx=x]').onclick = close;
+      ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+      try {
+        await UI.loadScript('https://accounts.google.com/gsi/client');
+        if (!window.google || !google.accounts || !google.accounts.id) throw new Error('gsi');
+        const c = forChallenge ? (this.vch || this.st.vch) : null;
+        google.accounts.id.initialize({
+          client_id: cid,
+          callback: async (resp) => {
+            close();
+            if (!resp || !resp.credential) return UI.toast('لم يكتمل التحقق من Google', 'warn');
+            const r = await this.call('/v1/auth/google', {
+              method: 'POST',
+              body: { idToken: resp.credential, did: Control.st.did, challengeId: c ? c.id : undefined, challengeCs: c ? c.cs : undefined },
+            });
+            if (r && r.token) return this.signedIn(r);
+            UI.toast((r && r.error) || 'تعذّر التحقق عبر Google', 'error', 5000);
+          },
+        });
+        const slot = ov.querySelector('#g-btn-slot'); slot.textContent = '';
+        google.accounts.id.renderButton(slot, { theme: 'outline', size: 'large', text: forChallenge ? 'continue_with' : 'signin_with', shape: 'rectangular', width: 280 });
+      } catch (_) {
+        const slot = ov.querySelector('#g-btn-slot');
+        if (slot) slot.innerHTML = '<p class="muted sm">تعذّر تحميل بوابة Google (تحقق من الاتصال أو من السماح للنطاق في إعدادات Google Cloud OAuth).</p>';
+      }
+    },
+    /** شاشة التحقق من جهاز جديد: 4 وسائل متكاملة + Google + متابعة حية 24 ساعة للاعتماد */
+    async verifyView(b) {
+      const c = this.vch || this.st.vch;
+      if (!c) return this.go('me');
+      this.vch = c;
+      if (!c.providers) c.providers = await this.fetchProviders();
+      const pv = c.providers || {};
+      const expTxt = c.expires ? absT(c.expires) : '';
+      const liveHtml = c.st === 'ok'
+        ? `<div class="ctl-card v-ok" id="vf-live"><strong>🔔 تم اعتماد جهازك من المالك، يمكنك الدخول الآن</strong><p class="muted sm">تم التحقق والموافقة على هذا الجهاز (${E(c.label || 'جهاز جديد')}). اضغط للدخول مباشرة دون إعادة التحقق.</p><div class="comm-bar"><button type="button" class="btn btn-primary" data-c="venter">🚀 الدخول الآن</button></div></div>`
+        : c.st === 'no'
+          ? `<div class="ctl-card danger" id="vf-live"><strong>⛔ تم رفض محاولة الدخول</strong><p class="muted sm">رُفض هذا الجهاز من صاحب الحساب أو المالك.</p></div>`
+          : c.ownerReq
+            ? `<div class="ctl-card v-live" id="vf-live"><strong>⏳ طلبك تحت المراجعة من المالك</strong><p class="muted sm">تظل حالة الطلب محفوظة حتى لو أغلقت النافذة وعدت إليها (صالح حتى ${E(expTxt || '24 ساعة')}). سيصلك إشعار مباشر مع صوت تنبيه فور اعتماد المالك. ويمكنك أيضاً اختيار وسيلة أخرى أدناه.</p></div>`
+            : `<div id="vf-live" hidden></div>`;
+
+      b.innerHTML = `<form class="comm-form" data-f="verify">
+        <h3>🔒 التحقق من دخول جهاز جديد</h3>
+        <p>مرحباً <b>${E(c.name || '')}</b> 👋 تحاول الدخول من <b>${E(c.label || 'جهاز جديد')}</b>. اختر إحدى وسائل التحقق الأربع التالية:</p>
+        ${liveHtml}
+        <div id="vf-alert" class="${c._warn ? 'ctl-card v-warn' : c._info ? 'ctl-card v-ok' : ''}" ${c._warn || c._info ? '' : 'hidden'}>${c._warn ? `<strong>⚠️ تنبيه</strong><p class="sm">${E(c._warn)}</p>` : c._info ? `<strong>✅ تم الإرسال</strong><p class="sm">${E(c._info)}</p>` : ''}</div>
+        <div class="v-grid">
+          <button type="button" class="v-card${c.method === 'sms' ? ' on' : ''}" data-c="vmethod" data-m="sms">
+            <strong>📱 أ) رسالة نصية (SMS)</strong>
+            <small>${c.hasPhone ? E(c.phoneMask) + ' · ' : 'لا هاتف مسجل · '}${pv.sms ? 'متاحة (رمز 6 أرقام)' : 'غير مفعلة حالياً'}</small>
+          </button>
+          <button type="button" class="v-card${c.method === 'email' ? ' on' : ''}" data-c="vmethod" data-m="email">
+            <strong>📧 ب) البريد الإلكتروني</strong>
+            <small>${c.hasEmail ? E(c.emailMask) + ' · ' : 'لا بريد مسجل · '}${pv.email ? 'متاحة (رمز 6 أرقام)' : 'غير مفعلة حالياً'}</small>
+          </button>
+          <button type="button" class="v-card${c.method === 'trusted' ? ' on' : ''}" data-c="vmethod" data-m="trusted">
+            <strong>🛡 ج) الجهاز المعتمد (العيسائي برو)</strong>
+            <small>إشعار فوري «هل أنت من يحاول الدخول؟» + رمز</small>
+          </button>
+          <button type="button" class="v-card${c.method === 'owner' ? ' on' : ''}" data-c="vmethod" data-m="owner">
+            <strong>👤 د) الاستعانة بالمالك (طلب اعتماد)</strong>
+            <small>${c.ownerReq ? 'قيد المراجعة (صالح 24 ساعة)' : 'متابعة حية حتى اعتماد المالك'}</small>
+          </button>
+        </div>
+        <button type="button" class="btn-google" data-c="gverify"><span aria-hidden="true">G</span><span>التحقق عبر حساب Google</span></button>
+        <label class="lbl" for="vf-c">أدخل رمز التحقق (6 أرقام)</label>
+        <input id="vf-c" class="field" name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" dir="ltr" placeholder="000000">
+        <p class="muted sm" id="vf-st" role="status">${c.st === 'ok' ? '✅ جهازك معتمد الآن — اضغط «الدخول الآن».' : '⏳ بانتظار إدخال الرمز أو موافقة الجهاز المعتمد / المالك…'}</p>
+        <div class="comm-bar">
+          <button class="btn btn-primary" type="submit">✅ تحقق ودخول بالرمز</button>
+          ${c.st === 'ok' ? '<button type="button" class="btn btn-success" data-c="venter">🚀 الدخول الآن</button>' : ''}
+          <button type="button" class="btn" data-c="vcancel">إلغاء</button>
+        </div>
+      </form>`;
+
       b.querySelector('form').onsubmit = async (e) => {
         e.preventDefault(); const code = e.target.elements.code.value.trim(); if (!/^\d{6}$/.test(code)) return UI.toast('اكتب الرمز المكوّن من 6 أرقام', 'warn');
         const r = await this.call('/v1/auth/verify', { method: 'POST', body: { id: c.id, cs: c.cs, code } });
-        if (r && r.token) return this.signedIn(r); UI.toast(r && r.error ? r.error : 'تعذّر الاتصال بالخادم', 'error'); if (r && (r._s === 410 || r._s === 429)) { this.vch = null; this.go('me'); }
+        if (r && r.token) return this.signedIn(r);
+        UI.toast(r && r.error ? r.error : 'تعذّر الاتصال بالخادم', 'error');
+        if (r && (r._s === 410 || r._s === 429 || r._s === 403)) { this.vch = this.st.vch = null; await this.save(); this.go('me'); }
       };
-      clearInterval(this._vp); this._vp = setInterval(async () => {
+      clearInterval(this._vp);
+      this._vp = setInterval(async () => {
         if (!this.sheet || this.view !== 'verify' || this.vch !== c) return clearInterval(this._vp);
-        const r = await this.call('/v1/auth/verify', { method: 'POST', body: { id: c.id, cs: c.cs } });
-        if (r && r.token) { clearInterval(this._vp); this.signedIn(r); } else if (r && (r.st === 'no' || r._s === 403)) { clearInterval(this._vp); this.vch = null; stat('⛔ رُفض هذا الدخول. إن كنت صاحب الحساب فتواصل مع المالك.'); } else if (r && r._s === 410) { clearInterval(this._vp); this.vch = null; UI.toast('انتهت مهلة التحقق، أعد تسجيل الدخول', 'warn'); this.go('me'); }
-      }, 3000);
+        if (c.st === 'ok' || c.st === 'no') return clearInterval(this._vp);
+        const r = await this.call('/v1/auth/verify', { method: 'POST', body: { id: c.id, cs: c.cs, peek: true } });
+        if (!r) return;
+        if (r.st === 'ok') {
+          c.st = 'ok'; this.st.vch = c; await this.save(); clearInterval(this._vp);
+          UI.notify('🔔 إشعار الإدارة', c.ownerReq ? 'تم اعتماد جهازك من المالك، يمكنك الدخول الآن' : 'تمت الموافقة من جهازك المعتمد، يمكنك الدخول الآن', 'owner-approved');
+          if (this.sheet && this.view === 'verify') this.verifyView(b);
+        } else if (r.st === 'no' || r._s === 403) {
+          c.st = 'no'; this.st.vch = c; await this.save(); clearInterval(this._vp);
+          UI.beep('warn');
+          if (this.sheet && this.view === 'verify') this.verifyView(b);
+        } else if (r._s === 410) {
+          clearInterval(this._vp); this.vch = this.st.vch = null; await this.save();
+          UI.toast('انتهت مهلة التحقق، أعد تسجيل الدخول', 'warn'); this.go('me');
+        }
+      }, 3500);
+    },
+    async sendVerifyMethod(method) {
+      const c = this.vch || this.st.vch; if (!c) return;
+      const r = await this.call('/v1/auth/challenge/send', { method: 'POST', body: { id: c.id, cs: c.cs, method } });
+      if (!r) return UI.toast('تعذّر الاتصال بالخادم', 'error');
+      c.method = method;
+      if (r.unavailable) {
+        c._info = ''; c._warn = r.error + ' جرّب وسيلة تحقق أخرى من الخيارات المتاحة.';
+        this.st.vch = c; await this.save();
+        UI.beep('warn'); UI.toast(r.error, 'warn', 6000);
+        return this.render();
+      }
+      if (!r.ok) return UI.toast(r.error || 'تعذّر الإرسال', 'error');
+      c._warn = ''; c._info = r.msg || '';
+      if (r.ownerReq) { c.ownerReq = true; if (r.expires) c.expires = r.expires; }
+      this.st.vch = c; await this.save();
+      UI.toast(r.msg || 'تم إرسال الطلب', 'success', 5000);
+      this.render();
+      if (method === 'sms' || method === 'email' || method === 'trusted') {
+        const inp = document.getElementById('vf-c'); if (inp) inp.focus();
+      }
+    },
+    async enterVerified() {
+      const c = this.vch || this.st.vch; if (!c) return this.go('me');
+      const r = await this.call('/v1/auth/verify', { method: 'POST', body: { id: c.id, cs: c.cs } });
+      if (r && r.token) return this.signedIn(r);
+      UI.toast((r && r.error) || 'تعذّر إتمام الدخول، أعد المحاولة', 'error');
+      if (r && (r._s === 410 || r._s === 403)) { this.vch = this.st.vch = null; await this.save(); this.go('me'); }
+    },
+    /** استعادة كلمة المرور (نسيت كلمة المرور؟): 4 خطوات متكاملة */
+    async forgotView(b) {
+      const back = '<button type="button" class="btn btn-sm" data-c="fpcancel">→ رجوع لتسجيل الدخول</button>';
+      if (!this.fp) {
+        b.innerHTML = back + `<form class="comm-form" data-f="fpinit"><h3>🔑 استعادة كلمة المرور</h3>
+          <p class="muted sm">أدخل البريد الإلكتروني أو رقم الهاتف أو اسم المستخدم لحسابك للتحقق من ملكيتك وتعيين كلمة مرور جديدة.</p>
+          <label class="lbl" for="fp-i">المعرّف / البريد / الهاتف</label>
+          <input id="fp-i" class="field" name="ident" maxlength="80" dir="ltr" required>
+          <div class="comm-bar"><button class="btn btn-primary" type="submit">متابعة</button></div></form>`;
+        b.querySelector('form').onsubmit = async (e) => {
+          e.preventDefault(); const ident = e.target.elements.ident.value.trim(); if (!ident) return;
+          const r = await this.call('/v1/auth/forgot/init', { method: 'POST', body: { ident, did: Control.st.did } });
+          if (!r || !r.reset) return UI.toast((r && r.error) || 'تعذّر العثور على الحساب', 'error');
+          this.fp = Object.assign({ ident, st: 'pending', method: '', ownerReq: false, _warn: '', _info: '' }, r.reset);
+          this.render();
+        };
+        return;
+      }
+      const fp = this.fp, pv = fp.providers || {};
+      const live = fp.st === 'ok'
+        ? `<div class="ctl-card v-ok"><strong>✅ تم اعتماد استعادة كلمة المرور</strong><p class="muted sm">أدخل كلمة المرور الجديدة في الأسفل لإتمام الاستعادة والدخول مباشرة.</p></div>`
+        : fp.ownerReq
+          ? `<div class="ctl-card v-live"><strong>⏳ طلب الاستعادة تحت المراجعة من المالك</strong><p class="muted sm">سيتحدث هذا الطلب تلقائياً عند موافقة المالك (صالح 24 ساعة).</p></div>`
+          : '';
+      b.innerHTML = back + `<form class="comm-form" data-f="fpreset">
+        <h3>🔑 استعادة كلمة مرور: ${E(fp.name || '')}</h3>
+        ${live}
+        <div class="${fp._warn ? 'ctl-card v-warn' : fp._info ? 'ctl-card v-ok' : ''}" ${fp._warn || fp._info ? '' : 'hidden'}>${fp._warn ? `<strong>⚠️ تنبيه</strong><p class="sm">${E(fp._warn)}</p>` : `<strong>✅ تم الإرسال</strong><p class="sm">${E(fp._info)}</p>`}</div>
+        <p class="sm">اختر وسيلة التحقق لاستعادة الحساب:</p>
+        <div class="v-grid">
+          <button type="button" class="v-card${fp.method === 'sms' ? ' on' : ''}" data-c="fpmethod" data-m="sms"><strong>📱 SMS</strong><small>${fp.hasPhone ? E(fp.phoneMask) + ' · ' : 'لا هاتف · '}${pv.sms ? 'متاح' : 'غير مفعل حالياً'}</small></button>
+          <button type="button" class="v-card${fp.method === 'email' ? ' on' : ''}" data-c="fpmethod" data-m="email"><strong>📧 البريد</strong><small>${fp.hasEmail ? E(fp.emailMask) + ' · ' : 'لا بريد · '}${pv.email ? 'متاح' : 'غير مفعل حالياً'}</small></button>
+          <button type="button" class="v-card${fp.method === 'trusted' ? ' on' : ''}" data-c="fpmethod" data-m="trusted"><strong>🛡 الجهاز المعتمد</strong><small>${fp.hasTrusted ? 'إرسال تأكيد للجهاز' : 'لا يوجد جهاز معتمد'}</small></button>
+          <button type="button" class="v-card${fp.method === 'owner' ? ' on' : ''}" data-c="fpmethod" data-m="owner"><strong>👤 طلب اعتماد المالك</strong><small>مراجعة المالك (24 ساعة)</small></button>
+        </div>
+        ${fp.st === 'ok' ? '' : '<label class="lbl" for="fp-c">رمز التحقق (6 أرقام)</label><input id="fp-c" class="field" name="code" inputmode="numeric" maxlength="6" dir="ltr" placeholder="000000">'}
+        <label class="lbl" for="fp-p1">كلمة المرور الجديدة (8 أحرف فأكثر)</label><input id="fp-p1" class="field" name="pw1" type="password" maxlength="100" dir="ltr" autocomplete="new-password" required>
+        <label class="lbl" for="fp-p2">تأكيد كلمة المرور الجديدة</label><input id="fp-p2" class="field" name="pw2" type="password" maxlength="100" dir="ltr" autocomplete="new-password" required>
+        <div class="comm-bar"><button class="btn btn-primary" type="submit">💾 حفظ كلمة المرور والدخول</button></div></form>`;
+      b.querySelector('form').onsubmit = async (e) => {
+        e.preventDefault(); const f = e.target.elements;
+        if (f.pw1.value.length < 8) return UI.toast('كلمة المرور 8 أحرف فأكثر', 'warn');
+        if (f.pw1.value !== f.pw2.value) return UI.toast('كلمتا المرور غير متطابقتين', 'warn');
+        const code = f.code ? f.code.value.trim() : '';
+        if (fp.st !== 'ok' && !/^\d{6}$/.test(code)) return UI.toast('أدخل رمز التحقق المكوّن من 6 أرقام أو اعتمد الطلب من المالك/الجهاز الموثوق', 'warn');
+        const r = await this.call('/v1/auth/forgot/reset', { method: 'POST', body: { id: fp.id, cs: fp.cs, code, newPassword: f.pw1.value } });
+        if (r && r.token) { UI.toast('✅ تم تحديث كلمة المرور بنجاح', 'success'); return this.signedIn(r); }
+        UI.toast((r && r.error) || 'تعذّر تحديث كلمة المرور', 'error');
+      };
+      clearInterval(this._vp);
+      if (fp.st !== 'ok') {
+        this._vp = setInterval(async () => {
+          if (!this.sheet || this.view !== 'forgot' || this.fp !== fp) return clearInterval(this._vp);
+          const r = await this.call('/v1/auth/forgot/reset', { method: 'POST', body: { id: fp.id, cs: fp.cs, checkOnly: true } });
+          if (!r) return;
+          if (r.st === 'ok') { fp.st = 'ok'; clearInterval(this._vp); UI.notify('🔑 استعادة الحساب', 'تم اعتماد استعادة كلمة المرور، أدخل كلمة المرور الجديدة الآن', 'fp-ok'); if (this.sheet && this.view === 'forgot') this.forgotView(b); }
+          else if (r.st === 'no' || r._s === 403) { clearInterval(this._vp); this.fp = null; UI.toast('رُفض طلب الاستعادة', 'error'); this.go('me'); }
+        }, 4000);
+      }
+    },
+    async sendForgotMethod(method) {
+      const fp = this.fp; if (!fp) return;
+      const r = await this.call('/v1/auth/forgot/send', { method: 'POST', body: { id: fp.id, cs: fp.cs, method } });
+      if (!r) return UI.toast('تعذّر الاتصال بالخادم', 'error');
+      fp.method = method;
+      if (r.unavailable) { fp._info = ''; fp._warn = r.error; UI.beep('warn'); UI.toast(r.error, 'warn', 6000); return this.render(); }
+      if (!r.ok) return UI.toast(r.error || 'تعذّر الإرسال', 'error');
+      fp._warn = ''; fp._info = r.msg || ''; if (r.ownerReq) fp.ownerReq = true;
+      UI.toast(r.msg || 'تم الإرسال', 'success', 5000);
+      this.render();
     },
     /** جهاز موثوق: هل هناك من يحاول الدخول إلى حسابي من جهاز آخر؟ */
     async guardPoll() {
-      if (!this.st.user || !this.sheet) return; clearTimeout(this._gp); this._gp = setTimeout(() => this.guardPoll(), 15000); if (this._gbusy) return;
-      const r = await this.call('/v1/guard/pending'); if (!r || !r.items || !r.items.length) return; this._gbusy = true;
+      if (!this.st.user || !this.st.token) return;
+      clearTimeout(this._gp);
+      if (this.sheet) this._gp = setTimeout(() => this.guardPoll(), 15000);
+      if (this._gbusy) return;
+      const r = await this.call('/v1/guard/pending'); if (!r || !r.items || !r.items.length) return;
+      const it = r.items.find((x) => !this._guardAsked.has(x.id));
+      if (!it) return;
+      this._gbusy = true;
+      this._guardAsked.add(it.id);
       try {
-        const it = r.items[0], v = await UI.dialog({ title: '🔐 محاولة دخول إلى حسابك', message: `مرحباً ${this.st.user.name}، هل أنت من يحاول الدخول إلى حسابك في العيسائي برو من جهاز آخر (${it.label})؟ إن كنت أنت فاضغط «نعم، هذا أنا». وإن لم تكن أنت فاضغط «لا، ليس أنا» وسنمنع ذلك الجهاز من دخول حسابك.`, okText: 'نعم، هذا أنا', cancelText: 'لا، ليس أنا' });
-        if (v) { await this.call('/v1/guard/answer', { method: 'POST', body: { id: it.id, yes: true } }); UI.toast('تم السماح للجهاز الجديد ✅', 'success'); }
-        else if (await UI.confirm('تأكيد: هذه المحاولة ليست منك؟ سنمنع ذلك الجهاز ونبلغ إدارة النظام. يُنصح بتغيير كلمة مرورك.', { title: 'منع المحاولة', okText: 'نعم، امنعها', danger: true })) { await this.call('/v1/guard/answer', { method: 'POST', body: { id: it.id, yes: false } }); UI.toast('تم منع المحاولة وإبلاغ الإدارة 🛡', 'success', 5000); }
+        UI.beep('warn');
+        const isReset = it.kind === 'pwreset';
+        const v = await UI.dialog({
+          title: isReset ? '🔑 تأكيد استعادة كلمة المرور' : '🔐 محاولة دخول إلى حسابك من جهاز آخر',
+          message: `مرحباً ${this.st.user.name}،\n${isReset ? 'هل أنت من طلب استعادة كلمة المرور' : 'هل أنت من يحاول الدخول'} من جهاز آخر (${it.label || 'جهاز جديد'})؟\n\nاضغط «نعم» لعرض رمز التحقق وإدخاله في الجهاز الجديد، أو «لا» لمنع الجهاز فوراً.`,
+          okText: '✅ نعم، هذا أنا', cancelText: '⛔ لا، ليس أنا',
+        });
+        if (v) {
+          const ans = await this.call('/v1/guard/answer', { method: 'POST', body: { id: it.id, yes: true } });
+          const code = ans && ans.code ? String(ans.code) : '';
+          if (code) {
+            const cp = await UI.dialog({
+              title: '✅ تم التأكيد — رمز التحقق',
+              message: 'انسخ هذا الرمز وأدخله في الجهاز الجديد لإكمال الدخول:',
+              okText: '📋 نسخ الرمز', cancelText: 'إغلاق',
+              fields: [{ id: 'c', label: 'رمز التحقق (6 أرقام)', value: code, mono: true }],
+            });
+            if (cp) { try { await navigator.clipboard.writeText(code); UI.toast('تم نسخ الرمز: ' + code, 'success'); } catch (_) {} }
+          } else {
+            UI.toast('تم السماح للجهاز الجديد ✅', 'success');
+          }
+        } else if (await UI.confirm('تأكيد: هذه المحاولة ليست منك؟ سنمنع ذلك الجهاز فوراً ونبلغ الإدارة.', { title: 'منع الجهاز الجديد', okText: '⛔ نعم، امنعه', danger: true })) {
+          await this.call('/v1/guard/answer', { method: 'POST', body: { id: it.id, yes: false } });
+          UI.toast('تم منع الجهاز الجديد وإبلاغ الإدارة 🛡', 'success', 5000);
+        }
       } finally { this._gbusy = false; }
     },
     async devicesCard(b) {
       const box = b.querySelector('#my-dev'); if (!box) return; const r = await this.call('/v1/me/devices?did=' + encodeURIComponent(Control.st.did)); if (!box.isConnected || !r || !r.items) return;
-      box.innerHTML = '<strong>📱 أجهزتي الموثوقة</strong><p class="muted sm">الأجهزة التي يمكنها دخول حسابك دون تحقق إضافي. أزل أي جهاز لا تعرفه.</p>' + r.items.map((d) => `<div class="admin-row"><span class="grow">${E(d.label || 'جهاز')} ${d.did === r.cur ? '<span class="badge">هذا الجهاز</span>' : ''}<br><small class="muted">آخر استخدام ${day(d.last)}</small></span>${d.did === r.cur || r.items.length < 2 ? '' : `<button type="button" class="btn btn-sm btn-danger" data-c="deldev" data-id="${E(d.did)}">إزالة</button>`}</div>`).join('');
+      box.innerHTML = '<strong>📱 أجهزتي المعتمدة والموثوقة</strong><p class="muted sm">الأجهزة المرتبطة بحسابك لتسجيل الدخول المباشر واستلام إشعارات التحقق الفوري. يمكنك إضافة/تسمية أو إزالة أي جهاز من هنا دون تعديل الكود.</p>'
+        + r.items.map((d) => `<div class="admin-row"><span class="grow">${E(d.label || 'جهاز')} ${d.did === r.cur ? '<span class="badge">هذا الجهاز</span>' : ''}<br><small class="muted">آخر استخدام ${day(d.last)}</small></span>${d.did === r.cur || r.items.length < 2 ? '' : `<button type="button" class="btn btn-sm btn-danger" data-c="deldev" data-id="${E(d.did)}">إزالة</button>`}</div>`).join('')
+        + '<div class="comm-bar"><button type="button" class="btn btn-sm btn-primary" data-c="adddev">➕ ربط / تسمية هذا الجهاز</button><button type="button" class="btn btn-sm" data-c="edit">📧 الهاتف والبريد للتحقق</button></div>';
     },
     /** لوحة الحارس: ما رصده كلود ومساعده للمالك، مع الإجراءات */
     async guardView(b) {
       if (!this.owner) return this.go('feed'); const key = this.owner, base = this.api(), back = '<button class="btn btn-sm" data-c="go" data-v="owner">→ رجوع</button>';
       b.innerHTML = back + '<p class="muted">جارٍ التحميل…</p>';
-      const view = this.gview === 'archived' ? 'archived' : 'new', CATS = { help: ['🆘', 'طلبات المساعدة', 'مستخدمون طلبوا مساعدتك مباشرة (من نافذة كلود أو شاشة التحقق).'], claude: ['🤖', 'رصد المساعد', 'رسائل رفضها كلود لأنها حساسة أو مخالفة، مع تقييمه وإجراء مقترح.'], dev: ['🔐', 'الأجهزة والدخول', 'دخول من جهاز جديد، وتخمين رمز التحقق، وأجهزة مرفوضة.'], atk: ['🛡', 'هجمات واختراق', 'تخمين كلمات المرور وفحص مسارات الخادم من غير المستخدمين.'] };
+      const view = this.gview === 'archived' ? 'archived' : 'new', CATS = { help: ['🆘', 'طلبات المساعدة', 'مستخدمون طلبوا مساعدتك مباشرة (من نافذة كلود أو شاشة التحقق).'], claude: ['🤖', 'رصد المساعد', 'رسائل رفضها كلود لأنها حساسة أو مخالفة، مع تقييمه وإجراء مقترح.'], dev: ['🔐', 'الأجهزة والدخول', 'دخول من جهاز جديد، طلبات اعتماد، استعادة كلمة مرور، وأجهزة مرفوضة.'], atk: ['🛡', 'هجمات واختراق', 'تخمين كلمات المرور وفحص مسارات الخادم من غير المستخدمين.'] };
       let cat = CATS[this.gcat] ? this.gcat : '';
       if (!cat) { const ib = await Control.call('/v1/admin/inbox', { base, key }); cat = ['help', 'claude', 'dev', 'atk'].find((c) => ib && ib[c] > 0) || 'help'; this.gcat = cat; }
       const [g, cs] = await Promise.all([Control.call('/v1/admin/guard?cat=' + cat + '&view=' + view, { base, key }), cat === 'claude' || cat === 'atk' ? Control.call('/v1/admin/claude', { base, key }) : null]);
       if (!this.sheet || this.view !== 'guard') return;
       if (!g) { b.innerHTML = back + '<p class="muted">حدّث الخادم (worker.js 2.16) لتظهر لوحة الحارس.</p>'; return; }
-      const sev = { 0: ['💬', 'طلب مساعدة'], 1: ['🟡', 'تنبيه'], 2: ['🟠', 'مشبوه'], 3: ['🔴', 'خطير'] }, KIND = { secrets: 'طلب أسرار', injection: 'حقن أوامر', attack: 'اختراق', privacy: 'خصوصية', bypass: 'تحايل', impersonation: 'انتحال صفة', newdevice: 'جهاز جديد', bruteforce: 'تخمين دخول', 'code-guess': 'تخمين رمز', 'owner-denied': 'رفض صاحب الحساب', 'denied-device': 'جهاز مرفوض', probe: 'فحص استكشافي', support: 'طلب مساعدة' };
+      const sev = { 0: ['💬', 'طلب مساعدة'], 1: ['🟡', 'تنبيه'], 2: ['🟠', 'مشبوه'], 3: ['🔴', 'خطير'] }, KIND = { secrets: 'طلب أسرار', injection: 'حقن أوامر', attack: 'اختراق', privacy: 'خصوصية', bypass: 'تحايل', impersonation: 'انتحال صفة', newdevice: 'جهاز جديد', pwreset: 'استعادة كلمة مرور', bruteforce: 'تخمين دخول', 'code-guess': 'تخمين رمز', 'owner-denied': 'رفض صاحب الحساب', 'denied-device': 'جهاز مرفوض', probe: 'فحص استكشافي', support: 'طلب مساعدة' };
       const btn = (act, l, id, cls) => `<button class="btn btn-sm ${cls || ''}" data-c="gact" data-act="${act}" data-id="${id}">${l}</button>`;
       const row = (f) => {
         const s = sev[f.sev] || sev[1], user = f.uid ? `${E(f.uname || '#' + f.uid)}${f.ubanned ? ' <span class="badge">محظور</span>' : ''}${f.ufrozen > g.now ? ' <span class="badge">مجمَّد</span>' : ''}` : 'زائر/مجهول';
         const done = f.st === 'done' || f.st === 'dismissed'; let ac = '';
         if (!done) {
-          if (f.kind === 'newdevice' && f.chal === 'pending') ac += btn('approve', '✅ اعتماد الجهاز', f.id, 'btn-primary') + btn('deny', '⛔ رفض', f.id);
+          if ((f.kind === 'newdevice' || f.kind === 'pwreset') && f.chal === 'pending') ac += btn('approve', f.kind === 'pwreset' ? '✅ اعتماد الاستعادة' : '✅ اعتماد الجهاز', f.id, 'btn-primary') + btn('deny', '⛔ رفض', f.id);
           if (f.uid && f.kind !== 'support') ac += btn('freeze', '❄️ تجميد 7 أيام', f.id, f.sugg === 'freeze' ? 'btn-primary' : '') + (f.ubanned ? btn('unban', 'رفع الحظر', f.id) : btn('ban', '🚫 حظر', f.id, f.sugg === 'ban' ? 'btn-primary' : '')) + btn('hide', '🙈 إخفاء منشوراته', f.id) + btn('deluser', '🗑 حذف الحساب', f.id, 'btn-danger');
           if (f.ip && f.kind !== 'support') ac += btn('blockip', '🌐 حظر العنوان', f.id);
           if (f.hasshot) ac += `<button class="btn btn-sm" data-c="gshot" data-id="${f.id}">🖼 اللقطة</button>`;
@@ -484,7 +752,7 @@
       };
       const gaps = cat === 'claude' && cs && cs.gaps && cs.gaps.length ? '<details class="ctl-card"><summary><b>❓ أسئلة بلا جواب (' + cs.gaps.length + ')</b> — أضِف لها ملفاً في claude/knowledge</summary>' + cs.gaps.map((x) => `<p class="sm">• ${E(x.q)} <small class="muted">×${x.n}</small></p>`).join('') + '</details>' : '';
       const blocked = cat === 'atk' && cs && cs.blocked && cs.blocked.length ? '<details class="ctl-card"><summary><b>🌐 عناوين محظورة مؤقتاً (' + cs.blocked.length + ')</b></summary>' + cs.blocked.map((x) => `<p class="sm">• ${E(x.why)} — حتى ${new Date(x.until).toLocaleString('ar')}</p>`).join('') + '</details>' : '';
-      const ai = cat === 'claude' && cs ? `<div class="ctl-card" id="own-ai"><strong>🤖 ذكاء كلود</strong><p class="sm">الإجابة: <b>${cs.ai.on ? 'ذكاء اصطناعي مقيّد بالمعرفة (Workers AI)' : 'مقتطفات مباشرة من المعرفة (دون تكلفة)'}</b> · ${cs.topics} موضوعاً · ${cs.asked} سؤالاً خلال 24 ساعة</p><p class="muted sm">${cs.ai.bound ? '✅ Workers AI مربوط.' : 'لتفعيل الصياغة الذكية اربط Workers AI باسم AI من Cloudflare ← Worker ← Bindings.'} ${cs.mail ? '✅ البريد مفعّل (رموز التحقق تصل بالبريد).' : '⚠️ البريد غير مفعّل: رموز التحقق لا تُرسل بالبريد حتى تضبط RESEND_KEY و MAIL_FROM؛ يبقى التحقق بموافقة الجهاز الموثوق أو اعتمادك.'}</p><button class="btn ${cs.ai.on ? '' : 'btn-primary'}" ${cs.ai.bound ? '' : 'disabled'} data-c="gai" data-on="${cs.ai.on ? 0 : 1}">${cs.ai.on ? 'إيقاف الذكاء الاصطناعي' : 'تفعيل الذكاء الاصطناعي'}</button></div>` : '';
+      const ai = cat === 'claude' && cs ? `<div class="ctl-card" id="own-ai"><strong>🤖 ذكاء كلود</strong><p class="sm">الإجابة: <b>${cs.ai.on ? 'ذكاء اصطناعي مقيّد بالمعرفة (Workers AI)' : 'مقتطفات مباشرة من المعرفة (دون تكلفة)'}</b> · ${cs.topics} موضوعاً · ${cs.asked} سؤالاً خلال 24 ساعة</p><p class="muted sm">${cs.ai.bound ? '✅ Workers AI مربوط.' : 'لتفعيل الصياغة الذكية اربط Workers AI باسم AI من Cloudflare ← Worker ← Bindings.'} ${cs.mail ? '✅ البريد مفعّل.' : '⚠️ البريد غير مفعّل.'} ${cs.sms ? '✅ SMS مفعّل.' : '⚠️ SMS غير مفعّل.'} ${cs.google ? '✅ Google مفعّل.' : ''}</p><div class="comm-bar"><button class="btn ${cs.ai.on ? '' : 'btn-primary'}" ${cs.ai.bound ? '' : 'disabled'} data-c="gai" data-on="${cs.ai.on ? 0 : 1}">${cs.ai.on ? 'إيقاف الذكاء الاصطناعي' : 'تفعيل الذكاء الاصطناعي'}</button><button class="btn" data-c="providers">🧩 مزودو التحقق</button></div></div>` : '';
       const tabs = '<div class="tabs sub" role="tablist">' + Object.keys(CATS).map((c) => `<button class="btn" role="tab" aria-selected="${c === cat}" data-c="gcat" data-v="${c}">${CATS[c][0]} ${CATS[c][1]}${g.counts && g.counts[c] ? ` <span class="badge">${g.counts[c]}</span>` : ''}</button>`).join('') + '</div>';
       const sub = `<div class="comm-bar"><button class="btn btn-sm ${view === 'new' ? 'btn-primary' : ''}" data-c="gview" data-v="new">الجديد</button><button class="btn btn-sm ${view === 'archived' ? 'btn-primary' : ''}" data-c="gview" data-v="archived">📦 المؤرشف</button>${view === 'archived' && g.items.length ? '<button class="btn btn-sm btn-danger" data-c="gclear">🧹 تفريغ المؤرشف</button>' : ''}</div>`;
       b.innerHTML = back + '<h3>🛡 صندوق الحارس</h3>' + tabs + `<p class="muted sm">${CATS[cat][2]} بعد أي إجراء يُسأل المالك: حذف الرسالة أم تبقى في الأرشيف.</p>` + ai + sub + (g.items.length ? g.items.map(row).join('') : `<p class="muted">${view === 'archived' ? 'الأرشيف فارغ.' : 'لا شيء جديد في هذا القسم ✅'}</p>`) + gaps + blocked;
@@ -547,8 +815,8 @@
       b.innerHTML = '<p class="muted">جارٍ التحميل…</p>'; const key = this.owner, base = this.api();
       const [st, us] = await Promise.all([Control.call('/v1/admin/stats', { base, key }), Control.call('/v1/admin/users', { base, key })]);
       if (!this.sheet || this.view !== 'owner') return;
-      b.innerHTML = `<div class="ctl-card"><strong>🛡 أدوات المالك</strong><p class="muted sm">ظاهرة لك فقط لأن مفتاح المالك محفوظ مشفّراً على هذا الجهاز.</p><button class="btn btn-primary" data-c="osearch">🔎 بحث شامل</button> <button class="btn btn-primary" data-c="go" data-v="guard" id="own-guard">🛡 صندوق الحارس <span id="own-gn"></span></button>${st ? `<p>👥 ${st.users || 0} مستخدم • 🟢 ${st.online || 0} متصل</p>` : '<p class="muted">تعذّر جلب الإحصاءات.</p>'}</div>`
-        + '<div class="ctl-card" id="own-inbox"><strong>📥 صندوق الوارد</strong><p class="muted sm">كل نوع في قسم مستقل، والرقم عدد الجديد.</p><div class="comm-bar"><button class="btn" data-c="subs">🔑 طلبات الاشتراك <span class="badge" data-n="subreq"></span></button><button class="btn" data-c="gopen" data-v="help">🆘 المساعدة <span class="badge" data-n="help"></span></button><button class="btn" data-c="gopen" data-v="claude">🤖 المساعد <span class="badge" data-n="claude"></span></button><button class="btn" data-c="gopen" data-v="dev">🔐 الأجهزة <span class="badge" data-n="dev"></span></button><button class="btn" data-c="gopen" data-v="atk">🛡 الهجمات <span class="badge" data-n="atk"></span></button><button class="btn" data-c="rep">🚩 البلاغات <span class="badge" data-n="reports"></span></button></div></div>'
+      b.innerHTML = `<div class="ctl-card"><strong>🛡 أدوات المالك</strong><p class="muted sm">ظاهرة لك فقط لأن مفتاح المالك محفوظ مشفّراً على هذا الجهاز.</p><div class="comm-bar"><button class="btn btn-primary" data-c="osearch">🔎 بحث شامل</button><button class="btn btn-primary" data-c="go" data-v="guard" id="own-guard">🛡 صندوق الحارس <span id="own-gn"></span></button><button class="btn btn-primary" data-c="providers">🧩 مزودو التحقق (SMS / البريد / Google)</button></div>${st ? `<p>👥 ${st.users || 0} مستخدم • 🟢 ${st.online || 0} متصل</p>` : '<p class="muted">تعذّر جلب الإحصاءات.</p>'}</div>`
+        + '<div class="ctl-card" id="own-inbox"><strong>📥 صندوق الوارد</strong><p class="muted sm">كل نوع في قسم مستقل، والرقم عدد الجديد.</p><div class="comm-bar"><button class="btn" data-c="subs">🔑 طلبات الاشتراك <span class="badge" data-n="subreq"></span></button><button class="btn" data-c="gopen" data-v="help">🆘 المساعدة <span class="badge" data-n="help"></span></button><button class="btn" data-c="gopen" data-v="claude">🤖 المساعد <span class="badge" data-n="claude"></span></button><button class="btn" data-c="gopen" data-v="dev">🔐 الأجهزة <span class="badge" data-n="dev"></span></button><button class="btn" data-c="gopen" data-v="atk">🛡 الهجمات <span class="badge" data-n="atk"></span></button><button class="btn" data-c="appbugs">🚩 بلاغات التطبيق <span class="badge" data-n="bugs"></span></button><button class="btn" data-c="rep">🚩 بلاغات المنشورات <span class="badge" data-n="reports"></span></button></div></div>'
         + '<div class="ctl-card" id="own-stor"><strong>💾 تخزين الملفات والفيديو</strong><p class="muted sm">جارٍ الفحص…</p></div>'
         + `<form class="comm-form" data-f="official"><h3>⭐ منشور رسمي</h3><textarea class="field" name="text" rows="3" maxlength="3000" placeholder="يظهر باسم العيسائي برو" aria-label="نص المنشور الرسمي"></textarea><label><input type="checkbox" name="pin"> تثبيت في الأعلى</label><div class="comm-bar"><button class="btn btn-primary" type="submit">نشر رسمي</button><button type="button" class="btn" data-c="subs">📨 طلبات الاشتراك</button></div></form>`
         + '<h4>الحسابات</h4>' + (us && us.users.length ? us.users.slice(0, 40).map((u) => `<div class="admin-row"><span class="grow">${E(u.name)} <small dir="ltr">${E(u.ident)}</small> ${u.banned ? '<span class="badge">محظور</span>' : ''}</span><button class="btn btn-sm" data-c="mod" data-op="${u.banned ? 'unban' : 'ban'}" data-id="${u.id}">${u.banned ? 'رفع الحظر' : '🚫 حظر'}</button><button class="btn btn-sm btn-danger" data-c="mod" data-op="deluser" data-id="${u.id}">🗑 حذف</button></div>`).join('') : '<p class="muted">لا حسابات.</p>')
@@ -649,9 +917,38 @@
       if (a === 'search') { this.searching = !this.searching; if (!this.searching && this.q) { this.q = ''; this.feed = []; this.focusQ = false; this.render(); return this.load(); } this.focusQ = this.searching; return this.render(); }
       if (a === 'scope') { if (this.scope === ds.k && this.view === 'feed') return; this.scope = ds.k; this.feed = []; this.conn = 'load'; if (this.view !== 'feed') this.go('feed'); else this.render(); return this.load(); }
       if (a === 'diag') {
-        UI.toast('جارٍ فحص الاتصال…', 'info'); const r = await Control.diagnose();
-        const msg = r.length ? r.map((x) => (x.ok ? '🟢 ' : '🔴 ') + x.base.replace('https://', '') + (x.ok ? ' (' + x.ms + ' م.ث)' : ' — لا استجابة')).join('\n') + (r.some((x) => x.ok) ? '\n\nالخادم يعمل. أعد المحاولة.' : '\n\nلا استجابة من أي رابط: غالباً شبكتك أو مزوّد الإنترنت يحجب نطاق الخادم (workers.dev). جرّب بيانات الجوال أو شبكة أخرى، أو اطلب من المالك رابطاً بديلاً بنطاق خاص.') : (Control.ch ? 'لم يضبط المالك رابط الخادم في القناة.' : 'تعذّر تحميل إعدادات الموقع (control/channel.json). تحقق من الإنترنت، فقد يكون الموقع نفسه محجوباً في شبكتك.');
-        await UI.dialog({ title: 'تشخيص الاتصال', message: msg, okText: 'حسناً', hideCancel: true }); return;
+        UI.toast('جارٍ فحص المسارات والبحث عن اتصال بدون VPN…', 'info');
+        const r = await Control.diagnose();
+        const labelOf = (u) => (u.endsWith('/relay') ? 'البوابة المدمجة (/relay)' : u.replace(/^https?:\/\//, ''));
+        const okOne = r.find((x) => x.ok);
+        const msg = r.length
+          ? r.map((x) => (x.ok ? '🟢 ' : '🔴 ') + labelOf(x.base) + (x.ok ? ' (' + x.ms + ' م.ث)' : ' — محجوب أو لا يستجيب')).join('\n')
+            + (okOne ? '\n\n✅ تم التبديل تلقائياً إلى أسرع مسار متاح دون حاجة لـ VPN.' : '\n\nلا استجابة من المسارات الحالية. إن كنت تستخدم النسخة الساكنة في شبكة تحجب workers.dev يمكنك إضافة رابط بديل (نطاق خاص أو خادم ترحيل) بالضغط على «إضافة رابط بديل».')
+          : (Control.ch ? 'لم يضبط المالك رابط الخادم في القناة.' : 'تعذّر تحميل إعدادات القناة (control/channel.json).');
+        const addMirror = await UI.dialog({
+          title: '🚀 تشخيص الاتصال والعمل بدون VPN',
+          message: msg,
+          okText: okOne ? 'تحديث المنصة الآن' : '➕ إضافة رابط بديل',
+          cancelText: okOne ? '➕ إضافة رابط بديل' : 'إغلاق',
+        });
+        if (addMirror === true && okOne) return this.load();
+        if (addMirror === !okOne) {
+          const cur = Control.localRelays();
+          const v = await UI.dialog({
+            title: '🌐 روابط بديلة على هذا الجهاز (بدون VPN)',
+            message: 'أدخل رابط مرآة أو نطاق مخصص للخادم (مثل https://api.yourdomain.com/ أو رابط تطبيق مستضاف) لتجربته تلقائياً، أو اتركه فارغاً لمسح المرايا المضافة.',
+            okText: 'حفظ وفحص',
+            fields: [{ id: 'u', label: 'روابط HTTPS (افصل بفاصلة)', value: cur.join(', '), maxlength: 400, dir: 'ltr' }],
+          });
+          if (v) {
+            const list = v.u.split(/[,\s]+/).map((s) => s.trim().replace(/\/+$/, '')).filter((s) => /^https:\/\/[\w.-]+(:\d+)?(\/[\w./-]*)?$/.test(s)).slice(0, 5);
+            Control.saveLocalRelays(list);
+            Control.rememberGood('');
+            await Control.diagnose();
+            return this.load();
+          }
+        }
+        return;
       }
       if (a === 'grp') { this.gid = +ds.id; this.pback = this.view === 'grp' ? this.pback : this.view; return this.go('grp'); }
       if (a === 'gnew') {
@@ -674,15 +971,34 @@
       if (a === 'ext') { const g = this.sent && this.sent.ext[+ds.i]; if (!g) return; let cp; try { cp = navigator.clipboard.writeText(this.sent.txt).then(() => true, () => false); } catch (_) { cp = Promise.resolve(false); } window.open(g.u, '_blank', 'noopener'); cp.then((ok) => UI.toast(ok ? 'نُسخ النص، ألصقه في الصفحة' : 'انسخ النص يدوياً ثم الصقه في الصفحة', ok ? 'success' : 'warn')); return; }
       if (a === 'sharesent') { if (this.sent) Control.share(this.sent.txt); return; }
       if (a === 'regtoggle') { this.reg = !this.reg; return this.render(); }
-      if (a === 'logout') { this.st = { token: '', user: null, pages: this.st.pages || [] }; this.filter = 'all'; this.groups = []; this.invites = []; if (/^group:/.test(this.scope)) { this.scope = 'platform'; this.feed = []; } await this.save(); return this.render(); }
+      if (a === 'logout') { this.vch = null; this.st = { token: '', user: null, pages: this.st.pages || [], vch: null }; this.filter = 'all'; this.groups = []; this.invites = []; if (/^group:/.test(this.scope)) { this.scope = 'platform'; this.feed = []; } await this.save(); return this.render(); }
       if (a === 'contact') return Control.contact({ kind: 'inq' });
       if (a === 'shareapp') return Control.share('العيسائي برو — نظام تشغيل مصغّر بالعربية\n' + location.origin + location.pathname);
       if (a === 'shareitem') { const i = Control.visible().find((x) => x.id === ds.id); if (i) Control.share(i.title + (i.body ? '\n\n' + i.body : '') + (i.link ? '\n' + i.link : '')); return; }
       if (a === 'compose') return this.st.user ? this.go('compose') : (UI.toast('سجّل دخولك أولاً', 'warn'), this.go('me'));
       if (a === 'addvid') { const v = await UI.prompt('رابط الفيديو', { label: 'رابط https لفيديو (يوتيوب أو ملف mp4)', placeholder: 'https://' }); if (v && okUrl(v.trim())) this.draft.media.push({ t: 'vid', u: v.trim() }); else if (v) UI.toast('الرابط يبدأ بـ https://', 'warn'); return this.render(); }
       if (a === 'rmmedia') { const x = this.draft.media.splice(+ds.i, 1)[0]; if (x && x.t === 'file') this.call('/v1/files/' + x.id, { method: 'DELETE' }); return this.render(); }
-      if (a === 'vcancel') { clearInterval(this._vp); this.vch = null; return this.go('me'); }
-      if (a === 'vhelp') { const c = this.vch; if (!c) return; const r = await this.call('/v1/claude/escalate', { method: 'POST', body: { text: 'طلب مساعدة: أحاول الدخول إلى حسابي (' + c.ident + ') من جهاز جديد (' + (c.label || '') + ') ولا أستطيع إكمال التحقق. أرجو اعتماد الجهاز بعد التأكد من هويتي.' } }); return UI.toast(r && r.ok ? 'وصل طلبك للمالك، سيتواصل معك أو يعتمد جهازك 💚' : 'تعذّر الإرسال، حاول لاحقاً', r && r.ok ? 'success' : 'error', 5000); }
+      if (a === 'vcancel') { clearInterval(this._vp); this.vch = this.st.vch = null; await this.save(); return this.go('me'); }
+      if (a === 'vmethod') return this.sendVerifyMethod(ds.m);
+      if (a === 'venter') return this.enterVerified();
+      if (a === 'gsign') return this.googleAuth(false);
+      if (a === 'gverify') return this.googleAuth(true);
+      if (a === 'forgot') { this.fp = null; return this.go('forgot'); }
+      if (a === 'fpcancel') { clearInterval(this._vp); this.fp = null; return this.go('me'); }
+      if (a === 'fpmethod') return this.sendForgotMethod(ds.m);
+      if (a === 'vhelp') return this.sendVerifyMethod('owner');
+      if (a === 'providers') return Control.provDialog();
+      if (a === 'appbugs') {
+        if (!window.Admin) return UI.toast('البلاغات في الإدارة ← المنصة ← الرسائل والإحصاءات', 'info', 5000);
+        Control.sub = 'inbox'; Admin.tab = 'control'; await Admin.open(); for (let i = 0; i < 20 && !Admin.owner; i++) await new Promise((r) => setTimeout(r, 150)); if (Admin.owner) Admin.setTab('control'); return;
+      }
+      if (a === 'adddev') {
+        const v = await UI.prompt('ربط أو تسمية هذا الجهاز', { label: 'اسم الجهاز (مثل: هاتفي الشخصي)', value: 'جهازي الحالي', okText: 'ربط وحفظ' });
+        if (!v) return;
+        const r = await this.call('/v1/me/devices', { method: 'POST', body: { did: Control.st.did, label: v.trim() } });
+        UI.toast(r && r.ok ? '✅ تم ربط هذا الجهاز وتسميته' : (r && r.error) || 'تعذّر الربط', r && r.ok ? 'success' : 'error');
+        return this.devicesCard(this.sheet.querySelector('#comm-body'));
+      }
       if (a === 'deldev') { if (!(await UI.confirm('إزالة هذا الجهاز؟ سيحتاج إلى تحقق عند الدخول مجدداً.', { okText: 'إزالة' }))) return; const r = await this.call('/v1/me/devices/' + encodeURIComponent(ds.id), { method: 'DELETE' }); UI.toast(r && r.ok ? 'تمت الإزالة' : (r && r.error) || 'تعذّر', r && r.ok ? 'success' : 'error'); return this.devicesCard(this.sheet.querySelector('#comm-body')); }
       if (a === 'gcat') { this.gcat = ds.v; this.gview = 'new'; return this.render(); }
       if (a === 'gview') { this.gview = ds.v; return this.render(); }
@@ -719,7 +1035,8 @@
       if (a === 'share' || a === 'copy') { const p = this.findPost(+ds.id); if (!p) return; if (a === 'share') return this.sharePost(p); if (!p.text) return; try { await navigator.clipboard.writeText(p.text); UI.toast('تم النسخ', 'success'); } catch (_) { UI.toast('تعذّر النسخ', 'error'); } return; }
       if (a === 'react') { Control.react(ds.raw, ds.k).then(() => { const el = this.sheet && this.sheet.querySelector(`[data-a="react"][data-id="${ds.raw}"]`); if (el) el.closest('.ctl-rx').outerHTML = Control.rxBar({ id: ds.raw }); }); return; }
       if (a === 'del') { if (!(await UI.confirm('حذف منشورك؟', { okText: 'حذف' }))) return; await this.call('/v1/posts/' + ds.id, { method: 'DELETE' }); this.go('feed'); return this.load(); }
-      if (a === 'report') { if (!(await UI.confirm('الإبلاغ عن هذا المنشور للمالك؟', { okText: 'إبلاغ', danger: false }))) return; const r = await this.call('/v1/report', { method: 'POST', body: { post: +ds.id } }); return UI.toast(r && r.ok ? 'وصل بلاغك' : 'تعذّر الإرسال', r && r.ok ? 'success' : 'error'); }
+      if (a === 'report') { const p = this.findPost(+ds.id); return Control.reportDialog({ postId: +ds.id, cat: 'بلاغ محتوى', postTitle: p && p.text ? p.text.slice(0, 60) : '' }); }
+      if (a === 'reportitem') { const i = Control.visible().find((x) => x.id === ds.id); return Control.reportDialog({ cat: 'بلاغ محتوى', postTitle: i ? i.title : '' }); }
       if (a === 'copyaid') { try { await navigator.clipboard.writeText(Control.st.aid); UI.toast('تم النسخ', 'success'); } catch (_) { UI.toast('تعذّر النسخ', 'error'); } return; }
       if (a === 'subreq') return Control.subRequest({ addon: ds.a || '' });
       if (a === 'syncq') { await Control.syncCodes(); return this.render(); }

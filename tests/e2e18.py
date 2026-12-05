@@ -31,7 +31,7 @@ try:
     page.wait_for_timeout(1200)
     st=page.evaluate("(()=>{const v=document.querySelector('video.comm-vid');return {muted:v.muted,paused:v.paused,t:v.currentTime,ar:v.style.aspectRatio}})()")
     check('يعمل تلقائياً صامتاً أثناء الظهور', st['muted'] and not st['paused'] and st['t']>0, str(st))
-    check('أدوات المتصفح الأصلية فقط: بلا أزرار صوت/تكبير مكرّرة', page.evaluate("(()=>{const v=document.querySelector('video.comm-vid');return v.controls && !v.getAttribute('controlslist') && !document.querySelector('.vb, .vb-snd, .vb-exp')})()"))
+    check('واجهة تحكم موحّدة واحدة: شريط تقدم وأزرار أسفل المقطع بلا أزرار مكرّرة', page.evaluate("(()=>{const v=document.querySelector('video.comm-vid');const w=v.closest('.vwrap');return !v.controls && !!w.querySelector('.vhud-seek') && w.querySelectorAll('.vhud-bot').length===1 && !document.querySelector('.vb, .vb-exp')})()"))
     # زر R2 للمالك
     page.evaluate("Community.owner=%s"%json.dumps(OWN)); page.click('.comm-tab[data-v=owner]') if page.locator('.comm-tab[data-v=owner]').count() else page.evaluate("Community.go('owner')")
     page.wait_for_selector('#own-stor [data-stor]', timeout=10000); check('بطاقة التخزين تعرض R2 مربوطاً وزر التفعيل', 'مربوطة' in page.inner_text('#own-stor') and 'D1' in page.inner_text('#own-stor'))

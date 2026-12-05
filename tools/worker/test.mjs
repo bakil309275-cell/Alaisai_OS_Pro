@@ -470,4 +470,71 @@ await t('تأكيد البريد عند التسجيل: رمز بالبريد، 
     assert.equal((await g('/v1/auth/verify-email', { method: 'POST', auth: r2.j.token, body: { code: c2 } })).s, 429, 'بعد 5 محاولات');
   } finally { globalThis.fetch = realFetch; delete env.RESEND_KEY; delete env.MAIL_FROM; }
 });
+
+await t('التحقق متعدد الوسائل + مزودو المالك الديناميكيون + نسيت كلمة المرور + البلاغات', async () => {
+  const O = { auth: env.OWNER_KEY };
+  const D1 = 'dev-mv1-1111111111111111', D2 = 'dev-mv2-2222222222222222', D3 = 'dev-mv3-3333333333333333';
+  const r = await g('/v1/auth/register', { method: 'POST', body: { name: 'طارق', ident: 'tariq@x.com', phone: '+967771112233', password: 'secret-pass-1', did: D1 } });
+  assert.equal(r.s, 200); const T1 = r.j.token;
+  // قبل تفعيل SMS/البريد في الإعدادات
+  let pv = await g('/v1/auth/providers'); assert.equal(pv.s, 200); assert.equal(pv.j.sms, false); assert.equal(pv.j.email, false);
+  let l = await g('/v1/auth/login', { method: 'POST', body: { ident: 'tariq@x.com', password: 'secret-pass-1', did: D2 } });
+  assert.equal(l.s, 200); const ch = l.j.challenge; assert.equal(ch.hasPhone, true); assert.equal(ch.hasEmail, true);
+  let s1 = await g('/v1/auth/challenge/send', { method: 'POST', body: { id: ch.id, cs: ch.cs, method: 'sms' } });
+  assert.equal(s1.s, 400); assert.equal(s1.j.unavailable, true);
+  let s2 = await g('/v1/auth/challenge/send', { method: 'POST', body: { id: ch.id, cs: ch.cs, method: 'email' } });
+  assert.equal(s2.s, 400); assert.equal(s2.j.unavailable, true);
+  // الجهاز الموثوق يعيد الرمز عند الموافقة
+  let s3 = await g('/v1/auth/challenge/send', { method: 'POST', body: { id: ch.id, cs: ch.cs, method: 'trusted' } });
+  assert.equal(s3.s, 200);
+  const ans = await g('/v1/guard/answer', { method: 'POST', auth: T1, body: { id: ch.id, yes: true } });
+  assert.equal(ans.s, 200); assert.match(ans.j.code, /^\d{6}$/);
+  // الدخول عبر إدخال الرمز المنسوخ أو الاستعلام
+  const v = await g('/v1/auth/verify', { method: 'POST', body: { id: ch.id, cs: ch.cs, code: ans.j.code } });
+  assert.equal(v.s, 200); assert.ok(v.j.token);
+
+  // المالك يضبط مزود SMS والبريد ديناميكياً والأسرار تبقى مقنّعة
+  assert.equal((await g('/v1/admin/providers', { auth: T1 })).s, 401);
+  const savePv = await g('/v1/admin/providers', {
+    method: 'POST', ...O,
+    body: {
+      sms: { on: true, mode: 'webhook', url: 'https://sms.example.test/send', authHeader: 'Bearer sec-sms', from: 'Alaisai' },
+      email: { on: true, mode: 'resend', apiKey: 're_secret_123', from: 'noreply@alaisai.test' },
+      google: { on: true, clientId: '123-abc.apps.googleusercontent.com' },
+    },
+  });
+  assert.equal(savePv.s, 200); assert.equal(savePv.j.sms.ready, true); assert.equal(savePv.j.email.ready, true); assert.equal(savePv.j.google.ready, true);
+  assert.equal(savePv.j.email.apiKey, undefined, 'لا يكشف المفتاح السري'); assert.equal(savePv.j.email.hasKey, true);
+  assert.equal(savePv.j.sms.hasAuth, true);
+
+  // تجربة إرسال SMS والبريد فعلياً مع mock fetch + تجربة طلب المالك + peek
+  const hooks = []; const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u, o) => { hooks.push({ u: String(u), b: o && o.body }); return new Response('{}', { status: 200 }); };
+  try {
+    const l2 = await g('/v1/auth/login', { method: 'POST', body: { ident: 'tariq@x.com', password: 'secret-pass-1', did: D3 } });
+    const c2 = l2.j.challenge; assert.equal(c2.providers.sms, true); assert.equal(c2.providers.email, true);
+    const smsRes = await g('/v1/auth/challenge/send', { method: 'POST', body: { id: c2.id, cs: c2.cs, method: 'sms' } });
+    assert.equal(smsRes.s, 200); assert.ok(hooks.some((x) => x.u.includes('sms.example.test')));
+    const owRes = await g('/v1/auth/challenge/send', { method: 'POST', body: { id: c2.id, cs: c2.cs, method: 'owner' } });
+    assert.equal(owRes.s, 200); assert.equal(owRes.j.ownerReq, true); assert.ok(owRes.j.expires > Date.now() + 80000000);
+    const fl = (await g('/v1/admin/guard', O)).j.items.find((x) => x.ref === c2.id); assert.ok(fl);
+    await g('/v1/admin/guard/' + fl.id, { method: 'POST', ...O, body: { act: 'approve' } });
+    const pk = await g('/v1/auth/verify', { method: 'POST', body: { id: c2.id, cs: c2.cs, peek: true } });
+    assert.equal(pk.s, 200); assert.equal(pk.j.st, 'ok'); assert.equal(pk.j.ownerReq, true);
+    const fin = await g('/v1/auth/verify', { method: 'POST', body: { id: c2.id, cs: c2.cs } });
+    assert.equal(fin.s, 200); assert.ok(fin.j.token);
+
+    // نسيت كلمة المرور عبر البريد الإلكتروني
+    const fp0 = await g('/v1/auth/forgot/init', { method: 'POST', body: { ident: 'tariq@x.com', did: D1 } });
+    assert.equal(fp0.s, 200); const rst = fp0.j.reset;
+    const fpSend = await g('/v1/auth/forgot/send', { method: 'POST', body: { id: rst.id, cs: rst.cs, method: 'email' } });
+    assert.equal(fpSend.s, 200);
+    const lastMail = hooks.filter((x) => x.u.includes('resend.com')).pop();
+    const fpCode = /(\d{6})/.exec(JSON.parse(lastMail.b).text)[1];
+    const fpDone = await g('/v1/auth/forgot/reset', { method: 'POST', body: { id: rst.id, cs: rst.cs, code: fpCode, newPassword: 'new-secret-pass-2' } });
+    assert.equal(fpDone.s, 200); assert.ok(fpDone.j.token);
+    const lgNew = await g('/v1/auth/login', { method: 'POST', body: { ident: 'tariq@x.com', password: 'new-secret-pass-2', did: D1 } });
+    assert.equal(lgNew.s, 200); assert.ok(lgNew.j.token);
+  } finally { globalThis.fetch = realFetch; }
+});
 console.log(`\n${n} اختبار ناجح`); process.exit(bad ? 1 : 0);

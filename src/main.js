@@ -82,9 +82,58 @@
           if (!window.Community) await UI.loadScript('src/community.js'); await Community.init(); await Community.syncGroups(true);
         } catch (_) { /* لا شيء: تُعاد المحاولة لاحقاً */ }
       };
-      setTimeout(gsync, 5000); let hiddenAt = 0;
-      document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else if (hiddenAt && Date.now() - hiddenAt > 5 * 60000) gsync(); });
-      window.addEventListener('online', () => setTimeout(gsync, 1500));
+      // مراقبة صامتة في الخلفية لإشعارات التحقق الفوري (الجهاز المعتمد) ومتابعة اعتماد المالك (حتى لو أُغلقت النافذة)
+      let authBusy = false;
+      const watchAuth = async () => {
+        if (authBusy || navigator.onLine === false || !Control.api()) return;
+        authBusy = true;
+        try {
+          const c = await Store.get('comm').catch(() => null);
+          if (!c) return;
+          if (c.token && c.user) {
+            if (!window.Community) await UI.loadScript('src/community.js');
+            await Community.init();
+            await Community.guardPoll();
+          } else if (!c.token && c.vch && c.vch.ownerReq && c.vch.st !== 'ok' && c.vch.st !== 'no') {
+            if (c.vch.expires && Date.now() > c.vch.expires) {
+              c.vch = null; await Store.set('comm', c);
+              if (window.Community) Community.vch = Community.st.vch = null;
+              return;
+            }
+            const x = await Control.fetchApi('/v1/auth/verify', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: c.vch.id, cs: c.vch.cs, peek: true }),
+            }, 12000);
+            if (!x) return;
+            const j = await x.r.json().catch(() => null);
+            if (j && j.st === 'ok') {
+              c.vch.st = 'ok'; await Store.set('comm', c);
+              if (window.Community) { Community.st.vch = Community.vch = c.vch; if (Community.sheet && Community.view === 'verify') Community.render(); }
+              UI.notify('🔔 إشعار الإدارة', 'تم اعتماد جهازك من المالك، يمكنك الدخول الآن', 'owner-approved');
+            } else if (j && j.st === 'no') {
+              c.vch.st = 'no'; await Store.set('comm', c);
+              if (window.Community) { Community.st.vch = Community.vch = c.vch; if (Community.sheet && Community.view === 'verify') Community.render(); }
+              UI.beep('warn');
+            } else if (x.r.status === 410 || x.r.status === 403) {
+              c.vch = null; await Store.set('comm', c);
+              if (window.Community) Community.vch = Community.st.vch = null;
+            }
+          }
+        } catch (_) { /* لا شيء */ } finally { authBusy = false; }
+      };
+      setTimeout(gsync, 5000);
+      setTimeout(watchAuth, 4000);
+      setInterval(() => { if (!document.hidden) watchAuth(); }, 25000);
+      let hiddenAt = 0;
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) hiddenAt = Date.now();
+        else {
+          watchAuth();
+          if (hiddenAt && Date.now() - hiddenAt > 5 * 60000) gsync();
+        }
+      });
+      window.addEventListener('online', () => { setTimeout(gsync, 1500); setTimeout(watchAuth, 2000); });
       this.netWatch();
       try { if (localStorage.getItem('alaisai_prim')) UI.loadScript('src/mirror.js').catch(() => {}); } catch (_) { /* لا شيء */ }
       window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); this.installPrompt = e; this.updateInstallBtn(); });

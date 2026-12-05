@@ -28,15 +28,17 @@ const HTTPS = /^https:\/\/[^\s"'<>]{4,300}$/;
 // أعمدة أُضيفت في 2.11: تُنفَّذ مرة بعد الجداول؛ الفشل (العمود موجود) يُتجاهل
 const MIGRATE = [
   'ALTER TABLE users ADD COLUMN frozen INTEGER DEFAULT 0', 'ALTER TABLE users ADD COLUMN email TEXT', 'ALTER TABLE users ADD COLUMN phone TEXT', 'ALTER TABLE users ADD COLUMN bio TEXT', 'ALTER TABLE users ADD COLUMN av TEXT',
-  'ALTER TABLE users ADD COLUMN avts INTEGER DEFAULT 0', 'ALTER TABLE users ADD COLUMN links TEXT', 'ALTER TABLE users ADD COLUMN kind TEXT', 'ALTER TABLE users ADD COLUMN showc INTEGER DEFAULT 0',
+  'ALTER TABLE users ADD COLUMN avts INTEGER DEFAULT 0', 'ALTER TABLE users ADD COLUMN links TEXT', 'ALTER TABLE users ADD COLUMN kind TEXT', 'ALTER TABLE users ADD COLUMN showc INTEGER DEFAULT 0', 'ALTER TABLE users ADD COLUMN gsub TEXT DEFAULT \'\'',
   "ALTER TABLE posts ADD COLUMN scopes TEXT DEFAULT ',platform,'",
   'ALTER TABLE files ADD COLUMN scan INTEGER DEFAULT 0',
   'ALTER TABLE users ADD COLUMN ver INTEGER DEFAULT 1',
   'CREATE TABLE IF NOT EXISTS emailv (uid INTEGER PRIMARY KEY, code TEXT, ts INTEGER, tries INTEGER DEFAULT 0, sent INTEGER DEFAULT 0, day INTEGER DEFAULT 0)',
+  "ALTER TABLE dchal ADD COLUMN plain TEXT DEFAULT ''", "ALTER TABLE dchal ADD COLUMN method TEXT DEFAULT ''", 'ALTER TABLE dchal ADD COLUMN owner_req INTEGER DEFAULT 0', 'ALTER TABLE dchal ADD COLUMN expires INTEGER DEFAULT 0',
 ];
 const TABLES = [
   'CREATE TABLE IF NOT EXISTS udev (uid INTEGER, did TEXT, label TEXT, ok INTEGER DEFAULT 1, ts INTEGER, last INTEGER, PRIMARY KEY (uid, did))',
-  'CREATE TABLE IF NOT EXISTS dchal (id TEXT PRIMARY KEY, uid INTEGER, did TEXT, code TEXT, cs TEXT, st TEXT, tries INTEGER DEFAULT 0, ts INTEGER, ip TEXT, label TEXT)',
+  "CREATE TABLE IF NOT EXISTS dchal (id TEXT PRIMARY KEY, uid INTEGER, did TEXT, code TEXT, plain TEXT DEFAULT '', cs TEXT, st TEXT, method TEXT DEFAULT '', owner_req INTEGER DEFAULT 0, tries INTEGER DEFAULT 0, ts INTEGER, expires INTEGER DEFAULT 0, ip TEXT, label TEXT)",
+  "CREATE TABLE IF NOT EXISTS pwreset (id TEXT PRIMARY KEY, uid INTEGER, did TEXT, code TEXT, plain TEXT DEFAULT '', cs TEXT, st TEXT, method TEXT DEFAULT '', owner_req INTEGER DEFAULT 0, tries INTEGER DEFAULT 0, ts INTEGER, expires INTEGER DEFAULT 0, ip TEXT, label TEXT)",
   "CREATE TABLE IF NOT EXISTS cflags (id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER DEFAULT 0, ip TEXT, kind TEXT, sev INTEGER, text TEXT, note TEXT, sugg TEXT, st TEXT DEFAULT 'new', ts INTEGER, ref TEXT, shot TEXT)",
   'CREATE TABLE IF NOT EXISTS clog (id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, ip TEXT, q TEXT, hit INTEGER, ts INTEGER)',
   'CREATE TABLE IF NOT EXISTS ipb (ip TEXT PRIMARY KEY, until INTEGER, why TEXT)',
@@ -109,7 +111,7 @@ async function eraseUser(env, id) {
   await q(env, 'DELETE FROM comments WHERE uid = ?', id).run(); await q(env, 'DELETE FROM reports WHERE uid = ?', id).run();
   await q(env, 'DELETE FROM follows WHERE a = ? OR b = ?', id, id).run(); await q(env, 'DELETE FROM friends WHERE a = ? OR b = ?', id, id).run(); await q(env, 'DELETE FROM gmem WHERE uid = ?', id).run();
   await q(env, 'DELETE FROM dm WHERE frm = ? OR too = ?', id, id).run(); await q(env, 'DELETE FROM pres WHERE uid = ?', id).run();
-  await q(env, 'DELETE FROM udev WHERE uid = ?', id).run(); await q(env, 'DELETE FROM dchal WHERE uid = ?', id).run(); await q(env, 'DELETE FROM cflags WHERE uid = ? AND kind IN (\'newdevice\',\'owner-denied\',\'code-guess\',\'denied-device\',\'support\')', id).run();
+  await q(env, 'DELETE FROM udev WHERE uid = ?', id).run(); await q(env, 'DELETE FROM dchal WHERE uid = ?', id).run(); await q(env, 'DELETE FROM pwreset WHERE uid = ?', id).run(); await q(env, 'DELETE FROM cflags WHERE uid = ? AND kind IN (\'newdevice\',\'owner-denied\',\'code-guess\',\'denied-device\',\'support\',\'pwreset\')', id).run();
   await q(env, 'DELETE FROM users WHERE id = ?', id).run();
 }
 const fenc = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
@@ -596,7 +598,7 @@ function classify(text) { const n = nz(text); let best = null; for (const r of R
 const ipHash = async (env, req) => (await hmac(secret(env) || 'x', 'ip:' + (req.headers.get('cf-connecting-ip') || '0'))).slice(0, 16);
 const SHOT = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+\/=]{100,200000}$/;
 /** يسجّل رصداً للمالك (مع إزالة التكرار 10 دقائق) ويحظر العنوان تلقائياً عند تكرار الخطورة */
-const GCAT = { help: ['support'], dev: ['newdevice', 'owner-denied', 'denied-device', 'code-guess'], atk: ['bruteforce', 'probe'], claude: [] }; // claude = كل ما سوى ذلك (رصد رسائل المساعد)
+const GCAT = { help: ['support'], dev: ['newdevice', 'owner-denied', 'denied-device', 'code-guess', 'pwreset'], atk: ['bruteforce', 'probe'], claude: [] }; // claude = كل ما سوى ذلك (رصد رسائل المساعد)
 const GOTHER = [].concat(GCAT.help, GCAT.dev, GCAT.atk);
 const catOf = (k) => ['help', 'dev', 'atk'].find((c) => GCAT[c].includes(k)) || 'claude';
 // شرط SQL لقسم: يعيد [جزء الشرط, المعاملات]
@@ -606,18 +608,83 @@ async function guardCounts(env) {
   return out;
 }
 async function flag(env, c, f) {
-  const { q, one, now } = c, text = String(f.text || '').slice(0, 2000), who = f.uid || 0;
-  const dup = await one(env, 'SELECT id FROM cflags WHERE uid = ? AND ip = ? AND kind = ? AND substr(text, 1, 60) = ? AND ts > ?', who, f.ip || '', f.kind, text.slice(0, 60), now - 600000);
+  const { q, one, now } = c, text = String(f.text || '').slice(0, 2000), who = f.uid || 0, ref = f.ref || '';
+  const dup = await one(env, 'SELECT id FROM cflags WHERE uid = ? AND ip = ? AND kind = ? AND substr(text, 1, 60) = ? AND (? = \'\' OR ref = ?) AND ts > ?', who, f.ip || '', f.kind, text.slice(0, 60), ref, ref, now - 600000);
   if (dup) return dup.id;
-  await q(env, 'INSERT INTO cflags (uid, ip, kind, sev, text, note, sugg, ts, ref, shot) VALUES (?,?,?,?,?,?,?,?,?,?)', who, f.ip || '', f.kind, f.sev | 0, text, String(f.note || '').slice(0, 300), f.sugg || 'watch', now, f.ref || '', f.shot && SHOT.test(f.shot) ? f.shot : '').run();
+  await q(env, 'INSERT INTO cflags (uid, ip, kind, sev, text, note, sugg, ts, ref, shot) VALUES (?,?,?,?,?,?,?,?,?,?)', who, f.ip || '', f.kind, f.sev | 0, text, String(f.note || '').slice(0, 300), f.sugg || 'watch', now, ref, f.shot && SHOT.test(f.shot) ? f.shot : '').run();
   const id = (await one(env, 'SELECT MAX(id) n FROM cflags')).n;
   if (f.ip && (await one(env, 'SELECT COUNT(*) n FROM cflags WHERE ip = ? AND sev >= 2 AND ts > ?', f.ip, now - 3600000)).n >= 5) await q(env, 'INSERT OR REPLACE INTO ipb (ip, until, why) VALUES (?,?,?)', f.ip, now + 3600000, 'تكرار رصد خطير').run();
   return id;
 }
 const devLabel = (ua) => { ua = String(ua || ''); const os = /Android/i.test(ua) ? 'أندرويد' : /iPhone|iPad|iOS/i.test(ua) ? 'آيفون/آيباد' : /Windows/i.test(ua) ? 'ويندوز' : /Mac OS/i.test(ua) ? 'ماك' : /Linux/i.test(ua) ? 'لينكس' : 'جهاز'; const br = /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : ''; return (os + (br ? ' · ' + br : '')).slice(0, 40); };
+const cfgJson = async (env, k) => { try { const r = await one(env, 'SELECT v FROM cfg WHERE k = ?', k); return r && r.v ? JSON.parse(r.v) : null; } catch (_) { return null; } };
+async function loadProviders(env) {
+  const eSaved = await cfgJson(env, 'prov_email'), sSaved = await cfgJson(env, 'prov_sms'), gSaved = await cfgJson(env, 'prov_google');
+  const email = {
+    on: eSaved ? !!eSaved.on : !!(env.RESEND_KEY && env.MAIL_FROM),
+    mode: eSaved && eSaved.mode === 'webhook' ? 'webhook' : 'resend',
+    apiKey: (eSaved && eSaved.apiKey) || env.RESEND_KEY || '',
+    from: (eSaved && eSaved.from) || env.MAIL_FROM || '',
+    url: (eSaved && eSaved.url) || '',
+    authHeader: (eSaved && eSaved.authHeader) || '',
+  };
+  const sms = {
+    on: !!(sSaved && sSaved.on),
+    mode: sSaved && sSaved.mode === 'webhook' ? 'webhook' : 'twilio',
+    accountSid: (sSaved && sSaved.accountSid) || '',
+    authToken: (sSaved && sSaved.authToken) || '',
+    from: (sSaved && sSaved.from) || '',
+    url: (sSaved && sSaved.url) || '',
+    authHeader: (sSaved && sSaved.authHeader) || '',
+  };
+  const gcid = gSaved ? (gSaved.on ? String(gSaved.clientId || '').trim() : '') : String(env.GOOGLE_CLIENT_ID || '').trim();
+  const google = { on: gSaved ? !!gSaved.on : !!gcid, clientId: gSaved ? String(gSaved.clientId || '').trim() : gcid };
+  const emailReady = !!(email.on && (email.mode === 'webhook' ? HTTPS.test(email.url || '') : (email.apiKey && email.from)));
+  const smsReady = !!(sms.on && (sms.mode === 'webhook' ? HTTPS.test(sms.url || '') : (sms.accountSid && sms.authToken && sms.from)));
+  const googleReady = !!(google.on && google.clientId);
+  return { email, sms, google, emailReady, smsReady, googleReady, googleClientId: googleReady ? google.clientId : '' };
+}
 async function sendMail(env, to, subject, text) {
-  if (!env.RESEND_KEY || !env.MAIL_FROM || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to || '')) return false;
-  try { const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: 'Bearer ' + env.RESEND_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject, text }) }); return r.ok; } catch (_) { return false; }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to || '')) return false;
+  const { email, emailReady } = await loadProviders(env); if (!emailReady) return false;
+  try {
+    if (email.mode === 'webhook') {
+      const h = { 'content-type': 'application/json' }; if (email.authHeader) h.authorization = email.authHeader;
+      const r = await fetch(email.url, { method: 'POST', headers: h, body: JSON.stringify({ to, subject, text, from: email.from || '' }) });
+      return r.ok;
+    }
+    const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: 'Bearer ' + email.apiKey, 'content-type': 'application/json' }, body: JSON.stringify({ from: email.from, to: [to], subject, text }) });
+    return r.ok;
+  } catch (_) { return false; }
+}
+async function sendSms(env, to, text) {
+  const clean = String(to || '').replace(/[^\d+]/g, ''); if (clean.replace(/\D/g, '').length < 7) return false;
+  const { sms, smsReady } = await loadProviders(env); if (!smsReady) return false;
+  try {
+    if (sms.mode === 'webhook') {
+      const h = { 'content-type': 'application/json' }; if (sms.authHeader) h.authorization = sms.authHeader;
+      const r = await fetch(sms.url, { method: 'POST', headers: h, body: JSON.stringify({ to: clean, text, from: sms.from || '' }) });
+      return r.ok;
+    }
+    const body = new URLSearchParams({ To: clean, From: sms.from, Body: text });
+    const r = await fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sms.accountSid) + '/Messages.json', {
+      method: 'POST',
+      headers: { authorization: 'Basic ' + btoa(sms.accountSid + ':' + sms.authToken), 'content-type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    });
+    return r.ok;
+  } catch (_) { return false; }
+}
+async function verifyGoogleToken(idToken, expectedClientId) {
+  if (typeof idToken !== 'string' || idToken.length < 20 || idToken.length > 4096) return null;
+  try {
+    const r = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken));
+    if (!r.ok) return null;
+    const d = await r.json();
+    if (!d || !d.sub || !d.email || !(d.email_verified === true || d.email_verified === 'true')) return null;
+    if (expectedClientId && d.aud !== expectedClientId) return null;
+    return { sub: String(d.sub), email: String(d.email).toLowerCase(), name: String(d.name || d.email.split('@')[0]).slice(0, 40) };
+  } catch (_) { return null; }
 }
 // يولّد رمز تأكيد البريد ويرسله؛ يعيد true إن سُلِّمت الرسالة لمزوّد البريد
 async function mailCode(env, u) {
@@ -626,8 +693,10 @@ async function mailCode(env, u) {
   await q(env, 'INSERT OR REPLACE INTO emailv (uid, code, ts, tries, sent, day) VALUES (?,?,?,0,?,?)', u.id, await hmac(secret(env), 'ev' + u.id + code), now, sent, day).run();
   return sendMail(env, u.ident, 'رمز تأكيد بريدك في العيسائي برو', `مرحباً ${u.name} 👋\n\nمرحباً بك في العيسائي برو.\nرمز تأكيد بريدك الإلكتروني:\n\n${code}\n\nصالح لمدة 30 دقيقة. أدخله في التطبيق (حسابي ← تأكيد البريد).\n\nإن لم تنشئ هذا الحساب فتجاهل الرسالة؛ لن يُفعَّل شيء.`);
 }
-const maskMail = (e) => e.replace(/^(.).*(@.*)$/, '$1***$2');
+const maskMail = (e) => String(e || '').replace(/^(.).*(@.*)$/, '$1***$2');
+const maskPhone = (p) => { const s = String(p || '').replace(/\s+/g, ''); return s.length > 4 ? '***' + s.slice(-4) : (s ? '***' : ''); };
 const rnd = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((x) => x.toString(16).padStart(2, '0')).join('');
+const genCode6 = () => String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
 // ----- بحث المعرفة -----
 const STOP = new Set(['كيف', 'ما', 'ماذا', 'هل', 'من', 'في', 'على', 'الي', 'عن', 'هذا', 'هذه', 'اريد', 'ابي', 'ابغي', 'لو', 'اين', 'متى', 'لماذا', 'انا', 'يا', 'لي', 'لا', 'ان', 'او', 'ثم', 'مع', 'ممكن', 'اذا', 'عند', 'كل', 'لكن', 'the', 'how', 'to', 'do', 'i']);
 const stem = (w) => { let x = w.replace(/^(وال|بال|لل|ال|و|ب|ل|ف|ك)(?=.{3,})/, ''); x = x.replace(/(ات|ون|ين|ان|ها|هم|ك|ي|ه)$/, (m, g, o) => (x.length - m.length >= 3 ? '' : m)); return x; };
@@ -657,6 +726,10 @@ async function aiAnswer(env, c, hits, q, hist) {
 }
 async function platform(req, env, p, u, c) {
   const { J, q, rows, one, str, body, owner, now } = c, m = req.method;
+  if (p === '/v1/auth/providers' && m === 'GET') {
+    const pv = await loadProviders(env);
+    return J({ email: pv.emailReady, sms: pv.smsReady, google: pv.googleReady, googleClientId: pv.googleClientId });
+  }
   if (p === '/v1/auth/register' && m === 'POST') {
     if (secret(env).length < 16) return J({ error: 'الخادم بلا مفتاح' }, 500);
     const b = await body(req); if (!b) return J({ error: 'bad' }, 400);
@@ -667,7 +740,9 @@ async function platform(req, env, p, u, c) {
     if ((await one(env, 'SELECT COUNT(*) n FROM users WHERE ts > ?', now - 3600000)).n >= 60) return J({ error: 'rate' }, 429);
     if (await one(env, 'SELECT id FROM users WHERE ident = ?', ident)) return J({ error: 'المعرّف مستخدم' }, 409);
     const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
-    await q(env, 'INSERT INTO users (ident, name, salt, hash, ts, did) VALUES (?,?,?,?,?,?)', ident, name, salt, await hashPw(pw, salt), now, did).run();
+    const email = ident.includes('@') ? ident : (b.email && /^[^\s@<>"']{1,60}@[^\s@<>"']{1,60}$/.test(str(b.email, 80)) ? str(b.email, 80).toLowerCase() : '');
+    const phone = b.phone && /^[\d+\s()-]{5,25}$/.test(str(b.phone, 25)) ? str(b.phone, 25) : '';
+    await q(env, 'INSERT INTO users (ident, name, salt, hash, ts, did, email, phone) VALUES (?,?,?,?,?,?,?,?)', ident, name, salt, await hashPw(pw, salt), now, did, email, phone).run();
     const r = await one(env, 'SELECT ' + ME + ' FROM users WHERE ident = ?', ident);
     await q(env, 'INSERT OR REPLACE INTO udev (uid, did, label, ok, ts, last) VALUES (?,?,?,1,?,?)', r.id, did, devLabel(req.headers.get('user-agent')), now, now).run();
     // تأكيد البريد: إن كان معرّف الحساب بريداً نرسل إليه رمزاً من 6 أرقام (يُخزَّن مشفّراً) ويُوسَم الحساب «غير مؤكَّد» حتى إدخاله
@@ -711,20 +786,68 @@ async function platform(req, env, p, u, c) {
     if (dev && dev.ok === 0) { await flag(env, c, { uid: r.id, ip, kind: 'denied-device', sev: 2, sugg: 'freeze', text: 'جهاز مرفوض سابقاً يحاول الدخول إلى حساب ' + r.name, note: 'جهاز رفضه صاحب الحساب عاد يحاول الدخول.' }); return J({ error: 'تم منع هذا الجهاز من الدخول إلى هذا الحساب' }, 403); }
     const trust = async () => { await q(env, 'INSERT OR REPLACE INTO udev (uid, did, label, ok, ts, last) VALUES (?,?,?,1,COALESCE((SELECT ts FROM udev WHERE uid = ? AND did = ?), ?),?)', r.id, b.did, label, r.id, b.did, now, now).run(); };
     if (dev || (await one(env, 'SELECT COUNT(*) n FROM udev WHERE uid = ? AND ok = 1', r.id)).n === 0) { await trust(); return J({ token: await mint(env, r.id), user: mine(r) }); } // جهاز معروف، أو حساب قديم بلا أجهزة: نثق بالأول
-    // جهاز جديد: تحدٍّ (رمز بريد + موافقة جهاز موثوق + اعتماد المالك)
-    const id = rnd(8), cs = rnd(12), code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000)), target = r.email || (r.ident.includes('@') ? r.ident : '');
+    // جهاز جديد: تحدٍّ متعدد الوسائل (SMS / بريد إلكتروني / جهاز موثوق / اعتماد المالك)
+    const id = rnd(8), cs = rnd(12), code = genCode6(), target = r.email || (r.ident.includes('@') ? r.ident : ''), exp = now + 600000;
+    const pv = await loadProviders(env);
     await q(env, "DELETE FROM dchal WHERE ts < ? OR (uid = ? AND st = 'pending')", now - 86400000, r.id).run();
-    await q(env, "INSERT INTO dchal (id, uid, did, code, cs, st, ts, ip, label) VALUES (?,?,?,?,?, 'pending', ?,?,?)", id, r.id, b.did, await hmac(secret(env), id + code), cs, now, ip, label).run();
     const mailed = await sendMail(env, target, 'رمز التحقق من حسابك في العيسائي برو', `مرحباً ${r.name} 👋\n\nرصد العيسائي برو محاولة دخول إلى حسابك من جهاز آخر (${label}).\n\nرمز التحقق: ${code}\n(صالح 10 دقائق)\n\nإن كنت أنت فأدخل الرمز في التطبيق ليكتمل الدخول. وإن لم تكن أنت فتجاهل هذه الرسالة وغيّر كلمة مرورك؛ لن يستطيع أحد الدخول دون هذا الرمز.\nلا تشاركه مع أحد، فنحن لن نطلبه منك أبداً.\n\nمع التحية، فريق العيسائي برو 💚`);
-    await flag(env, c, { uid: r.id, ip, kind: 'newdevice', sev: 1, sugg: 'watch', ref: id, text: 'محاولة دخول إلى حساب ' + r.name + ' من جهاز جديد: ' + label, note: 'جهاز جديد ينتظر التحقق (رمز بريد / موافقة جهاز موثوق / اعتمادك).' });
-    return J({ challenge: { id, cs, mail: mailed ? maskMail(target) : '', name: r.name, label } });
+    await q(env, "INSERT INTO dchal (id, uid, did, code, plain, cs, st, method, owner_req, ts, expires, ip, label) VALUES (?,?,?,?,?,?, 'pending', ?,0, ?,?,?,?)", id, r.id, b.did, await hmac(secret(env), id + code), code, cs, mailed ? 'email' : '', now, exp, ip, label).run();
+    await flag(env, c, { uid: r.id, ip, kind: 'newdevice', sev: 1, sugg: 'watch', ref: id, text: 'محاولة دخول إلى حساب ' + r.name + ' من جهاز جديد: ' + label, note: 'جهاز جديد ينتظر التحقق (SMS / بريد / جهاز موثوق / اعتماد المالك).' });
+    return J({ challenge: { id, cs, mail: mailed ? maskMail(target) : '', hasEmail: !!target, emailMask: target ? maskMail(target) : '', hasPhone: !!r.phone, phoneMask: r.phone ? maskPhone(r.phone) : '', providers: { email: pv.emailReady, sms: pv.smsReady, google: pv.googleReady, googleClientId: pv.googleClientId }, expires: exp, name: r.name, label } });
+  }
+  if (p === '/v1/auth/challenge/send' && m === 'POST') {
+    const b = await body(req); if (!b || !/^[0-9a-f]{16}$/.test(b.id || '') || !/^[0-9a-f]{24}$/.test(b.cs || '')) return J({ error: 'bad' }, 400);
+    const ch = await one(env, 'SELECT * FROM dchal WHERE id = ?', b.id);
+    const exp = ch ? (ch.expires || ch.ts + 600000) : 0;
+    if (!ch || !c.same(ch.cs, b.cs) || now > exp) return J({ error: 'انتهت صلاحية التحقق، أعد تسجيل الدخول' }, 410);
+    if (ch.st === 'no') return J({ st: 'no', error: 'رُفض هذا الدخول' }, 403);
+    if (ch.st === 'done') return J({ error: 'استُخدم هذا التحقق' }, 410);
+    const r = await one(env, 'SELECT ' + ME + ' FROM users WHERE id = ?', ch.uid); if (!r) return J({ error: 'not found' }, 404);
+    const method = String(b.method || ''), pv = await loadProviders(env);
+    const code = /^\d{6}$/.test(ch.plain || '') ? ch.plain : genCode6();
+    if (method === 'sms') {
+      if (!pv.smsReady) return J({ error: 'خدمة الرسائل النصية (SMS) غير مفعلة حالياً في إعدادات النظام. يُرجى تجربة وسيلة تحقق أخرى.', unavailable: true, method }, 400);
+      if (!r.phone) return J({ error: 'لا يوجد رقم هاتف مسجل في حسابك. يُرجى تجربة وسيلة تحقق أخرى.', unavailable: true, noTarget: true, method }, 400);
+      const sent = await sendSms(env, r.phone, `رمز التحقق الخاص بك في العيسائي برو: ${code} (صالح 10 دقائق). لا تشاركه مع أحد.`);
+      if (!sent) return J({ error: 'تعذر إرسال الرسالة النصية عبر المزود حالياً، يُرجى تجربة وسيلة تحقق أخرى.', unavailable: true, method }, 502);
+      await q(env, 'UPDATE dchal SET method = ?, code = ?, plain = ? WHERE id = ?', 'sms', await hmac(secret(env), ch.id + code), code, ch.id).run();
+      return J({ ok: true, method: 'sms', masked: maskPhone(r.phone), msg: 'تم إرسال رمز تحقق من 6 أرقام عبر رسالة نصية إلى ' + maskPhone(r.phone) });
+    }
+    if (method === 'email') {
+      const target = r.email || (r.ident.includes('@') ? r.ident : '');
+      if (!pv.emailReady) return J({ error: 'خدمة البريد الإلكتروني غير مفعلة حالياً في إعدادات النظام. يُرجى تجربة وسيلة تحقق أخرى.', unavailable: true, method }, 400);
+      if (!target) return J({ error: 'لا يوجد بريد إلكتروني مسجل في حسابك. يُرجى تجربة وسيلة تحقق أخرى.', unavailable: true, noTarget: true, method }, 400);
+      const sent = await sendMail(env, target, 'رمز التحقق من حسابك في العيسائي برو', `مرحباً ${r.name} 👋\n\nرمز التحقق الخاص بك للدخول من (${ch.label}): ${code}\n(صالح 10 دقائق)\n\nلا تشاركه مع أحد.`);
+      if (!sent) return J({ error: 'تعذر إرسال رسالة البريد الإلكتروني حالياً، يُرجى تجربة وسيلة تحقق أخرى.', unavailable: true, method }, 502);
+      await q(env, 'UPDATE dchal SET method = ?, code = ?, plain = ? WHERE id = ?', 'email', await hmac(secret(env), ch.id + code), code, ch.id).run();
+      return J({ ok: true, method: 'email', masked: maskMail(target), msg: 'تم إرسال رمز تحقق من 6 أرقام إلى بريدك الإلكتروني ' + maskMail(target) });
+    }
+    if (method === 'trusted') {
+      if ((await one(env, 'SELECT COUNT(*) n FROM udev WHERE uid = ? AND ok = 1', r.id)).n === 0) return J({ error: 'لا يوجد جهاز معتمد مسجل لهذا الحساب حالياً، يُرجى تجربة وسيلة أخرى.', unavailable: true, method }, 400);
+      await q(env, 'UPDATE dchal SET method = ?, plain = ? WHERE id = ?', 'trusted', code, ch.id).run();
+      return J({ ok: true, method: 'trusted', st: ch.st, msg: 'تم إرسال طلب التحقق الفوري إلى جهازك المعتمد داخل العيسائي برو.' });
+    }
+    if (method === 'owner') {
+      const nexp = Math.max(exp, now + 86400000);
+      await q(env, 'UPDATE dchal SET method = ?, owner_req = 1, expires = ? WHERE id = ?', 'owner', nexp, ch.id).run();
+      const ex = await one(env, "SELECT id FROM cflags WHERE ref = ? AND kind = 'newdevice'", ch.id);
+      if (ex) await q(env, "UPDATE cflags SET st = 'new', note = ? WHERE id = ?", 'طلب العميل الاستعانة بالمالك لاعتماد هذا الجهاز (صالح 24 ساعة).', ex.id).run();
+      else await flag(env, c, { uid: r.id, ip: ch.ip, kind: 'newdevice', sev: 1, sugg: 'watch', ref: ch.id, text: 'طلب اعتماد جهاز جديد لحساب ' + r.name + ': ' + ch.label, note: 'طلب العميل الاستعانة بالمالك لاعتماد هذا الجهاز (صالح 24 ساعة).' });
+      return J({ ok: true, method: 'owner', ownerReq: true, st: ch.st, expires: nexp, msg: 'تم إرسال طلبك إلى المالك بنجاح. طلبك الآن تحت المراجعة (صالح 24 ساعة).' });
+    }
+    return J({ error: 'وسيلة غير معروفة' }, 400);
   }
   if (p === '/v1/auth/verify' && m === 'POST') {
     const b = await body(req); if (!b || !/^[0-9a-f]{16}$/.test(b.id || '') || !/^[0-9a-f]{24}$/.test(b.cs || '')) return J({ error: 'bad' }, 400);
-    const ch = await one(env, 'SELECT * FROM dchal WHERE id = ?', b.id); if (!ch || !c.same(ch.cs, b.cs) || ch.ts < now - 600000) return J({ error: 'انتهت صلاحية التحقق، أعد تسجيل الدخول' }, 410);
-    const fin = async () => { const r = await one(env, 'SELECT ' + ME + ' FROM users WHERE id = ?', ch.uid); if (!r || r.banned || r.frozen > now) return J({ error: 'بيانات الدخول غير صحيحة' }, 401); await q(env, "UPDATE dchal SET st = 'done' WHERE id = ?", ch.id).run(); await q(env, 'INSERT OR REPLACE INTO udev (uid, did, label, ok, ts, last) VALUES (?,?,?,1,?,?)', ch.uid, ch.did, ch.label, now, now).run(); await q(env, "UPDATE cflags SET st = 'done' WHERE ref = ? AND kind = 'newdevice'", ch.id).run(); return J({ ok: true, st: 'done', token: await mint(env, r.id), user: mine(r) }); };
+    const ch = await one(env, 'SELECT * FROM dchal WHERE id = ?', b.id);
+    const exp = ch ? (ch.expires || ch.ts + 600000) : 0;
+    if (!ch || !c.same(ch.cs, b.cs) || now > exp) return J({ error: 'انتهت صلاحية التحقق، أعد تسجيل الدخول' }, 410);
+    const fin = async () => { const r = await one(env, 'SELECT ' + ME + ' FROM users WHERE id = ?', ch.uid); if (!r || r.banned || r.frozen > now) return J({ error: 'بيانات الدخول غير صحيحة' }, 401); await q(env, "UPDATE dchal SET st = 'done', plain = '' WHERE id = ?", ch.id).run(); await q(env, 'INSERT OR REPLACE INTO udev (uid, did, label, ok, ts, last) VALUES (?,?,?,1,?,?)', ch.uid, ch.did, ch.label, now, now).run(); await q(env, "UPDATE cflags SET st = 'done' WHERE ref = ? AND kind = 'newdevice'", ch.id).run(); return J({ ok: true, st: 'done', token: await mint(env, r.id), user: mine(r) }); };
     if (ch.st === 'no') return J({ st: 'no', error: 'رُفض هذا الدخول' }, 403); if (ch.st === 'done') return J({ error: 'استُخدم هذا التحقق' }, 410);
-    if (b.code === undefined) return ch.st === 'ok' ? fin() : J({ st: 'pending' }); // استعلام عن موافقة جهاز موثوق/المالك
+    if (b.code === undefined) {
+      if (b.peek === true) return J({ ok: true, st: ch.st, method: ch.method || '', ownerReq: !!ch.owner_req, expires: exp });
+      return ch.st === 'ok' ? fin() : J({ st: 'pending', method: ch.method || '', ownerReq: !!ch.owner_req, expires: exp }); // استعلام عن موافقة جهاز موثوق/المالك
+    }
     if (ch.tries >= 5) return J({ error: 'محاولات كثيرة، أعد تسجيل الدخول' }, 429);
     if (!/^\d{6}$/.test(String(b.code)) || !c.same(ch.code, await hmac(secret(env), ch.id + b.code))) {
       await q(env, 'UPDATE dchal SET tries = tries + 1 WHERE id = ?', ch.id).run();
@@ -733,21 +856,163 @@ async function platform(req, env, p, u, c) {
     }
     return fin();
   }
+  if (p === '/v1/auth/google' && m === 'POST') {
+    if (secret(env).length < 16) return J({ error: 'الخادم بلا مفتاح' }, 500);
+    const b = await body(req); if (!b || !DID.test(String(b.did))) return J({ error: 'حدّث التطبيق إلى آخر إصدار ثم أعد المحاولة' }, 400);
+    const pv = await loadProviders(env); if (!pv.googleClientId) return J({ error: 'خدمة الدخول عبر Google غير مفعلة حالياً في إعدادات النظام.', unavailable: true }, 400);
+    const g = await verifyGoogleToken(b.idToken, pv.googleClientId); if (!g) return J({ error: 'تعذر التحقق من رمز Google، أعد المحاولة' }, 401);
+    const label = devLabel(req.headers.get('user-agent'));
+    // إذا كان التحقق مرتبطاً بتحدي جهاز جديد قائم
+    if (/^[0-9a-f]{16}$/.test(b.challengeId || '') && /^[0-9a-f]{24}$/.test(b.challengeCs || '')) {
+      const ch = await one(env, 'SELECT * FROM dchal WHERE id = ?', b.challengeId);
+      const exp = ch ? (ch.expires || ch.ts + 600000) : 0;
+      if (!ch || !c.same(ch.cs, b.challengeCs) || now > exp || ch.st === 'no' || ch.st === 'done') return J({ error: 'انتهت صلاحية جلسة التحقق' }, 410);
+      const u0 = await one(env, 'SELECT ' + ME + ', gsub FROM users WHERE id = ?', ch.uid);
+      if (!u0 || u0.banned || u0.frozen > now) return J({ error: 'بيانات الدخول غير صحيحة' }, 401);
+      const sameEmail = (u0.email && u0.email.toLowerCase() === g.email) || u0.ident.toLowerCase() === g.email;
+      const sameSub = u0.gsub && u0.gsub === g.sub;
+      if (!sameEmail && !sameSub) return J({ error: 'حساب Google هذا لا يطابق البريد المرتبط بحسابك في العيسائي برو' }, 403);
+      if (!u0.gsub) await q(env, 'UPDATE users SET gsub = ? WHERE id = ?', g.sub, u0.id).run();
+      await q(env, "UPDATE dchal SET st = 'done', plain = '' WHERE id = ?", ch.id).run();
+      await q(env, 'INSERT OR REPLACE INTO udev (uid, did, label, ok, ts, last) VALUES (?,?,?,1,?,?)', u0.id, ch.did, ch.label, now, now).run();
+      await q(env, "UPDATE cflags SET st = 'done' WHERE ref = ? AND kind = 'newdevice'", ch.id).run();
+      return J({ ok: true, token: await mint(env, u0.id), user: mine(u0) });
+    }
+    let r = await one(env, 'SELECT ' + ME + ', gsub FROM users WHERE gsub = ? OR lower(email) = ? OR ident = ?', g.sub, g.email, g.email);
+    if (!r) {
+      if ((await one(env, 'SELECT COUNT(*) n FROM users WHERE ts > ?', now - 3600000)).n >= 60) return J({ error: 'rate' }, 429);
+      let ident = g.email;
+      if (await one(env, 'SELECT id FROM users WHERE ident = ?', ident)) ident = ('g_' + rnd(4) + '_' + g.email).slice(0, 60);
+      const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+      await q(env, 'INSERT INTO users (ident, name, salt, hash, ts, did, email, gsub) VALUES (?,?,?,?,?,?,?,?)', ident, g.name, salt, await hashPw(rnd(24), salt), now, b.did, g.email, g.sub).run();
+      r = await one(env, 'SELECT ' + ME + ' FROM users WHERE ident = ?', ident);
+    } else {
+      if (r.banned || r.frozen > now) return J({ error: 'هذا الحساب موقوف أو مجمد حالياً' }, 403);
+      if (!r.gsub) await q(env, 'UPDATE users SET gsub = ?, email = COALESCE(NULLIF(email,\'\'), ?) WHERE id = ?', g.sub, g.email, r.id).run();
+    }
+    await q(env, 'INSERT OR REPLACE INTO udev (uid, did, label, ok, ts, last) VALUES (?,?,?,1,COALESCE((SELECT ts FROM udev WHERE uid = ? AND did = ?), ?),?)', r.id, b.did, label, r.id, b.did, now, now).run();
+    return J({ token: await mint(env, r.id), user: mine(await one(env, 'SELECT ' + ME + ' FROM users WHERE id = ?', r.id)) });
+  }
+  if (p === '/v1/auth/forgot/init' && m === 'POST') {
+    const b = await body(req), ip = await ipHash(env, req); if (!b) return J({ error: 'bad' }, 400);
+    const did = DID.test(String(b.did)) ? b.did : ''; if (!did) return J({ error: 'حدّث التطبيق إلى آخر إصدار ثم أعد المحاولة' }, 400);
+    if ((await one(env, 'SELECT COUNT(*) n FROM fail WHERE k = ? AND ts > ?', 'fp:' + ip, now - 900000)).n >= 10) return J({ error: 'محاولات كثيرة. انتظر 15 دقيقة ثم أعد المحاولة' }, 429);
+    const raw = str(b.ident, 80).toLowerCase(); if (raw.length < 3) return J({ error: 'أدخل المعرّف أو البريد أو الهاتف' }, 400);
+    await q(env, 'INSERT INTO fail (k, ts) VALUES (?,?)', 'fp:' + ip, now).run();
+    const r = await one(env, 'SELECT ' + ME + ' FROM users WHERE ident = ? OR lower(email) = ? OR replace(phone,\' \',\'\') = ?', raw, raw, raw.replace(/\s+/g, ''));
+    if (!r) return J({ error: 'لم يُعثر على حساب مطابق لهذا المعرّف أو البريد أو الهاتف' }, 404);
+    if (r.banned || r.frozen > now) return J({ error: 'هذا الحساب موقوف حالياً' }, 403);
+    const id = rnd(8), cs = rnd(12), code = genCode6(), exp = now + 900000, label = devLabel(req.headers.get('user-agent'));
+    const target = r.email || (r.ident.includes('@') ? r.ident : ''), pv = await loadProviders(env);
+    const hasTrusted = (await one(env, 'SELECT COUNT(*) n FROM udev WHERE uid = ? AND ok = 1', r.id)).n > 0;
+    await q(env, "DELETE FROM pwreset WHERE ts < ? OR (uid = ? AND st = 'pending')", now - 86400000, r.id).run();
+    await q(env, "INSERT INTO pwreset (id, uid, did, code, plain, cs, st, method, owner_req, ts, expires, ip, label) VALUES (?,?,?,?,?,?,'pending','',0,?,?,?,?)", id, r.id, did, await hmac(secret(env), id + code), code, cs, now, exp, ip, label).run();
+    return J({ reset: { id, cs, name: r.name, hasEmail: !!target, emailMask: target ? maskMail(target) : '', hasPhone: !!r.phone, phoneMask: r.phone ? maskPhone(r.phone) : '', hasTrusted, providers: { email: pv.emailReady, sms: pv.smsReady }, expires: exp } });
+  }
+  if (p === '/v1/auth/forgot/send' && m === 'POST') {
+    const b = await body(req); if (!b || !/^[0-9a-f]{16}$/.test(b.id || '') || !/^[0-9a-f]{24}$/.test(b.cs || '')) return J({ error: 'bad' }, 400);
+    const pr = await one(env, 'SELECT * FROM pwreset WHERE id = ?', b.id);
+    if (!pr || !c.same(pr.cs, b.cs) || now > (pr.expires || pr.ts + 900000)) return J({ error: 'انتهت صلاحية طلب الاستعادة، ابدأ من جديد' }, 410);
+    if (pr.st === 'no') return J({ st: 'no', error: 'رُفض طلب استعادة كلمة المرور' }, 403);
+    if (pr.st === 'done') return J({ error: 'تم استخدام هذا الطلب مسبقاً' }, 410);
+    const r = await one(env, 'SELECT ' + ME + ' FROM users WHERE id = ?', pr.uid); if (!r) return J({ error: 'not found' }, 404);
+    const method = String(b.method || ''), pv = await loadProviders(env), code = pr.plain || genCode6();
+    if (method === 'sms') {
+      if (!pv.smsReady) return J({ error: 'خدمة الرسائل النصية (SMS) غير مفعلة حالياً في إعدادات النظام. يُرجى تجربة وسيلة أخرى.', unavailable: true, method }, 400);
+      if (!r.phone) return J({ error: 'لا يوجد رقم هاتف مسجل في هذا الحساب. يُرجى تجربة وسيلة أخرى.', unavailable: true, noTarget: true, method }, 400);
+      const sent = await sendSms(env, r.phone, `رمز استعادة كلمة المرور في العيسائي برو: ${code} (صالح 15 دقيقة).`);
+      if (!sent) return J({ error: 'تعذر إرسال الرسالة النصية حالياً، يُرجى تجربة وسيلة أخرى.', unavailable: true, method }, 502);
+      await q(env, 'UPDATE pwreset SET method = ? WHERE id = ?', 'sms', pr.id).run();
+      return J({ ok: true, method: 'sms', masked: maskPhone(r.phone), msg: 'تم إرسال رمز من 6 أرقام عبر رسالة نصية إلى ' + maskPhone(r.phone) });
+    }
+    if (method === 'email') {
+      const target = r.email || (r.ident.includes('@') ? r.ident : '');
+      if (!pv.emailReady) return J({ error: 'خدمة البريد الإلكتروني غير مفعلة حالياً في إعدادات النظام. يُرجى تجربة وسيلة أخرى.', unavailable: true, method }, 400);
+      if (!target) return J({ error: 'لا يوجد بريد إلكتروني مسجل في هذا الحساب. يُرجى تجربة وسيلة أخرى.', unavailable: true, noTarget: true, method }, 400);
+      const sent = await sendMail(env, target, 'استعادة كلمة المرور — العيسائي برو', `مرحباً ${r.name} 👋\n\nرمز استعادة كلمة المرور لحسابك: ${code}\n(صالح 15 دقيقة)\n\nإذا لم تطلب تغيير كلمة المرور فتجاهل هذه الرسالة.`);
+      if (!sent) return J({ error: 'تعذر إرسال رسالة البريد الإلكتروني حالياً، يُرجى تجربة وسيلة أخرى.', unavailable: true, method }, 502);
+      await q(env, 'UPDATE pwreset SET method = ? WHERE id = ?', 'email', pr.id).run();
+      return J({ ok: true, method: 'email', masked: maskMail(target), msg: 'تم إرسال رمز من 6 أرقام إلى بريدك الإلكتروني ' + maskMail(target) });
+    }
+    if (method === 'trusted') {
+      if ((await one(env, 'SELECT COUNT(*) n FROM udev WHERE uid = ? AND ok = 1', r.id)).n === 0) return J({ error: 'لا يوجد جهاز معتمد مسجل لهذا الحساب حالياً، يُرجى تجربة وسيلة أخرى.', unavailable: true, method }, 400);
+      await q(env, 'UPDATE pwreset SET method = ? WHERE id = ?', 'trusted', pr.id).run();
+      return J({ ok: true, method: 'trusted', st: pr.st, msg: 'تم إرسال تأكيد استعادة كلمة المرور إلى جهازك المعتمد داخل العيسائي برو.' });
+    }
+    if (method === 'owner') {
+      const nexp = Math.max(pr.expires || 0, now + 86400000);
+      await q(env, 'UPDATE pwreset SET method = ?, owner_req = 1, expires = ? WHERE id = ?', 'owner', nexp, pr.id).run();
+      await flag(env, c, { uid: r.id, ip: pr.ip, kind: 'pwreset', sev: 1, sugg: 'watch', ref: pr.id, text: 'طلب استعادة كلمة مرور للحساب: ' + r.name + ' من ' + pr.label, note: 'العميل يطلب اعتماد المالك لإعادة تعيين كلمة المرور (صالح 24 ساعة).' });
+      return J({ ok: true, method: 'owner', ownerReq: true, st: pr.st, expires: nexp, msg: 'تم إرسال طلب استعادة كلمة المرور إلى المالك. طلبك الآن تحت المراجعة (صالح 24 ساعة).' });
+    }
+    return J({ error: 'وسيلة غير معروفة' }, 400);
+  }
+  if (p === '/v1/auth/forgot/reset' && m === 'POST') {
+    const b = await body(req); if (!b || !/^[0-9a-f]{16}$/.test(b.id || '') || !/^[0-9a-f]{24}$/.test(b.cs || '')) return J({ error: 'bad' }, 400);
+    const pr = await one(env, 'SELECT * FROM pwreset WHERE id = ?', b.id);
+    const exp = pr ? (pr.expires || pr.ts + 900000) : 0;
+    if (!pr || !c.same(pr.cs, b.cs) || now > exp) return J({ error: 'انتهت صلاحية طلب الاستعادة، ابدأ من جديد' }, 410);
+    if (pr.st === 'no') return J({ st: 'no', error: 'رُفض طلب استعادة كلمة المرور' }, 403);
+    if (pr.st === 'done') return J({ error: 'تم استخدام هذا الطلب مسبقاً' }, 410);
+    if (b.checkOnly === true || b.newPassword === undefined) return J({ ok: true, st: pr.st, method: pr.method || '', ownerReq: !!pr.owner_req, expires: exp });
+    const pw = typeof b.newPassword === 'string' ? b.newPassword : '';
+    if (pw.length < 8 || pw.length > 100) return J({ error: 'كلمة المرور الجديدة 8 أحرف فأكثر' }, 400);
+    if (pr.st !== 'ok') {
+      if (pr.tries >= 5) return J({ error: 'محاولات كثيرة، أعد طلب الاستعادة' }, 429);
+      if (!/^\d{6}$/.test(String(b.code || '')) || !c.same(pr.code, await hmac(secret(env), pr.id + b.code))) {
+        await q(env, 'UPDATE pwreset SET tries = tries + 1 WHERE id = ?', pr.id).run();
+        return J({ error: 'رمز الاستعادة غير صحيح' }, 400);
+      }
+    }
+    const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+    await q(env, 'UPDATE users SET salt = ?, hash = ? WHERE id = ?', salt, await hashPw(pw, salt), pr.uid).run();
+    await q(env, "UPDATE pwreset SET st = 'done', plain = '' WHERE id = ?", pr.id).run();
+    await q(env, "UPDATE cflags SET st = 'done' WHERE ref = ? AND kind = 'pwreset'", pr.id).run();
+    if (DID.test(pr.did)) await q(env, 'INSERT OR REPLACE INTO udev (uid, did, label, ok, ts, last) VALUES (?,?,?,1,?,?)', pr.uid, pr.did, pr.label, now, now).run();
+    const r = await one(env, 'SELECT ' + ME + ' FROM users WHERE id = ?', pr.uid);
+    return J({ ok: true, token: await mint(env, r.id), user: mine(r) });
+  }
   if (p === '/v1/guard/pending' && m === 'GET') {
     const me = await who(req, env, c); if (!me) return J({ error: 'سجّل الدخول أولاً' }, 401);
-    return J({ items: await rows(env, "SELECT id, label, ts FROM dchal WHERE uid = ? AND st = 'pending' AND ts > ? ORDER BY ts DESC LIMIT 3", me.id, now - 600000) });
+    const lgs = await rows(env, "SELECT id, label, ts FROM dchal WHERE uid = ? AND st = 'pending' AND COALESCE(NULLIF(expires, 0), ts + 600000) > ? ORDER BY ts DESC LIMIT 3", me.id, now);
+    const pws = await rows(env, "SELECT id, label, ts FROM pwreset WHERE uid = ? AND st = 'pending' AND method = 'trusted' AND COALESCE(NULLIF(expires, 0), ts + 900000) > ? ORDER BY ts DESC LIMIT 2", me.id, now);
+    const items = lgs.map((x) => ({ ...x, kind: 'login' })).concat(pws.map((x) => ({ ...x, kind: 'pwreset' }))).sort((a, b) => b.ts - a.ts);
+    return J({ items });
   }
   if (p === '/v1/guard/answer' && m === 'POST') {
     const me = await who(req, env, c), b = await body(req); if (!me) return J({ error: 'سجّل الدخول أولاً' }, 401);
-    const ch = b && /^[0-9a-f]{16}$/.test(b.id || '') ? await one(env, "SELECT * FROM dchal WHERE id = ? AND uid = ? AND st = 'pending' AND ts > ?", b.id, me.id, now - 600000) : null; if (!ch) return J({ error: 'not found' }, 404);
-    if (b.yes === true) { await q(env, "UPDATE dchal SET st = 'ok' WHERE id = ?", ch.id).run(); return J({ ok: true }); }
-    await q(env, "UPDATE dchal SET st = 'no' WHERE id = ?", ch.id).run(); await q(env, 'INSERT OR REPLACE INTO udev (uid, did, label, ok, ts, last) VALUES (?,?,?,0,?,?)', me.id, ch.did, ch.label, now, now).run();
-    await q(env, "UPDATE cflags SET st = 'done' WHERE ref = ? AND kind = 'newdevice'", ch.id).run();
-    await flag(env, c, { uid: me.id, ip: ch.ip, kind: 'owner-denied', sev: 2, sugg: 'freeze', text: 'صاحب حساب ' + me.name + ' رفض محاولة دخول من ' + ch.label, note: 'مالك الحساب أكّد أن المحاولة ليست منه؛ شخص آخر يعرف كلمة مروره. الجهاز مُنع.' }); return J({ ok: true });
+    const validId = b && /^[0-9a-f]{16}$/.test(b.id || '');
+    let tbl = 'dchal';
+    let ch = validId ? await one(env, "SELECT * FROM dchal WHERE id = ? AND uid = ? AND st = 'pending' AND COALESCE(NULLIF(expires, 0), ts + 600000) > ?", b.id, me.id, now) : null;
+    if (!ch && validId) {
+      ch = await one(env, "SELECT * FROM pwreset WHERE id = ? AND uid = ? AND st = 'pending' AND COALESCE(NULLIF(expires, 0), ts + 900000) > ?", b.id, me.id, now);
+      if (ch) tbl = 'pwreset';
+    }
+    if (!ch) return J({ error: 'not found' }, 404);
+    if (b.yes === true) {
+      await q(env, `UPDATE ${tbl} SET st = 'ok' WHERE id = ?`, ch.id).run();
+      return J({ ok: true, code: ch.plain || '' });
+    }
+    await q(env, `UPDATE ${tbl} SET st = 'no' WHERE id = ?`, ch.id).run();
+    if (tbl === 'dchal') {
+      await q(env, 'INSERT OR REPLACE INTO udev (uid, did, label, ok, ts, last) VALUES (?,?,?,0,?,?)', me.id, ch.did, ch.label, now, now).run();
+      await q(env, "UPDATE cflags SET st = 'done' WHERE ref = ? AND kind = 'newdevice'", ch.id).run();
+      await flag(env, c, { uid: me.id, ip: ch.ip, kind: 'owner-denied', sev: 2, sugg: 'freeze', text: 'صاحب حساب ' + me.name + ' رفض محاولة دخول من ' + ch.label, note: 'مالك الحساب أكّد أن المحاولة ليست منه؛ شخص آخر يعرف كلمة مروره. الجهاز مُنع.' });
+    } else {
+      await q(env, "UPDATE cflags SET st = 'done' WHERE ref = ? AND kind = 'pwreset'", ch.id).run();
+    }
+    return J({ ok: true });
   }
   if (p === '/v1/me/devices' && m === 'GET') {
     const me = await who(req, env, c); if (!me) return J({ error: 'سجّل الدخول أولاً' }, 401);
     return J({ items: await rows(env, 'SELECT did, label, ts, last FROM udev WHERE uid = ? AND ok = 1 ORDER BY last DESC LIMIT 20', me.id), cur: DID.test(u.searchParams.get('did') || '') ? u.searchParams.get('did') : '' });
+  }
+  if (p === '/v1/me/devices' && m === 'POST') {
+    const me = await who(req, env, c), b = await body(req); if (!me) return J({ error: 'سجّل الدخول أولاً' }, 401);
+    const did = b && DID.test(String(b.did || '')) ? b.did : ''; if (!did) return J({ error: 'معرّف الجهاز غير صالح' }, 400);
+    const label = str(b.label, 40) || devLabel(req.headers.get('user-agent'));
+    await q(env, 'INSERT OR REPLACE INTO udev (uid, did, label, ok, ts, last) VALUES (?,?,?,1,COALESCE((SELECT ts FROM udev WHERE uid = ? AND did = ?), ?),?)', me.id, did, label, me.id, did, now, now).run();
+    return J({ ok: true, items: await rows(env, 'SELECT did, label, ts, last FROM udev WHERE uid = ? AND ok = 1 ORDER BY last DESC LIMIT 20', me.id), cur: did });
   }
   const dm = /^\/v1\/me\/devices\/([A-Za-z0-9_-]{16,64})$/.exec(p);
   if (dm && m === 'DELETE') {
@@ -1133,13 +1398,57 @@ async function platform(req, env, p, u, c) {
       const cat = Object.hasOwn(GCAT, u.searchParams.get('cat')) ? u.searchParams.get('cat') : '', arch = u.searchParams.get('view') === 'archived';
       await q(env, "DELETE FROM cflags WHERE st IN ('done','dismissed') AND ts < ?", now - 60 * 86400000).run();
       const [kw, ka] = catSql(cat, 'f.kind');
-      const items = await rows(env, 'SELECT f.id, f.uid, f.ip, f.kind, f.sev, f.text, f.note, f.sugg, f.st, f.ts, f.ref, (length(f.shot) > 0) AS hasshot, u.name AS uname, u.banned AS ubanned, u.frozen AS ufrozen, (SELECT st FROM dchal WHERE id = f.ref) AS chal, (SELECT until FROM ipb WHERE ip = f.ip) AS ipuntil FROM cflags f LEFT JOIN users u ON u.id = f.uid WHERE f.st ' + (arch ? "IN ('done','dismissed')" : "IN ('new','reviewed')") + kw + ' ORDER BY f.sev DESC, f.ts DESC LIMIT 80', ...ka);
+      const items = await rows(env, "SELECT f.id, f.uid, f.ip, f.kind, f.sev, f.text, f.note, f.sugg, f.st, f.ts, f.ref, (length(f.shot) > 0) AS hasshot, u.name AS uname, u.banned AS ubanned, u.frozen AS ufrozen, COALESCE((SELECT st FROM dchal WHERE id = f.ref), (SELECT st FROM pwreset WHERE id = f.ref)) AS chal, (SELECT until FROM ipb WHERE ip = f.ip) AS ipuntil FROM cflags f LEFT JOIN users u ON u.id = f.uid WHERE f.st " + (arch ? "IN ('done','dismissed')" : "IN ('new','reviewed')") + kw + ' ORDER BY f.sev DESC, f.ts DESC LIMIT 80', ...ka);
       for (const f of items) f.cat = catOf(f.kind);
       return J({ items, now, counts: await guardCounts(env) });
     }
     if (p === '/v1/admin/inbox' && m === 'GET') {
       const c = await guardCounts(env);
-      return J({ ...c, subreq: (await one(env, "SELECT COUNT(*) n FROM subreq WHERE status = 'new'")).n, reports: (await one(env, 'SELECT COUNT(DISTINCT post) n FROM reports')).n });
+      return J({ ...c, subreq: (await one(env, "SELECT COUNT(*) n FROM subreq WHERE status = 'new'")).n, reports: (await one(env, 'SELECT COUNT(DISTINCT post) n FROM reports')).n, inbox: (await one(env, 'SELECT COUNT(*) n FROM inbox')).n, bugs: (await one(env, "SELECT COUNT(*) n FROM inbox WHERE kind = 'bug'")).n });
+    }
+    if (p === '/v1/admin/providers') {
+      const san = (pv) => ({
+        email: { on: pv.email.on, mode: pv.email.mode, from: pv.email.from, url: pv.email.url, hasKey: !!pv.email.apiKey, hasAuth: !!pv.email.authHeader, ready: pv.emailReady },
+        sms: { on: pv.sms.on, mode: pv.sms.mode, accountSid: pv.sms.accountSid, from: pv.sms.from, url: pv.sms.url, hasToken: !!pv.sms.authToken, hasAuth: !!pv.sms.authHeader, ready: pv.smsReady },
+        google: { on: pv.google.on, clientId: pv.google.clientId, ready: pv.googleReady },
+        envMail: !!(env.RESEND_KEY && env.MAIL_FROM),
+      });
+      if (m === 'POST') {
+        const b = await body(req, 12000); if (!b) return J({ error: 'bad' }, 400);
+        const cur = await loadProviders(env);
+        const keep = (val, prev, clr) => (clr ? '' : (val && val !== '********' ? str(val, 400) : prev));
+        if (b.email && typeof b.email === 'object') {
+          const e = b.email, nxt = {
+            on: !!e.on,
+            mode: e.mode === 'webhook' ? 'webhook' : 'resend',
+            from: str(e.from ?? cur.email.from, 120),
+            url: e.url ? (HTTPS.test(str(e.url, 300)) ? str(e.url, 300) : '') : (e.url === '' ? '' : cur.email.url),
+            apiKey: keep(e.apiKey, cur.email.apiKey, !!e.clearKey),
+            authHeader: keep(e.authHeader, cur.email.authHeader, !!e.clearAuth),
+          };
+          if (nxt.on && nxt.mode === 'webhook' && !HTTPS.test(nxt.url)) return J({ error: 'رابط Webhook للبريد غير صالح (يلزم HTTPS)' }, 400);
+          await q(env, "INSERT OR REPLACE INTO cfg (k, v) VALUES ('prov_email', ?)", JSON.stringify(nxt)).run();
+        }
+        if (b.sms && typeof b.sms === 'object') {
+          const s = b.sms, nxt = {
+            on: !!s.on,
+            mode: s.mode === 'webhook' ? 'webhook' : 'twilio',
+            accountSid: str(s.accountSid ?? cur.sms.accountSid, 120),
+            from: str(s.from ?? cur.sms.from, 40),
+            url: s.url ? (HTTPS.test(str(s.url, 300)) ? str(s.url, 300) : '') : (s.url === '' ? '' : cur.sms.url),
+            authToken: keep(s.authToken, cur.sms.authToken, !!s.clearToken),
+            authHeader: keep(s.authHeader, cur.sms.authHeader, !!s.clearAuth),
+          };
+          if (nxt.on && nxt.mode === 'webhook' && !HTTPS.test(nxt.url)) return J({ error: 'رابط Webhook للرسائل النصية غير صالح (يلزم HTTPS)' }, 400);
+          await q(env, "INSERT OR REPLACE INTO cfg (k, v) VALUES ('prov_sms', ?)", JSON.stringify(nxt)).run();
+        }
+        if (b.google && typeof b.google === 'object') {
+          const g = b.google, nxt = { on: !!g.on, clientId: str(g.clientId ?? cur.google.clientId, 200) };
+          await q(env, "INSERT OR REPLACE INTO cfg (k, v) VALUES ('prov_google', ?)", JSON.stringify(nxt)).run();
+        }
+        return J({ ok: true, ...san(await loadProviders(env)) });
+      }
+      return J(san(await loadProviders(env)));
     }
     if (p === '/v1/admin/guard/clear' && m === 'POST') {
       const b = (await body(req)) || {}, [w, a] = catSql(Object.hasOwn(GCAT, b.cat) ? b.cat : '', 'kind');
@@ -1160,8 +1469,10 @@ async function platform(req, env, p, u, c) {
       else if (act === 'blockip') { if (!f.ip) return J({ error: 'لا عنوان' }, 400); await q(env, 'INSERT OR REPLACE INTO ipb (ip, until, why) VALUES (?,?,?)', f.ip, now + 30 * 86400000, 'حظر المالك').run(); }
       else if (act === 'unblockip') await q(env, 'DELETE FROM ipb WHERE ip = ?', f.ip).run();
       else if (act === 'approve' || act === 'deny') {
-        const ch = await one(env, "SELECT * FROM dchal WHERE id = ? AND st = 'pending'", f.ref); if (!ch) return J({ error: 'انتهى هذا التحقق' }, 410);
-        if (act === 'approve') await q(env, "UPDATE dchal SET st = 'ok' WHERE id = ?", ch.id).run(); else { await q(env, "UPDATE dchal SET st = 'no' WHERE id = ?", ch.id).run(); await q(env, 'INSERT OR REPLACE INTO udev (uid, did, label, ok, ts, last) VALUES (?,?,?,0,?,?)', ch.uid, ch.did, ch.label, now, now).run(); }
+        const tbl = f.kind === 'pwreset' ? 'pwreset' : 'dchal';
+        const ch = await one(env, `SELECT * FROM ${tbl} WHERE id = ? AND st = 'pending'`, f.ref); if (!ch) return J({ error: 'انتهى هذا التحقق' }, 410);
+        if (act === 'approve') await q(env, `UPDATE ${tbl} SET st = 'ok' WHERE id = ?`, ch.id).run();
+        else { await q(env, `UPDATE ${tbl} SET st = 'no' WHERE id = ?`, ch.id).run(); if (tbl === 'dchal') await q(env, 'INSERT OR REPLACE INTO udev (uid, did, label, ok, ts, last) VALUES (?,?,?,0,?,?)', ch.uid, ch.did, ch.label, now, now).run(); }
       } else if (act === 'delete') { await q(env, 'DELETE FROM cflags WHERE id = ?', f.id).run(); return J({ ok: true }); }
       else if (act === 'restore') { await q(env, "UPDATE cflags SET st = 'new' WHERE id = ?", f.id).run(); return J({ ok: true }); }
       else if (!['dismiss', 'review', 'archive'].includes(act)) return J({ error: 'bad' }, 400);
@@ -1171,7 +1482,8 @@ async function platform(req, env, p, u, c) {
     if (p === '/v1/admin/claude') {
       if (req.method === 'POST') { const b = await body(req, 500); if (!b || typeof b.ai !== 'boolean') return J({ error: 'bad' }, 400); if (b.ai && !env.AI) return J({ error: 'لم يُربط Workers AI باسم AI في Cloudflare بعد' }, 400); await q(env, "INSERT OR REPLACE INTO cfg (k, v) VALUES ('ai', ?)", b.ai ? '1' : '0').run(); }
       await q(env, 'DELETE FROM clog WHERE ts < ?', now - 30 * 86400000).run();
-      return J({ ai: { bound: !!env.AI, on: !!env.AI && ((await one(env, "SELECT v FROM cfg WHERE k = 'ai'")) || {}).v === '1' }, mail: !!(env.RESEND_KEY && env.MAIL_FROM), topics: CLAUDE.kb.length,
+      const pv = await loadProviders(env);
+      return J({ ai: { bound: !!env.AI, on: !!env.AI && ((await one(env, "SELECT v FROM cfg WHERE k = 'ai'")) || {}).v === '1' }, mail: pv.emailReady, sms: pv.smsReady, google: pv.googleReady, topics: CLAUDE.kb.length,
         gaps: await rows(env, 'SELECT q, COUNT(*) n, MAX(ts) ts FROM clog WHERE hit = 0 AND ts > ? GROUP BY q ORDER BY n DESC, ts DESC LIMIT 20', now - 30 * 86400000),
         blocked: await rows(env, 'SELECT ip, until, why FROM ipb WHERE until > ? ORDER BY until DESC LIMIT 20', now), asked: (await one(env, 'SELECT COUNT(*) n FROM clog WHERE ts > ?', now - 86400000)).n, newFlags: (await one(env, "SELECT COUNT(*) n FROM cflags WHERE st = 'new' AND sev > 0")).n });
     }

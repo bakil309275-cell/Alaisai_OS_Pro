@@ -156,7 +156,7 @@
         <div class="panel"><h4>📝 البلاغات والملاحظات (${reports.length})</h4>
           <div style="max-height:220px;overflow:auto">${reports.length ? reports.map((r) => `<div class="log-line"><small>${fmtDate(r.ts)} ${E(r.email)}</small>
             ${/^[^@\s]+@[^@\s]+$/.test(r.email) ? `<a class="btn btn-sm" href="mailto:${E(encodeURIComponent(r.email))}">✉️ رد</a>` : ''}
-            <button class="btn btn-sm btn-danger" data-act="delreport" data-id="${E(r.id)}">🗑</button><br>${E(r.text)}</div>`).join('') : '<p style="color:var(--muted)">لا توجد بلاغات</p>'}</div>
+            <button class="btn btn-sm btn-danger" data-act="delreport" data-id="${E(r.id)}" aria-label="حذف البلاغ" title="حذف البلاغ">🗑</button><br>${E(r.text)}</div>`).join('') : '<p style="color:var(--muted)">لا توجد بلاغات</p>'}</div>
           <button class="btn btn-sm btn-primary" data-act="addreport">➕ إضافة بلاغ</button></div>`;
     },
     async addReport() {
@@ -176,7 +176,7 @@
           <button class="btn btn-primary" data-act="ownerunlock">🔑 أنا المالك: إدخال المفتاح</button></div>`; return;
       }
       v.innerHTML = `<div class="panel"><h4>🛡 وضع المالك فعّال</h4><p class="muted">مفاتيحك محفوظة مشفّرة على هذا الجهاز فقط. تبويبا «المنصة» و«GitFlash» ظاهران لك لهذا السبب.</p>
-        <button class="btn btn-danger" data-act="ownerlock">🔒 إزالة مفاتيح المالك من هذا الجهاز</button></div>`;
+        <div class="ctl-bar"><button class="btn btn-primary" data-act="providers">🧩 إعدادات مزودي التحقق (SMS / البريد / Google)</button><button class="btn btn-danger" data-act="ownerlock">🔒 إزالة مفاتيح المالك من هذا الجهاز</button></div></div>`;
     },
     async storagePanel(v) {
       try {
@@ -196,6 +196,7 @@
           <button class="btn" data-act="exportenc">🔒 تصدير نسخة مشفّرة</button>
           <button class="btn" data-act="import">📤 استيراد نسخة</button>
           <button class="btn btn-danger" data-act="reset">🔄 إعادة ضبط المصنع</button></div>
+        ${document.querySelector('meta[name="alaisai-project-zip"]') ? `<div class="panel"><h4>📦 حزمة كود المشروع</h4><p class="muted sm">تنزيل المجلد الكامل المحدّث لمشروع العيسائي برو بصيغة ZIP للرفع أو النسخ الاحتياطي.</p><a class="btn btn-primary" href="${E(document.querySelector('meta[name="alaisai-project-zip"]').content)}" download="Alaisai_OS_Pro-v${E(window.ALAISAI_VERSION || '2.20.0')}.zip">📦 تحميل المشروع مضغوطاً (.zip)</a></div>` : ''}
         <div class="panel"><h4>ℹ️ حول</h4><button class="btn" data-act="about">حول التطبيق وما الجديد</button>
           <a class="btn" href="privacy.html" target="_blank" rel="noopener">سياسة الخصوصية</a><a class="btn" href="terms.html" target="_blank" rel="noopener">الشروط</a></div>
         ${OS.installPrompt ? '<div class="panel"><h4>📲 التثبيت</h4><button class="btn btn-primary" data-act="install">تثبيت التطبيق على جهازك</button></div>' : ''}`;
@@ -254,7 +255,7 @@
         ${list.map((b) => `<div class="admin-row"><span class="grow">${fmtDate(b.ts)} <span class="badge">${b.label === 'auto' ? 'تلقائية' : b.label === 'manual' ? 'يدوية' : 'قبل الاستعادة'}</span>
           <span class="badge">${b.data.registry.length} تطبيق</span></span>
           <button class="btn btn-sm" data-act="restore" data-id="${E(b.id)}">↩️ استعادة</button>
-          <button class="btn btn-sm btn-danger" data-act="delbackup" data-id="${E(b.id)}">🗑</button></div>`).join('') || '<p style="color:var(--muted)">لا توجد نسخ بعد</p>'}
+          <button class="btn btn-sm btn-danger" data-act="delbackup" data-id="${E(b.id)}" aria-label="حذف النسخة الاحتياطية" title="حذف النسخة الاحتياطية">🗑</button></div>`).join('') || '<p style="color:var(--muted)">لا توجد نسخ بعد</p>'}
         <button class="btn btn-primary" style="margin-top:8px" data-act="backupnow">➕ إنشاء نسخة الآن</button></div>`;
     },
 
@@ -267,6 +268,7 @@
           if (j >= 0 && j < reg.length) this.moveTo(ds.id, reg[j].id);
         }
         else if (a === 'osearch') { if (!window.OwnerSearch) await UI.loadScript('src/ownersearch.js'); OwnerSearch.open(); }
+        else if (a === 'providers') await Control.provDialog();
         else if (a === 'ownerunlock') { if (await Control.ownerUnlock()) { this.owner = true; this.setTab('control'); } }
         else if (a === 'ownerlock') {
           if (await UI.confirm('إزالة مفاتيح المالك (التوقيع، الخادم، GitHub) من هذا الجهاز؟ احتفظ بنسخة منها قبل ذلك وإلا فلن تستطيع إصدار الرموز.', { okText: 'إزالة' })) { for (const k of ['ownerkey', 'ctrlapi', 'ctrlsec']) await Store.del(k); this.owner = false; UI.toast('أُزيلت مفاتيح المالك', 'success'); this.setTab('system'); }

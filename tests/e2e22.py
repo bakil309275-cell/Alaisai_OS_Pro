@@ -47,8 +47,8 @@ with sync_playwright() as p:
       Vid.fs={v,id:ids[0],src:v.src,meta:v._meta,t:0};
       await Vid.fsGo(v,1);const after=v.dataset.id,n1=document.querySelectorAll('video').length;
       Vid.fsChange();
-      return {ctl:v.controls,btn:document.querySelectorAll('.vb').length,n0,n1,swapped:after===ids[1],restored:v.dataset.id===ids[0],src:v.src}}""")
-    check('عناصر تحكم أصلية فقط بلا أزرار مكرّرة', r['ctl'] and r['btn']==0, json.dumps(r))
+      return {ctl:v.controls,hud:document.querySelectorAll('.vhud').length,btn:document.querySelectorAll('.vb').length,n0,n1,swapped:after===ids[1],restored:v.dataset.id===ids[0],src:v.src}}""")
+    check('واجهة تحكم واحدة بلا أزرار مكرّرة', (not r['ctl']) and r['btn']==0 and r['hud']==1, json.dumps(r))
     check('السحب للتالي يبدّل المقطع على نفس العنصر (بلا تشغيل ثانٍ)', r['swapped'] and r['n0']==r['n1'], json.dumps(r))
     check('الخروج من ملء الشاشة يعيد المقطع الأصلي', r['restored'] and r['src'].endswith('/a.mp4'), json.dumps(r))
     # منع فيديوهات المنصات الأخرى (فحص محلي)

@@ -10,6 +10,9 @@
     "standalone",
     "minimal-ui"
   ],
+  "launch_handler": {
+    "client_mode": "focus-existing"
+  },
   "orientation": "any",
   "lang": "ar",
   "dir": "rtl",

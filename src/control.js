@@ -4,7 +4,7 @@
  * الأسرار (رمز GitHub، مفتاح توقيع الاشتراكات) تُحفظ مشفّرة بمفتاح الجهاز وخارج النسخ الاحتياطية. */
 (function () {
   const E = UI.esc, Sec = window.Sec;
-  const CH_URL = 'control/channel.json', K_CH = 'channel', K_CTRL = 'ctrl', K_DRAFT = 'chdraft', K_OWN = 'ownerkey', K_TOK = 'ctrlsec', K_APIK = 'ctrlapi';
+  const CH_URL = 'control/channel.json', K_CH = 'channel', K_CTRL = 'ctrl', K_DRAFT = 'chdraft', K_OWN = 'ownerkey', K_TOK = 'ctrlsec', K_APIK = 'ctrlapi', K_PROV = 'provcfg';
   const RX = [['like', '👍', 'أعجبني'], ['love', '❤️', 'أحببته'], ['clap', '👏', 'تصفيق'], ['wow', '😮', 'مدهش'], ['pray', '🙏', 'شكراً']];
   const DAY = 864e5, b64u = (u8) => Sec.b64(u8).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const unb64u = (s) => Sec.unb64(String(s).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(s).length + 3) % 4));
@@ -49,7 +49,7 @@
         this.ch = j; await Store.set(K_CH, j); this.badge();
         if (window.Community && Community.sheet && Community.conn === 'off' && this.api()) Community.load();
         if (!first) this.notifyNew(this.visible().filter((i) => !before.has(i.id) && !this.st.seen[i.id]));
-        if (first) { this.alertUrgent(); }
+        if (first) { this.alertUrgent(); this.probeFastest(); }
         this.hello();
       } catch (_) { /* دون اتصال: نبقى على آخر نسخة محفوظة */ }
     },
@@ -83,7 +83,7 @@
       vp.innerHTML = '<div class="sys-pad ctl"><div class="ctl-bar"><button class="btn" data-a="contact">💬 تواصل مع المالك</button><button class="btn" data-a="notify">' + (this.st.notify ? '🔔 التنبيهات مفعّلة' : '🔕 فعّل تنبيهات الإعلانات') + '</button></div>' +
         (items.length ? items.map((i) => `<article class="ctl-card lv-${E(i.level || 'info')}${this.st.seen[i.id] ? '' : ' new'}"><header><span>${(LV[i.level] || LV.info)[0]}</span><strong>${E(i.title)}</strong>${i.pin ? '<span class="badge">مثبّت</span>' : ''}<small>${fmt(i.created)}</small></header>` +
           (i.body ? `<p>${E(i.body)}</p>` : (i.arch ? '<p class="muted">منشور مؤرشف: بقي عنوانه فقط.</p>' : '')) +
-          `${this.rxBar(i)}<footer>${i.link ? `<a class="btn btn-sm" href="${E(i.link)}" target="_blank" rel="noopener noreferrer">فتح الرابط</a>` : ''}<button class="btn btn-sm" data-a="share" data-id="${E(i.id)}">مشاركة</button></footer></article>`).join('') : '<p class="muted">لا توجد إعلانات حالياً.</p>') +
+          `${this.rxBar(i)}<footer>${i.link ? `<a class="btn btn-sm" href="${E(i.link)}" target="_blank" rel="noopener noreferrer">فتح الرابط</a>` : ''}<button class="btn btn-sm" data-a="share" data-id="${E(i.id)}">مشاركة</button><button class="btn btn-sm" data-a="report" data-id="${E(i.id)}">🚩 بلاغ</button></footer></article>`).join('') : '<p class="muted">لا توجد إعلانات حالياً.</p>') +
         (c.note ? `<p class="muted">${E(c.note)}</p>` : '') + (this.st.users ? `<p class="muted sm ctl-users">👥 ${this.st.users} مستخدم${this.st.online ? ' • 🟢 ' + this.st.online + ' متصل الآن' : ''}</p>` : '') + '</div>';
       vp.onclick = (e) => {
         const b = e.target.closest('[data-a]'); if (!b) return;
@@ -91,6 +91,7 @@
         if (b.dataset.a === 'notify') return this.toggleNotify().then(() => this.news(vp, true));
         if (b.dataset.a === 'react') { this.react(b.dataset.id, b.dataset.k).then(() => { const it = items.find((x) => x.id === b.dataset.id); if (it) b.closest('.ctl-rx').outerHTML = this.rxBar(it); }); return; }
         if (b.dataset.a === 'share') { const i = items.find((x) => x.id === b.dataset.id); if (i) this.share(i.title + (i.body ? '\n\n' + i.body : '') + (i.link ? '\n' + i.link : '')); }
+        if (b.dataset.a === 'report') { const i = items.find((x) => x.id === b.dataset.id); this.reportDialog({ cat: 'بلاغ محتوى', postTitle: i ? i.title : '' }); }
       };
       items.forEach((i) => { this.st.seen[i.id] = 1; }); this.saveSt(); this.badge();
       if (!again) this.loadCounts(items.map((i) => i.id)).then((ok) => { if (ok && vp.isConnected) this.news(vp, true); });
@@ -117,16 +118,74 @@
     },
 
     // ---------- الواجهة الخلفية الاختيارية (إعجابات، عدّاد المستخدمين، صندوق الرسائل) ----------
-    /** الروابط الصالحة بالترتيب: آخر رابط نجح، ثم api، ثم apis (روابط بديلة تُنشر مع القناة) */
+    /** الروابط الصالحة بالترتيب: آخر رابط نجح، المرايا المحلية، api، الروابط البديلة، ثم البوابة المدمجة (/relay) */
+    relayBase() {
+      try {
+        const m = typeof document !== 'undefined' && document.querySelector && document.querySelector('meta[name="alaisai-relay"]');
+        const p = m && m.getAttribute('content');
+        if (p && p.startsWith('/') && typeof location !== 'undefined' && /^(https:\/\/[\w.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?$/.test(location.origin || '')) {
+          return (location.origin + p).replace(/\/+$/, '');
+        }
+      } catch (_) { /* لا شيء */ }
+      return '';
+    },
+    localRelays() {
+      try { const a = JSON.parse(localStorage.getItem('alaisai_relays') || '[]'); return Array.isArray(a) ? a.slice(0, 5) : []; } catch (_) { return []; }
+    },
+    saveLocalRelays(list) {
+      try { localStorage.setItem('alaisai_relays', JSON.stringify((list || []).slice(0, 5))); } catch (_) { /* لا شيء */ }
+    },
+    rememberGood(u) {
+      this._good = u || '';
+      try { if (u) sessionStorage.setItem('alaisai_good_base', u); else sessionStorage.removeItem('alaisai_good_base'); } catch (_) { /* لا شيء */ }
+    },
     bases() {
       const ok = (u) => typeof u === 'string' && /^(https:\/\/[\w.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?(\/[\w./-]*)?$/.test(u) ? u.replace(/\/+$/, '') : '', c = this.ch || {}, l = [];
-      [this._good, c.api].concat(Array.isArray(c.apis) ? c.apis.slice(0, 5) : []).forEach((u) => { u = ok(u); if (u && !l.includes(u)) l.push(u); }); return l;
+      let sg = ''; try { sg = sessionStorage.getItem('alaisai_good_base') || ''; } catch (_) { /* لا شيء */ }
+      const rb = this.relayBase();
+      [this._good, sg, c.api].concat(Array.isArray(c.apis) ? c.apis.slice(0, 5) : []).concat(rb ? [rb] : []).concat(this.localRelays()).forEach((u) => { u = ok(u); if (u && !l.includes(u)) l.push(u); });
+      return l;
     },
     api() { return this.bases()[0] || ''; },
+    async probeFastest() {
+      const list = this.bases().slice(0, 4);
+      if (list.length <= 1 || this._probing) return;
+      this._probing = true;
+      try {
+        const win = await new Promise((resolve) => {
+          let done = false, left = list.length;
+          const acs = list.map(() => new AbortController());
+          const fin = (base, idx) => {
+            if (done) return;
+            done = true;
+            acs.forEach((a, k) => { if (k !== idx) a.abort(); });
+            resolve(base);
+          };
+          list.forEach((base, idx) => {
+            const tm = setTimeout(() => acs[idx].abort(), Math.round(4500 * this.slow()));
+            fetch(base + '/v1/health', { cache: 'no-store', signal: acs[idx].signal })
+              .then((r) => {
+                clearTimeout(tm);
+                const ct = (r.headers && r.headers.get('content-type')) || '';
+                if (r.ok && ct.includes('application/json')) fin(base, idx);
+                else if (--left === 0 && !done) resolve('');
+              })
+              .catch(() => {
+                clearTimeout(tm);
+                if (--left === 0 && !done) resolve('');
+              });
+          });
+        });
+        if (win) {
+          this.rememberGood(win);
+          this.netSet(true);
+        }
+      } finally { this._probing = false; }
+    },
     /** معامل بطء الشبكة: يمدّد المهل على الشبكات الضعيفة (2G/3G أو وضع توفير البيانات) فلا تُقطع الطلبات قبل أوانها */
     slow() { const c = typeof navigator !== 'undefined' && navigator.connection; if (!c) return 1; const t = c.effectiveType; return t === 'slow-2g' || t === '2g' ? 2.5 : t === '3g' ? 1.6 : 1; },
     /** طلب مع تجاوز تلقائي للرابط التالي عند فشل الشبكة (حجب النطاق أو انقطاعه). يعيد {r, base} أو null.
-     *  طلبات القراءة (GET) تُسابَق: إن تأخر الرابط الأول 2.5 ثانية يبدأ الثاني بالتوازي ويفوز الأسرع؛ وتُعاد مرة واحدة عند فشل عابر.
+     *  طلبات القراءة (GET) تُسابَق: إن تأخر الرابط الأول 2.5 ثانية يبدأ التالي بالتوازي ويفوز الأسرع؛ وتُعاد عند فشل عابر.
      *  طلبات الكتابة تُجرَّب بالتتابع فقط كي لا تتكرر. */
     async fetchApi(path, init, ms, only) {
       const list = only ? [only] : this.bases(); init = init || {};
@@ -135,19 +194,38 @@
       let res = null;
       if (idem && list.length > 1) {
         res = await new Promise((resolve) => {
-          let done = false, fails = 0; const acs = list.map(() => new AbortController()), began = new Set(), timers = [];
+          let done = false, fails = 0, fallback = null; const acs = list.map(() => new AbortController()), began = new Set(), timers = [];
           const fin = (v, w) => { if (done) return; done = true; timers.forEach(clearTimeout); acs.forEach((a, k) => { if (k !== w) a.abort(); }); resolve(v); };
-          const go = (i) => { if (done || i >= list.length || began.has(i)) return; began.add(i); one(list[i], acs[i]).then((v) => fin(v, i), () => { fails++; if (fails === list.length) fin(null, -1); else go(i + 1); }); timers.push(setTimeout(() => go(i + 1), 2500 * this.slow())); };
+          const go = (i) => {
+            if (done || i >= list.length || began.has(i)) return;
+            began.add(i);
+            one(list[i], acs[i]).then((v) => {
+              if (v && v.r && v.r.status >= 502 && v.r.status <= 504) {
+                fallback = fallback || v; fails++;
+                if (fails === list.length) fin(fallback, i); else go(i + 1);
+                return;
+              }
+              fin(v, i);
+            }, () => {
+              fails++;
+              if (fails === list.length) fin(fallback, -1); else go(i + 1);
+            });
+            timers.push(setTimeout(() => go(i + 1), Math.round(2500 * this.slow())));
+          };
           go(0);
         });
       } else {
         for (let k = 0; k < list.length && !res; k++) {
           for (let tr = 0; tr < (idem ? 2 : 1) && !res; tr++) {
-            try { res = await one(list[k], new AbortController()); } catch (e) { if (tr === 0 && idem && !(e && e.name === 'AbortError')) await new Promise((r) => setTimeout(r, 700)); else tr = 9; }
+            try {
+              const cand = await one(list[k], new AbortController());
+              if (cand && cand.r && cand.r.status >= 502 && cand.r.status <= 504 && k < list.length - 1) continue;
+              res = cand;
+            } catch (e) { if (tr === 0 && idem && !(e && e.name === 'AbortError')) await new Promise((r) => setTimeout(r, 700)); else tr = 9; }
           }
         }
       }
-      if (res) { if (!only) this._good = res.base; this.netSet(true); return res; }
+      if (res) { if (!only && res.r && res.r.status < 500) this.rememberGood(res.base); this.netSet(true); return res; }
       if (!only && list.length) this.netSet(false);
       return null;
     },
@@ -162,10 +240,12 @@
       const x = await this.fetchApi('/v1/health', {}, 5000);
       const ok = !!(x && x.r.ok); this.netSet(ok); return ok;
     },
-    /** تشخيص الاتصال: يختبر كل رابط ويعيد [{base, ok, ms}] */
+    /** تشخيص الاتصال: يختبر كل رابط ويعيد [{base, ok, ms}] ويختار أسرع رابط ناجح */
     async diagnose() {
       const out = [];
-      for (const base of this.bases()) { const t0 = Date.now(), x = await this.fetchApi('/v1/health', {}, 6000, base); out.push({ base, ok: !!(x && x.r.ok), ms: Date.now() - t0 }); }
+      for (const base of this.bases()) { const t0 = Date.now(), x = await this.fetchApi('/v1/health', {}, 5500, base); const ok = !!(x && x.r.ok); out.push({ base, ok, ms: Date.now() - t0 }); }
+      const best = out.filter((x) => x.ok).sort((a, b) => a.ms - b.ms)[0];
+      if (best) { this.rememberGood(best.base); this.netSet(true); }
       return out;
     },
     async call(path, o = {}) {
@@ -176,7 +256,7 @@
     async hello() {
       if (!this.api() || this._hl && Date.now() - this._hl < 240000) return; this._hl = Date.now();
       const r = await this.call('/v1/hello', { method: 'POST', body: { did: this.st.did, ver: window.APP_VERSION || '' } });
-      if (r) { this.st.users = r.users; this.st.online = r.online; this.saveSt(); this.flushQ(); this.syncCodes(); }
+      if (r) { this.st.users = r.users; this.st.online = r.online; this.saveSt(); this.flushQ(); this.syncCodes(); this.syncPendingProviders(); }
     },
     async loadCounts(ids) {
       const r = ids.length ? await this.call('/v1/stats?ids=' + ids.slice(0, 50).map(encodeURIComponent).join(',')) : null;
@@ -336,8 +416,14 @@
         await remember();
         if (s === 'direct') {
           const f = form.elements, r = await this.call('/v1/inbox', { method: 'POST', body: { did: this.st.did, kind: f.kind.value, name: f.name.value, phone: f.phone.value, subject: f.subject.value, text: f.text.value, addon: o.addon || '' } });
+          if (f.kind.value === 'bug') {
+            try { Store.db.reports.unshift({ id: Store.rid(), email: f.phone.value.trim() || f.name.value.trim(), text: (f.subject.value.trim() ? f.subject.value.trim() + ': ' : '') + f.text.value.trim(), ts: Date.now() }); Store.save(); } catch (_) {}
+          }
           if (r && r.ok) { UI.toast('✅ وصلت رسالتك للمالك', 'success'); return ov.remove(); }
-          return UI.toast('تعذّر الإرسال المباشر (ربما تجاوزت الحد أو لا اتصال). جرّب المشاركة', 'error');
+          return UI.toast(f.kind.value === 'bug' ? 'حُفظ البلاغ محلياً في السجلات؛ تعذّر الإرسال المباشر الآن — جرّب المشاركة أو واتساب' : 'تعذّر الإرسال المباشر (ربما تجاوزت الحد أو لا اتصال). جرّب المشاركة', 'error');
+        }
+        if (f.kind.value === 'bug') {
+          try { Store.db.reports.unshift({ id: Store.rid(), email: form.elements.phone.value.trim() || form.elements.name.value.trim(), text: (form.elements.subject.value.trim() ? form.elements.subject.value.trim() + ': ' : '') + form.elements.text.value.trim(), ts: Date.now() }); Store.save(); } catch (_) {}
         }
         if (s === 'wa') return window.open('https://wa.me/' + digits(c.whatsapp) + '?text=' + encodeURIComponent(t), '_blank', 'noopener');
         if (s === 'mail') return window.open('mailto:' + encodeURIComponent(c.email) + '?subject=' + encodeURIComponent(form.elements.subject.value || 'العيسائي برو') + '&body=' + encodeURIComponent(t), '_self');
@@ -350,6 +436,70 @@
       });
       ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); ov.remove(); } });
       form.querySelector('[name=text]').focus();
+    },
+    /** نافذة البلاغات السريعة (زر 🚩): ترسل البلاغ إلى لوحة المالك/الإدارة وتحفظه في السجل */
+    reportDialog(o = {}) {
+      const c = (this.ch && this.ch.contact) || {}, a = this.st.acct || {};
+      const ctxLine = o.postId ? `بلاغ على المنشور #${o.postId}${o.postTitle ? ' (' + o.postTitle + ')' : ''}` : (o.postTitle ? `بلاغ حول: ${o.postTitle}` : '');
+      const root = document.getElementById('dialog-root'), ov = document.createElement('div'); ov.className = 'dialog-overlay';
+      ov.innerHTML = `<form class="dialog ctl-contact" role="dialog" aria-modal="true" aria-label="إرسال بلاغ"><h3>🚩 إرسال بلاغ للمالك / الإدارة</h3>
+        <p class="muted sm">${ctxLine ? E(ctxLine) + ' — ' : ''}أبلغ عن مشكلة تقنية، عطل، محتوى مخالف، أو اقتراح تحسين. تصل بيانات البلاغ مباشرة إلى لوحة المالك.</p>
+        <label class="lbl">الاسم (اختياري)</label><input class="field" name="name" maxlength="60" value="${E(a.name || '')}">
+        <label class="lbl">الهاتف أو البريد للمتابعة (اختياري)</label><input class="field" name="phone" maxlength="60" dir="ltr" value="${E(a.phone || '')}">
+        <label class="lbl">تصنيف البلاغ</label><select class="field" name="cat"><option value="عطل تقني">🛠 عطل أو خطأ في التطبيق</option><option value="بلاغ محتوى">🚩 بلاغ عن محتوى أو حساب</option><option value="مشكلة دخول">🔐 مشكلة في الدخول أو التحقق</option><option value="اقتراح">💡 اقتراح أو ميزة مطلوبة</option></select>
+        <label class="lbl">تفاصيل البلاغ</label><textarea class="field" name="text" rows="5" maxlength="4000" required placeholder="اشرح المشكلة أو البلاغ بوضوح…">${E(o.text || '')}</textarea>
+        <div class="ctl-send">
+          <button type="submit" class="btn btn-primary">🚩 إرسال البلاغ للمالك</button>
+          <button type="button" class="btn" data-s="share">📤 مشاركة</button>
+          ${c.whatsapp ? '<button type="button" class="btn" data-s="wa">واتساب</button>' : ''}
+        </div>
+        <div class="dialog-actions"><button type="button" class="btn" data-s="x">إلغاء</button></div></form>`;
+      root.appendChild(ov); const form = ov.querySelector('form'), f = form.elements;
+      if (o.cat && Array.from(f.cat.options).some((op) => op.value === o.cat)) f.cat.value = o.cat;
+      const mkText = () => `🚩 بلاغ [${f.cat.value}]${ctxLine ? '\n' + ctxLine : ''}\nالاسم: ${f.name.value || 'مستخدم'}\nالتواصل: ${f.phone.value || '—'}\n\n${f.text.value.trim()}\n\n— العيسائي برو v${window.APP_VERSION || ''}`;
+      const saveLocal = () => {
+        try {
+          Store.db.reports.unshift({ id: Store.rid(), email: f.phone.value.trim() || f.name.value.trim(), text: `[${f.cat.value}]${ctxLine ? ' ' + ctxLine + ' —' : ''} ${f.text.value.trim()}`, ts: Date.now() });
+          Store.save();
+        } catch (_) {}
+      };
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!f.text.value.trim()) return UI.toast('اكتب تفاصيل البلاغ أولاً', 'warn');
+        if (f.name.value.trim() || f.phone.value.trim()) {
+          this.st.acct = Object.assign({}, this.st.acct, { name: f.name.value.trim() || (this.st.acct && this.st.acct.name) || '', phone: f.phone.value.trim() || (this.st.acct && this.st.acct.phone) || '', t: Date.now() });
+          await this.saveSt();
+        }
+        saveLocal();
+        if (this.api()) {
+          let postReported = false;
+          if (o.postId && window.Community && Community.st && Community.st.token) {
+            try { const rp = await Community.call('/v1/report', { method: 'POST', body: { post: +o.postId } }); postReported = !!(rp && rp.ok); } catch (_) {}
+          }
+          const fullText = (ctxLine ? ctxLine + '\n' : '') + f.text.value.trim();
+          const r = await this.call('/v1/inbox', { method: 'POST', body: { did: this.st.did, kind: 'bug', name: f.name.value.trim() || 'مستخدم', phone: f.phone.value.trim(), subject: '🚩 ' + f.cat.value, text: fullText, addon: o.addon || '' } });
+          if ((r && r.ok) || postReported) { UI.toast('✅ تم إرسال بلاغك بنجاح إلى لوحة المالك', 'success', 4500); return ov.remove(); }
+          UI.toast('حُفظ البلاغ في السجل المحلي، وتعذّر إرساله للخادم الآن (تحقق من الاتصال)', 'warn', 5000);
+          return ov.remove();
+        }
+        UI.toast('✅ تم حفظ البلاغ في سجلات النظام، ويمكنك أيضاً مشاركته مع المالك', 'success', 4500);
+        ov.remove();
+      });
+      form.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-s]'); if (!b) return;
+        const s = b.dataset.s;
+        if (s === 'x') return ov.remove();
+        if (!f.text.value.trim()) return UI.toast('اكتب تفاصيل البلاغ أولاً', 'warn');
+        saveLocal();
+        const t = mkText();
+        if (s === 'wa') return window.open('https://wa.me/' + String(c.whatsapp).replace(/[^\d]/g, '') + '?text=' + encodeURIComponent(t), '_blank', 'noopener');
+        if (s === 'share') {
+          if (navigator.share) { try { await navigator.share({ text: t }); return ov.remove(); } catch (er) { if (er && er.name === 'AbortError') return; } }
+          try { await navigator.clipboard.writeText(t); UI.toast('نُسخ البلاغ', 'success'); } catch (_) {}
+        }
+      });
+      ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); ov.remove(); } });
+      f.text.focus();
     },
 
     // ---------- لوحة المالك (داخل ترس الإدارة) ----------
@@ -391,9 +541,9 @@
         h.innerHTML = '<p class="muted">⏳ جارٍ التحميل…</p>';
         (async () => { if (!window.Devices) await UI.loadScript('src/devices.js').catch(() => {}); if (!window.Devices) return (h.innerHTML = '<p class="muted">تعذّر تحميل الوحدة</p>'); Devices.render(h, this); })();
       } else if (this.sub === 'inbox') {
-        h.innerHTML = `<p class="muted">طبقة اختيارية: تفاعلات الإعجاب، وعدّاد المستخدمين، وصندوق رسائل مباشر. تحتاج واجهة خلفية مجانية على Cloudflare (خطواتها في <code dir="ltr">tools/worker/README.md</code>). التطبيق يعمل كاملاً بدونها.</p>
+        h.innerHTML = `<p class="muted">طبقة اختيارية: تفاعلات الإعجاب، وعدّاد المستخدمين، وصندوق رسائل وبلاغات مباشر. تحتاج واجهة خلفية مجانية على Cloudflare (خطواتها في <code dir="ltr">tools/worker/README.md</code>). التطبيق يعمل كاملاً بدونها.</p>
           <div class="admin-row"><span class="grow">رابط الواجهة: <code dir="ltr">${E(d.api || 'غير مضبوط')}</code>${(d.apis || []).length ? ' + ' + d.apis.length + ' بديل' : ''}</span></div>
-          <div class="ctl-bar"><button class="btn" data-c="setapi">🌐 رابط الواجهة</button><button class="btn" data-c="setapis">🛟 روابط بديلة</button><button class="btn" data-c="setapikey">🔐 مفتاح المالك</button><button class="btn btn-primary" data-c="loadinbox">🔄 تحديث</button></div><div id="ctl-inbox"><p class="muted">اضغط «تحديث» لجلب الإحصاءات والرسائل.</p></div>`;
+          <div class="ctl-bar"><button class="btn" data-c="setapi">🌐 رابط الواجهة</button><button class="btn" data-c="setapis">🛟 روابط بديلة</button><button class="btn" data-c="setapikey">🔐 مفتاح المالك</button><button class="btn btn-primary" data-c="providers">🧩 مزودو التحقق (SMS / البريد / Google)</button><button class="btn btn-primary" data-c="loadinbox">🔄 تحديث</button></div><div id="ctl-inbox"><p class="muted">اضغط «تحديث» لجلب الإحصاءات والبلاغات والرسائل.</p></div>`;
       } else {
         const p = d.pubset, r = d.retain; h.innerHTML = `<h4>النشر</h4><p class="muted">النشر المباشر يكتب الملف في مستودع الموقع (${E(p.owner)}/${E(p.repo)} فرع ${E(p.branch)}) برمز GitHub محفوظ مشفّراً على جهازك. أو نزّل الملف وارفعه يدوياً إلى <code dir="ltr">${E(p.path)}</code>.</p><div class="ctl-bar"><button class="btn" data-c="pubset">⚙️ إعدادات النشر</button><button class="btn" data-c="settoken">🔐 رمز GitHub</button><button class="btn" data-c="download">⬇️ تنزيل channel.json</button></div>
           <h4>التنظيف التلقائي</h4><p class="muted">الإعلانات والمنشورات تُؤرشف بعد ${+r.archiveDays} يوماً (يبقى العنوان فقط)، وتُحذف من الموقع بعد ${+r.deleteDays} يوماً أو عند انتهاء مدتها. هذا لا يمسّ ما نُزّل على أجهزة المستخدمين. يعمل التنظيف عند كل نشر، وأسبوعياً تلقائياً عبر GitHub Actions.</p><div class="ctl-bar"><button class="btn" data-c="retain">⚙️ مدد الأرشفة والحذف</button><button class="btn" data-c="pruneNow">🧹 نظّف الآن</button></div>`;
@@ -406,6 +556,7 @@
     async act(a, ds) {
       const d = this.draft;
       if (a === 'sub') { this.sub = ds.k; return this.panel(this.pv); }
+      if (a === 'providers') return this.provDialog();
       if (a === 'setapi') {
         const v = await UI.dialog({ title: 'رابط الواجهة الخلفية', message: 'يُنشر مع القناة فيعرفه كل المستخدمين. اتركه فارغاً لإيقافها.', okText: 'حفظ', fields: [{ id: 'u', label: 'الرابط (https://...)', value: d.api || '', maxlength: 200 }], validate: (x) => (!x.u.trim() || /^(https:\/\/[\w.-]+|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?(\/[\w./-]*)?$/.test(x.u.trim()) ? '' : 'رابط https غير صالح') });
         if (!v) return; d.api = v.u.trim().replace(/\/+$/, ''); if (!d.api) delete d.api; await this.saveDraft(); return this.body();
@@ -423,14 +574,15 @@
       if (a === 'loadinbox' || a === 'delmsg') {
         const box = document.getElementById('ctl-inbox'); if (!box) return;
         let key = null; try { const k = await Sync.deviceKey(false), sv = await Store.get(K_APIK); if (k && sv) key = await Sec.open(k, sv); } catch (_) { /* لا شيء */ }
-        const base = d.api; if (!base || !key) return UI.toast('اضبط رابط الواجهة ومفتاح المالك أولاً', 'warn');
+        const base = d.api || this.api(); if (!base || !key) return UI.toast('اضبط رابط الواجهة ومفتاح المالك أولاً', 'warn');
         if (a === 'delmsg') { await this.call('/v1/inbox/' + encodeURIComponent(ds.id), { method: 'DELETE', base, key }); }
         const [st, ib] = await Promise.all([this.call('/v1/admin/stats', { base, key }), this.call('/v1/inbox', { base, key })]);
         if (!st || !ib) { box.innerHTML = '<p class="muted">تعذّر الاتصال أو المفتاح غير صحيح.</p>'; return; }
         const days = Object.entries(st.newByDay || {}).sort().slice(-7);
-        box.innerHTML = `<div class="ctl-stats"><div><b>${st.users}</b><span>مستخدم</span></div><div><b>${st.online}</b><span>متصل الآن</span></div><div><b>${st.reactions}</b><span>تفاعل</span></div><div><b>${st.inbox}</b><span>رسالة</span></div></div>` +
+        const kindLabel = (k) => k === 'bug' ? '🚩 بلاغ' : k === 'inq' ? '💬 استفسار' : k === 'req' ? '📋 طلب' : k === 'post' ? '📝 نشر' : k === 'sub' ? '🔑 اشتراك' : k;
+        box.innerHTML = `<div class="ctl-stats"><div><b>${st.users}</b><span>مستخدم</span></div><div><b>${st.online}</b><span>متصل الآن</span></div><div><b>${st.reactions}</b><span>تفاعل</span></div><div><b>${st.inbox}</b><span>رسالة وبلاغ</span></div></div>` +
           (days.length ? `<p class="muted sm">جدد آخر أيام: ${days.map(([dd, n]) => dd.slice(5) + '=' + n).join('، ')}</p>` : '') +
-          '<h4>الرسائل</h4>' + (ib.items.length ? ib.items.map((m) => `<div class="ctl-card"><header><strong>${E(m.name || 'بلا اسم')}</strong> <span class="badge">${E(m.kind)}</span>${m.addon ? ` <span class="badge">${E(m.addon)}</span>` : ''}<small>${fmt(m.ts)}</small></header><p><b>${E(m.subject || '')}</b>\n${E(m.text)}</p><footer>${m.phone ? `<a class="btn btn-sm" href="https://wa.me/${E(String(m.phone).replace(/[^\d]/g, ''))}" target="_blank" rel="noopener noreferrer">رد واتساب ${E(m.phone)}</a>` : ''}<button class="btn btn-sm btn-danger" data-c="delmsg" data-id="${m.id}">🗑</button></footer></div>`).join('') : '<p class="muted">لا توجد رسائل.</p>');
+          '<h4>البلاغات والرسائل الواردة</h4>' + (ib.items.length ? ib.items.map((m) => `<div class="ctl-card${m.kind === 'bug' ? ' lv-warn' : ''}"><header><strong>${E(m.name || 'بلا اسم')}</strong> <span class="badge">${E(kindLabel(m.kind))}</span>${m.addon ? ` <span class="badge">${E(m.addon)}</span>` : ''}<small>${fmt(m.ts)}</small></header><p><b>${E(m.subject || '')}</b>\n${E(m.text)}</p><footer>${m.phone ? `<a class="btn btn-sm" href="https://wa.me/${E(String(m.phone).replace(/[^\d]/g, ''))}" target="_blank" rel="noopener noreferrer">رد واتساب ${E(m.phone)}</a>` : ''}<button class="btn btn-sm btn-danger" data-c="delmsg" data-id="${m.id}" aria-label="حذف الرسالة" title="حذف الرسالة">🗑</button></footer></div>`).join('') : '<p class="muted">لا توجد رسائل أو بلاغات.</p>');
         return;
       }
       if (a === 'publish') return this.publish();
@@ -651,6 +803,328 @@
       if (!v.t.trim()) { await Store.del(K_TOK); return UI.toast('حُذف الرمز', 'success'); }
       if (!/^[\w-]{20,255}$/.test(v.t.trim())) return UI.toast('صيغة الرمز غير صحيحة', 'error');
       try { const k = await Sync.deviceKey(true); if (!k) return UI.toast('التخزين المشفّر غير متاح في هذا المتصفح', 'error'); await Store.set(K_TOK, await Sec.seal(k, v.t.trim())); UI.toast('تم حفظ الرمز مشفّراً', 'success'); } catch (_) { UI.toast('تعذّر الحفظ', 'error'); }
+    },
+    async loadLocalProv() {
+      try { const k = await Sync.deviceKey(false), sv = await Store.get(K_PROV); if (k && sv) return JSON.parse(await Sec.open(k, sv)); } catch (_) { /* لا شيء */ }
+      return null;
+    },
+    async saveLocalProv(cfg) {
+      const k = await Sync.deviceKey(true);
+      if (!k) return false;
+      await Store.set(K_PROV, await Sec.seal(k, JSON.stringify(cfg)));
+      return true;
+    },
+    async syncPendingProviders() {
+      try {
+        const base = (this.draft && this.draft.api) || this.api();
+        if (!base) return false;
+        const lp = await this.loadLocalProv();
+        if (!lp || !lp.pendSync) return false;
+        const key = await this.ownerKeyApi();
+        if (!key) return false;
+        const x = await this.fetchApi('/v1/admin/providers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+          body: JSON.stringify({ email: lp.email, sms: lp.sms, google: lp.google }),
+        }, 8000, base);
+        const res = x && x.r.ok ? await x.r.json().catch(() => null) : null;
+        if (!res || !res.ok) return false;
+        lp.pendSync = false;
+        lp.syncedAt = Date.now();
+        await this.saveLocalProv(lp);
+        if (window.Community) Community._prov = { email: !!(res.email && res.email.ready), sms: !!(res.sms && res.sms.ready), google: !!(res.google && res.google.ready), googleClientId: (res.google && res.google.ready && res.google.clientId) || '' };
+        return true;
+      } catch (_) { return false; }
+    },
+    /** إعدادات مزودي التحقق الديناميكية للمالك (SMS / البريد الإلكتروني / Google) دون تعديل الكود */
+    async provDialog() {
+      const base = (this.draft && this.draft.api) || this.api() || '';
+      let key = await this.ownerKeyApi();
+      const local = (await this.loadLocalProv()) || {};
+      const em0 = local.email || {}, sm0 = local.sms || {}, gg0 = local.google || { clientId: (this.ch && this.ch.gdriveClient) || '' };
+      const srvHas = { eKey: false, eAuth: false, sTok: false, sAuth: false, envMail: false };
+      const dirty = new Set(), manualToggle = new Set();
+      const orig = typeof location !== 'undefined' && /^https?:\/\//.test(location.origin || '') ? location.origin : '';
+
+      const root = document.getElementById('dialog-root'), ov = document.createElement('div'); ov.className = 'dialog-overlay';
+      ov.innerHTML = `<form class="dialog" role="dialog" aria-modal="true" aria-label="إعدادات مزودي التحقق" style="max-width:560px;max-height:92dvh;overflow:auto">
+        <h3>🧩 إعدادات مزودي التحقق للمالك</h3>
+        <p class="muted sm">أدخل مفاتيح الخدمات أدناه ثم اضغط «حفظ وتفعيل» فتعمل فوراً للجميع. عند لصق أي مفتاح يتفعّل خياره تلقائياً.</p>
+        <div class="ctl-card" id="prov-net" role="status" style="margin:8px 0"></div>
+
+        <div class="prov-sec">
+          <h4><span>📧 البريد الإلكتروني (رمز 6 أرقام)</span><span class="badge" data-pb="e">⚪ غير مفعل</span></h4>
+          <p class="muted sm">من <b>resend.com ← API Keys</b> أنشئ مفتاحاً (يبدأ بـ <code dir="ltr">re_</code>) وبريد المرسل (مثل <code dir="ltr">onboarding@resend.dev</code> للتجربة أو بريد نطاقك)، أو اربط Webhook HTTPS.</p>
+          <label class="comm-ddi"><input type="checkbox" name="e_on"${em0.on ? ' checked' : ''}> <span>تفعيل التحقق عبر البريد الإلكتروني</span></label>
+          <label class="lbl">طريقة الإرسال</label>
+          <select class="field" name="e_mode"><option value="resend"${em0.mode === 'webhook' ? '' : ' selected'}>Resend API (مباشر)</option><option value="webhook"${em0.mode === 'webhook' ? ' selected' : ''}>Webhook / بوابة HTTPS مخصصة</option></select>
+          <label class="lbl">بريد المرسل (From)</label>
+          <input class="field" name="e_from" dir="ltr" maxlength="120" placeholder="Alaisai Pro <noreply@yourdomain.com>" value="${E(em0.from || '')}">
+          <div data-eb="resend"${em0.mode === 'webhook' ? ' hidden' : ''}>
+            <label class="lbl">مفتاح Resend API Key <span data-sh="eKey"></span></label>
+            <input class="field" name="e_key" type="password" dir="ltr" maxlength="300" autocomplete="off" placeholder="${em0.apiKey ? '•••••••• (محفوظ — اتركه فارغاً للإبقاء)' : 're_xxxxxxxxx'}">
+          </div>
+          <div data-eb="webhook"${em0.mode === 'webhook' ? '' : ' hidden'}>
+            <label class="lbl">رابط Webhook البريد (HTTPS)</label>
+            <input class="field" name="e_url" dir="ltr" maxlength="300" placeholder="https://example.com/send-email" value="${E(em0.url || '')}">
+            <label class="lbl">ترويسة التفويض Authorization <span data-sh="eAuth"></span></label>
+            <input class="field" name="e_auth" type="password" dir="ltr" maxlength="300" autocomplete="off" placeholder="${em0.authHeader ? '•••••••• (محفوظ — اتركه فارغاً للإبقاء)' : 'Bearer xxx (اختياري)'}">
+          </div>
+        </div>
+
+        <div class="prov-sec">
+          <h4><span>📱 الرسائل النصية SMS (رمز 6 أرقام)</span><span class="badge" data-pb="s">⚪ غير مفعل</span></h4>
+          <p class="muted sm">من لوحة <b>Twilio</b> (<code dir="ltr">console.twilio.com</code>) انسخ Account SID (يبدأ بـ <code dir="ltr">AC</code>) وAuth Token ورقم المرسل، أو استخدم بوابة SMS عبر Webhook HTTPS.</p>
+          <label class="comm-ddi"><input type="checkbox" name="s_on"${sm0.on ? ' checked' : ''}> <span>تفعيل التحقق عبر الرسائل النصية (SMS)</span></label>
+          <label class="lbl">مزود SMS</label>
+          <select class="field" name="s_mode"><option value="twilio"${sm0.mode === 'webhook' ? '' : ' selected'}>Twilio SMS API</option><option value="webhook"${sm0.mode === 'webhook' ? ' selected' : ''}>بوابة SMS / Webhook HTTPS</option></select>
+          <label class="lbl">رقم أو اسم المرسل (From)</label>
+          <input class="field" name="s_from" dir="ltr" maxlength="40" placeholder="+1234567890 أو AlaisaiPro" value="${E(sm0.from || '')}">
+          <div data-sb="twilio"${sm0.mode === 'webhook' ? ' hidden' : ''}>
+            <label class="lbl">Twilio Account SID</label>
+            <input class="field" name="s_sid" dir="ltr" maxlength="120" placeholder="ACxxxxxxxxxxxxxxxx" value="${E(sm0.accountSid || '')}">
+            <label class="lbl">Twilio Auth Token <span data-sh="sTok"></span></label>
+            <input class="field" name="s_tok" type="password" dir="ltr" maxlength="300" autocomplete="off" placeholder="${sm0.authToken ? '•••••••• (محفوظ — اتركه فارغاً للإبقاء)' : 'أدخل Auth Token'}">
+          </div>
+          <div data-sb="webhook"${sm0.mode === 'webhook' ? '' : ' hidden'}>
+            <label class="lbl">رابط Webhook SMS (HTTPS)</label>
+            <input class="field" name="s_url" dir="ltr" maxlength="300" placeholder="https://example.com/send-sms" value="${E(sm0.url || '')}">
+            <label class="lbl">ترويسة التفويض Authorization <span data-sh="sAuth"></span></label>
+            <input class="field" name="s_auth" type="password" dir="ltr" maxlength="300" autocomplete="off" placeholder="${sm0.authHeader ? '•••••••• (محفوظ — اتركه فارغاً للإبقاء)' : 'Bearer xxx (اختياري)'}">
+          </div>
+        </div>
+
+        <div class="prov-sec">
+          <h4><span>🌐 حساب Google (دخول وتحقق)</span><span class="badge" data-pb="g">⚪ غير مفعل</span></h4>
+          <p class="muted sm">من <b>Google Cloud Console ← Credentials</b> أنشئ <b>OAuth 2.0 Client ID (Web application)</b>${orig ? ` وأضف النطاق التالي في <b dir="ltr">Authorized JavaScript origins</b>: <code dir="ltr">${E(orig)}</code> <button type="button" class="btn btn-sm" data-copy-orig>📋 نسخ النطاق</button>` : ''}.</p>
+          <label class="comm-ddi"><input type="checkbox" name="g_on"${gg0.on ? ' checked' : ''}> <span>تفعيل تسجيل الدخول والتحقق بحساب Google</span></label>
+          <label class="lbl">Google OAuth Client ID</label>
+          <input class="field" name="g_cid" dir="ltr" maxlength="200" placeholder="1234567890-abc.apps.googleusercontent.com" value="${E(gg0.clientId || '')}">
+        </div>
+
+        <div class="dialog-err" role="alert"></div>
+        <div class="dialog-actions">
+          <button type="submit" class="btn btn-primary">💾 حفظ وتفعيل تلقائي</button>
+          <button type="button" class="btn" data-px="x">إغلاق</button>
+        </div>
+      </form>`;
+      root.appendChild(ov);
+      const form = ov.querySelector('form'), f = form.elements, netBox = ov.querySelector('#prov-net');
+      const setSavedTag = (k, yes) => {
+        const s = ov.querySelector(`[data-sh="${k}"]`);
+        if (s) s.innerHTML = yes ? '<span class="badge">محفوظ</span>' : '';
+      };
+      const hasEKey = () => !!(f.e_key.value.trim() || srvHas.eKey || em0.apiKey);
+      const hasEAuth = () => !!(f.e_auth.value.trim() || srvHas.eAuth || em0.authHeader);
+      const hasSTok = () => !!(f.s_tok.value.trim() || srvHas.sTok || sm0.authToken);
+      const hasSAuth = () => !!(f.s_auth.value.trim() || srvHas.sAuth || sm0.authHeader);
+
+      const syncMode = () => {
+        ov.querySelectorAll('[data-eb]').forEach((el) => { el.hidden = el.dataset.eb !== f.e_mode.value; });
+        ov.querySelectorAll('[data-sb]').forEach((el) => { el.hidden = el.dataset.sb !== f.s_mode.value; });
+      };
+      const refreshBadges = () => {
+        setSavedTag('eKey', hasEKey());
+        setSavedTag('eAuth', hasEAuth());
+        setSavedTag('sTok', hasSTok());
+        setSavedTag('sAuth', hasSAuth());
+        const eOk = f.e_on.checked && (f.e_mode.value === 'webhook' ? /^https:\/\/[^\s"'<>]{4,300}$/.test(f.e_url.value.trim()) : (hasEKey() && !!f.e_from.value.trim()));
+        const sOk = f.s_on.checked && (f.s_mode.value === 'webhook' ? /^https:\/\/[^\s"'<>]{4,300}$/.test(f.s_url.value.trim()) : (!!f.s_sid.value.trim() && hasSTok() && !!f.s_from.value.trim()));
+        const gOk = f.g_on.checked && !!f.g_cid.value.trim();
+        const pb = (k, on, ok) => {
+          const b = ov.querySelector(`[data-pb="${k}"]`);
+          if (b) b.textContent = ok ? '✅ جاهز ومفعل' : on ? '⚠️ أكمل الحقول' : '⚪ غير مفعل';
+        };
+        pb('e', f.e_on.checked, eOk);
+        pb('s', f.s_on.checked, sOk);
+        pb('g', f.g_on.checked, gOk);
+      };
+      const autoCheck = (name) => {
+        if (name === 'e_key' || name === 'e_url') {
+          if (!manualToggle.has('e') && f[name].value.trim()) f.e_on.checked = true;
+        } else if (name === 's_sid' || name === 's_tok' || name === 's_url') {
+          if (!manualToggle.has('s') && f[name].value.trim()) f.s_on.checked = true;
+        } else if (name === 'g_cid') {
+          if (!manualToggle.has('g') && f.g_cid.value.trim()) f.g_on.checked = true;
+        }
+      };
+
+      const renderBanner = (cls, html) => {
+        netBox.className = 'ctl-card ' + (cls || '');
+        netBox.innerHTML = html;
+        const kb = netBox.querySelector('[data-prov-key]');
+        if (kb) kb.onclick = async () => {
+          if (await this.ownerUnlock()) {
+            key = await this.ownerKeyApi();
+            probeServer();
+          }
+        };
+      };
+
+      const probeServer = async () => {
+        if (!base) {
+          renderBanner('v-warn', '<strong>💾 وضع الحفظ المحلي</strong><p class="sm">رابط الواجهة الخلفية غير مضبوط بعد. احفظ مفاتيحك مشفّرة هنا وسيتفعّل الإرسال تلقائياً فور ضبط رابط الخادم.</p>');
+          return;
+        }
+        if (!key) {
+          renderBanner('v-warn', '<strong>🔐 مفتاح المالك غير مفعّل</strong><p class="sm">يمكنك تعبئة الحقول وحفظها محلياً الآن، أو إدخال مفتاح المالك للمزامنة الفورية مع الخادم.</p><button type="button" class="btn btn-sm btn-primary" data-prov-key>🔑 إدخال مفتاح المالك</button>');
+          return;
+        }
+        renderBanner('', '<p class="muted sm">⏳ جارٍ التحقق من الاتصال بالخادم ومزامنة الحقول…</p>');
+        const x = await this.fetchApi('/v1/admin/providers', { headers: { Authorization: 'Bearer ' + key } }, 8000, base);
+        if (!ov.isConnected) return;
+        if (!x) {
+          renderBanner('v-warn', '<strong>🌐 تعذّر الوصول للخادم حالياً</strong><p class="sm">تحقق من الإنترنت أو أعد المحاولة. ستُحفظ مفاتيحك مشفّرة على الجهاز وتُزامَن تلقائياً عند توفر الاتصال.</p>');
+          return;
+        }
+        if (x.r.status === 401 || x.r.status === 403) {
+          renderBanner('danger', '<strong>🔐 مفتاح المالك غير مطابق للخادم</strong><p class="sm">تأكد من أن المفتاح المحفوظ يطابق <code dir="ltr">OWNER_KEY</code> في Cloudflare Worker.</p><button type="button" class="btn btn-sm btn-primary" data-prov-key>🔑 تحديث مفتاح المالك</button>');
+          return;
+        }
+        if (x.r.status === 404) {
+          renderBanner('v-warn', '<strong>ℹ️ الخادم النشط يحتاج تحديث <code dir="ltr">worker.js</code></strong><p class="sm">مسار مزودي التحقق الديناميكي غير منشور على الخادم بعد. يمكنك إدخال مفاتيحك وحفظها مشفّرة الآن، وبمجرد نشر أحدث ملف <code dir="ltr">tools/worker/worker.js</code> على Cloudflare ستصلها وتعمل تلقائياً.</p>');
+          return;
+        }
+        const pv = await x.r.json().catch(() => null);
+        if (!x.r.ok || !pv) {
+          renderBanner('v-warn', `<strong>⚠️ استجابة غير متوقعة من الخادم (${x.r.status})</strong><p class="sm">يمكنك تعديل الحقول وحفظها محلياً ثم إعادة المحاولة.</p>`);
+          return;
+        }
+        const em = pv.email || {}, sm = pv.sms || {}, gg = pv.google || {};
+        srvHas.eKey = !!em.hasKey; srvHas.eAuth = !!em.hasAuth;
+        srvHas.sTok = !!sm.hasToken; srvHas.sAuth = !!sm.hasAuth;
+        srvHas.envMail = !!pv.envMail;
+        const setIfClean = (name, val, isBool) => {
+          if (dirty.has(name)) return;
+          if (isBool) f[name].checked = !!val;
+          else if (val !== undefined && val !== null && val !== '') f[name].value = val;
+        };
+        if (!manualToggle.has('e')) setIfClean('e_on', em.on, true);
+        setIfClean('e_mode', em.mode || 'resend');
+        setIfClean('e_from', em.from);
+        setIfClean('e_url', em.url);
+        if (!manualToggle.has('s')) setIfClean('s_on', sm.on, true);
+        setIfClean('s_mode', sm.mode || 'twilio');
+        setIfClean('s_from', sm.from);
+        setIfClean('s_sid', sm.accountSid);
+        setIfClean('s_url', sm.url);
+        if (!manualToggle.has('g')) setIfClean('g_on', gg.on, true);
+        setIfClean('g_cid', gg.clientId);
+        syncMode();
+        refreshBadges();
+        renderBanner('v-ok', `<strong>✅ متصل بالخادم</strong><p class="sm">أدخل أو حدّث أي مفتاح ثم اضغط «حفظ وتفعيل تلقائي» ليصبح جاهزاً لجميع المستخدمين فوراً.${local.pendSync ? ' (لديك إعدادات محلية جاهزة للمزامنة)' : ''}</p>`);
+      };
+
+      form.addEventListener('input', (e) => {
+        const t = e.target; if (!t || !t.name) return;
+        dirty.add(t.name);
+        autoCheck(t.name);
+        refreshBadges();
+      });
+      form.addEventListener('change', (e) => {
+        const t = e.target; if (!t || !t.name) return;
+        dirty.add(t.name);
+        if (t.name === 'e_on') manualToggle.add('e');
+        if (t.name === 's_on') manualToggle.add('s');
+        if (t.name === 'g_on') manualToggle.add('g');
+        syncMode();
+        refreshBadges();
+      });
+      const copyBtn = ov.querySelector('[data-copy-orig]');
+      if (copyBtn) copyBtn.onclick = async () => { try { await navigator.clipboard.writeText(orig); UI.toast('تم نسخ النطاق', 'success'); } catch (_) { this.share(orig); } };
+      form.querySelector('[data-px=x]').onclick = () => ov.remove();
+      ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); ov.remove(); } });
+
+      syncMode();
+      refreshBadges();
+      probeServer();
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const errEl = form.querySelector('.dialog-err'); errEl.textContent = '';
+        const fail = (msg, el) => { errEl.textContent = msg; if (el && el.focus) el.focus(); };
+        if (f.e_on.checked) {
+          if (f.e_mode.value === 'webhook') {
+            if (!/^https:\/\/[^\s"'<>]{4,300}$/.test(f.e_url.value.trim())) return fail('أدخل رابط Webhook صحيح يبدأ بـ https:// لتفعيل البريد الإلكتروني', f.e_url);
+          } else {
+            if (!hasEKey()) return fail('أدخل مفتاح Resend API Key (يبدأ بـ re_) لتفعيل البريد الإلكتروني', f.e_key);
+            if (!f.e_from.value.trim()) return fail('أدخل بريد المرسل (From)، مثل: onboarding@resend.dev', f.e_from);
+          }
+        }
+        if (f.s_on.checked) {
+          if (f.s_mode.value === 'webhook') {
+            if (!/^https:\/\/[^\s"'<>]{4,300}$/.test(f.s_url.value.trim())) return fail('أدخل رابط Webhook صحيح يبدأ بـ https:// لتفعيل SMS', f.s_url);
+          } else {
+            if (!f.s_sid.value.trim()) return fail('أدخل Twilio Account SID لتفعيل الرسائل النصية', f.s_sid);
+            if (!hasSTok()) return fail('أدخل Twilio Auth Token لتفعيل الرسائل النصية', f.s_tok);
+            if (!f.s_from.value.trim()) return fail('أدخل رقم أو اسم المرسل (From) لتفعيل الرسائل النصية', f.s_from);
+          }
+        }
+        if (f.g_on.checked && !f.g_cid.value.trim()) return fail('أدخل Google OAuth Client ID لتفعيل الدخول بحساب Google', f.g_cid);
+
+        const nextKey = f.e_key.value.trim() || em0.apiKey || '';
+        const nextEAuth = f.e_auth.value.trim() || em0.authHeader || '';
+        const nextTok = f.s_tok.value.trim() || sm0.authToken || '';
+        const nextSAuth = f.s_auth.value.trim() || sm0.authHeader || '';
+        const payload = {
+          email: {
+            on: !!f.e_on.checked,
+            mode: f.e_mode.value,
+            from: f.e_from.value.trim(),
+            url: f.e_url.value.trim(),
+            ...(f.e_key.value.trim() ? { apiKey: f.e_key.value.trim() } : (!srvHas.eKey && em0.apiKey ? { apiKey: em0.apiKey } : {})),
+            ...(f.e_auth.value.trim() ? { authHeader: f.e_auth.value.trim() } : (!srvHas.eAuth && em0.authHeader ? { authHeader: em0.authHeader } : {})),
+          },
+          sms: {
+            on: !!f.s_on.checked,
+            mode: f.s_mode.value,
+            accountSid: f.s_sid.value.trim(),
+            from: f.s_from.value.trim(),
+            url: f.s_url.value.trim(),
+            ...(f.s_tok.value.trim() ? { authToken: f.s_tok.value.trim() } : (!srvHas.sTok && sm0.authToken ? { authToken: sm0.authToken } : {})),
+            ...(f.s_auth.value.trim() ? { authHeader: f.s_auth.value.trim() } : (!srvHas.sAuth && sm0.authHeader ? { authHeader: sm0.authHeader } : {})),
+          },
+          google: {
+            on: !!f.g_on.checked,
+            clientId: f.g_cid.value.trim(),
+          },
+        };
+        const localCfg = {
+          email: Object.assign({}, payload.email, nextKey ? { apiKey: nextKey } : {}, nextEAuth ? { authHeader: nextEAuth } : {}),
+          sms: Object.assign({}, payload.sms, nextTok ? { authToken: nextTok } : {}, nextSAuth ? { authHeader: nextSAuth } : {}),
+          google: payload.google,
+          pendSync: true,
+          savedAt: Date.now(),
+        };
+        try { await this.saveLocalProv(localCfg); } catch (_) { /* لا شيء */ }
+
+        if (base && key) {
+          const x = await this.fetchApi('/v1/admin/providers', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+            body: JSON.stringify(payload),
+          }, 10000, base);
+          const res = x ? await x.r.json().catch(() => null) : null;
+          if (x && x.r.ok && res && res.ok) {
+            localCfg.pendSync = false;
+            try { await this.saveLocalProv(localCfg); } catch (_) { /* لا شيء */ }
+            if (window.Community) Community._prov = { email: !!(res.email && res.email.ready), sms: !!(res.sms && res.sms.ready), google: !!(res.google && res.google.ready), googleClientId: (res.google && res.google.ready && res.google.clientId) || '' };
+            UI.toast('✅ تم حفظ إعدادات مزودي التحقق وتفعيلها تلقائياً', 'success', 5000);
+            ov.remove();
+            return;
+          }
+          if (x && (x.r.status === 401 || x.r.status === 403)) {
+            errEl.textContent = 'حُفظت الحقول مشفّرة على جهازك، لكن مفتاح المالك لا يطابق الخادم (OWNER_KEY). حدّث المفتاح بالأعلى ثم أعد الحفظ.';
+            return;
+          }
+          if (x && x.r.status === 400 && res && res.error) {
+            errEl.textContent = res.error;
+            return;
+          }
+        }
+        UI.toast('💾 حُفظت الإعدادات مشفّرة على جهازك وستُفعَّل على الخادم تلقائياً بمجرد توفره/تحديثه', 'success', 6000);
+        ov.remove();
+      });
     },
     save(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); },
     pick(accept) { return new Promise((res) => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.onchange = () => res(i.files[0] || null); i.click(); }); },

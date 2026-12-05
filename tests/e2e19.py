@@ -41,7 +41,7 @@ try:
     a.evaluate("ClaudeAI.close()")
     # ---------- جهاز ثانٍ: تحقق
     c2=newctx(br); b=c2.new_page(); opencomm(b); b.click('.comm-tab[data-v=me]'); b.fill('input[name=ident]','huda@x.com'); b.fill('input[name=password]','secret-pass-1'); b.click('.comm-form button[type=submit]'); b.wait_for_selector('form[data-f=verify]', timeout=10000)
-    check('جهاز جديد: شاشة التحقق بالنص المطلوب', 'يبدو أنك تحاول الدخول إلى حسابك من جهاز آخر' in b.inner_text('#comm-body') and 'هدى' in b.inner_text('#comm-body'))
+    check('جهاز جديد: شاشة التحقق بالنص المطلوب', 'تحاول الدخول من' in b.inner_text('#comm-body') and 'هدى' in b.inner_text('#comm-body'))
     b.fill('input[name=code]','123456'); b.click('form[data-f=verify] button[type=submit]'); b.wait_for_timeout(800); check('رمز خاطئ لا يدخل', b.locator('form[data-f=verify]').count()==1)
     # الجهاز الموثوق يوافق
     a.evaluate("Community.close()"); opencomm(a); a.wait_for_selector('.dialog-overlay', timeout=20000)
