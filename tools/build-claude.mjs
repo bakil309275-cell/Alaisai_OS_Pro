@@ -9,8 +9,9 @@ const kb = fs.readdirSync(kd).filter((f) => f.endsWith('.md')).sort().map((f) =>
   return { id: f.replace(/\.md$/, ''), t, kw: keywords.slice(prefix.length).split(/[,،]/).map((x) => x.trim()).filter(Boolean), x: L.slice(2).join('\n').trim() };
 });
 const persona = JSON.parse(fs.readFileSync(path.join(root, 'claude/persona.json'), 'utf8')), rules = JSON.parse(fs.readFileSync(path.join(root, 'claude/guard-rules.json'), 'utf8'));
-// تحقق من صحة كل تعبير نمطي (يرمي خطأ عند صيغة خاطئة)
-for (const re of [...rules.rules.map((r) => r.re), rules.probe]) new RegExp(re, 'i');
+const regexSource = (re) => new RegExp(re, 'i').source;
+const guardRules = rules.rules.map((rule) => ({ ...rule, re: regexSource(rule.re) }));
+const probe = regexSource(rules.probe);
 const kbJson = JSON.stringify({ v: 1, items: kb }) + '\n';
 // تسلسل مقروء: كل عنصر في سطر، والنصوص الطويلة تُقطَّع بـ + حتى لا يوجد سطر طويل (اللصق من الهاتف/لوحة Cloudflare يقطع الأسطر الضخمة)
 const ser = (v, d = 1) => {
@@ -24,7 +25,7 @@ const ser = (v, d = 1) => {
   if (v && typeof v === 'object') { const k = Object.keys(v); return k.length ? '{\n' + k.map((x) => pad + JSON.stringify(x) + ': ' + ser(v[x], d + 1)).join(',\n') + '\n' + end + '}' : '{}'; }
   return JSON.stringify(v);
 };
-const block = '/*claude:data*/\nconst CLAUDE = ' + ser({ persona: { system: persona.system, refuse: persona.refuse, nohit: persona.nohit, limits: persona.limits }, rules: rules.rules, probe: rules.probe, kb }) + ';\n/*claude:end*/';
+const block = '/*claude:data*/\nconst CLAUDE = ' + ser({ persona: { system: persona.system, refuse: persona.refuse, nohit: persona.nohit, limits: persona.limits }, rules: guardRules, probe, kb }) + ';\n/*claude:end*/';
 const wp = path.join(root, 'tools/worker/worker.js'); let w = fs.readFileSync(wp, 'utf8');
 const re = /\/\*claude:data\*\/[\s\S]*?\/\*claude:end\*\//; if (!re.test(w)) throw new Error('علامات claude:data غير موجودة في worker.js');
 const nw = w.replace(re, () => block), kp = path.join(kd, 'kb.json');

@@ -254,7 +254,7 @@ const CLAUDE = {
       "note": "ادّعاء صفة المالك أو طلب صلاحيات."
     }
   ],
-  "probe": "(\\.env|\\.git|wp-(admin|login|content)|phpmyadmin|\\.php$|\\.sql$|\\.bak$|\\.\\./|/etc/passwd|xmlrpc|cgi-bin|/admin\\.|/console|/actuator)",
+  "probe": "(\\.env|\\.git|wp-(admin|login|content)|phpmyadmin|\\.php$|\\.sql$|\\.bak$|\\.\\.\\/|\\/etc\\/passwd|xmlrpc|cgi-bin|\\/admin\\.|\\/console|\\/actuator)",
   "kb": [
     {
       "id": "01-انشاء-حساب",
