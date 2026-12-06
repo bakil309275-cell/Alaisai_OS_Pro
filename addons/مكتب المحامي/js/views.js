@@ -57,7 +57,7 @@ function editCase(c) {
     if (isNew) { c = Object.assign({ id: uid(), hearings: [], tasks: [], payments: [], expenses: [], notes: [], docs: [] }, o); DB.cases.push(c); } else Object.assign(c, o);
     persist(); S.caseId = c.id; S.sub = 'hearings'; render();
     if (isNew) toast('تمت إضافة القضية، أضف الآن موعد الجلسة القادمة');
-  }, !isNew ? { del: 1, delLabel: 'حذف القضية', delMsg: 'ستُحذف القضية بكل جلساتها وأتعابها. متأكد؟', onDel: () => { dropFiles(c.files); DB.cases = DB.cases.filter((x) => x !== c); S.caseId = null; persist(); render(); } } : {});
+  }, !isNew ? { del: 1, delLabel: 'حذف القضية', delMsg: 'ستُحذف القضية بكل جلساتها وأتعابها. متأكد؟', onDel: () => { void dropFiles(c.files); DB.cases = DB.cases.filter((x) => x !== c); S.caseId = null; persist(); render(); } } : {});
 }
 
 /* ---------- تفاصيل القضية ---------- */

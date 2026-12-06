@@ -72,14 +72,17 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (e) => {
   // نقبل الرسالة من صفحات هذا الأصل فقط
-  let ok = false; try { ok = !!(e.source && e.source.url && new URL(e.source.url).origin === self.location.origin); } catch (_) { ok = false; }
-  if (ok && e.data === 'SKIP_WAITING') self.skipWaiting();
+  if (e.origin !== self.location.origin || e.source?.type !== 'window') return;
+  if (e.data === 'SKIP_WAITING') e.waitUntil(self.skipWaiting());
 });
 
-async function staleWhileRevalidate(req, cacheName) {
-  const cache = await caches.open(cacheName);
+async function staleWhileRevalidate(event, cacheName) {
+  const req = event.request, cache = await caches.open(cacheName);
   const hit = await cache.match(req);
-  const net = fetch(req).then((res) => { if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone()).catch(() => {}); return res; }).catch(() => null);
+  const net = fetch(req).catch(() => null);
+  event.waitUntil(net.then((res) => {
+    if (res && (res.ok || res.type === 'opaque')) return cache.put(req, res.clone());
+  }).catch(() => {}));
   return hit || (await net) || Response.error();
 }
 
@@ -99,7 +102,7 @@ self.addEventListener('fetch', (event) => {
       }
       const o = await caches.open('alaisai-ota'), p = req.mode === 'navigate' ? new Request(new URL('./', location.origin + '/')) : req;
       const hit = await o.match(p, { ignoreSearch: true }); if (hit) return hit;
-      return req.mode === 'navigate' ? fetch(req) : staleWhileRevalidate(req, CACHE);
+      return req.mode === 'navigate' ? fetch(req) : staleWhileRevalidate(event, CACHE);
     })());
     return;
   }
@@ -123,7 +126,7 @@ self.addEventListener('fetch', (event) => {
     })());
     return;
   }
-  event.respondWith(staleWhileRevalidate(req, CACHE));
+  event.respondWith(staleWhileRevalidate(event, CACHE));
 });
 
 // ---------- تنبيهات الإعلانات (بلا خادم): مزامنة دورية في الخلفية على أندرويد للتطبيق المثبّت ----------

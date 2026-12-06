@@ -6,7 +6,7 @@ const isImg = (t) => /^image\//.test(t || '');
 const urls = [];
 const mkUrl = (blob) => { const u = URL.createObjectURL(blob); urls.push(u); return u; };
 function freeUrls() { while (urls.length) URL.revokeObjectURL(urls.pop()); }
-function fileIcon(t, name) { return isImg(t) ? 'doc' : /pdf/.test(t) ? 'doc' : 'doc'; }
+
 const kindOf = (f) => (isImg(f.type) ? 'صورة' : /pdf/.test(f.type) ? 'PDF' : (f.name.split('.').pop() || 'ملف').slice(0, 5).toUpperCase());
 
 function filesPane(owner, label, kind) {
@@ -41,7 +41,7 @@ async function onPicked(files) {
   if (ok) { persist(); render(); }
   toast(ok ? 'أُضيف ' + ok + (ok > 1 ? ' ملفات' : ' ملف') + (bad ? '، وتعذّر: ' + bad : '') : bad || 'لم يُختر شيء');
 }
-async function saveBlob(blob, name) { const a = document.createElement('a'); a.href = mkUrl(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+function saveBlob(blob, name) { const a = document.createElement('a'); a.href = mkUrl(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
 async function shareBlob(blob, name, text) {
   try { const f = new File([blob], name, { type: blob.type }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: name, text: text || '' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   saveBlob(blob, name); toast('المشاركة المباشرة غير متاحة هنا، نُزّل الملف لترسله');
@@ -85,11 +85,21 @@ function vLib() {
     (L.items.length ? `<div class="bar"><label class="search">${ic('search')}<input id="lq" type="search" placeholder="ابحث في المكتبة" value="${E(Lib.q)}" autocomplete="off"></label></div><div class="chips"><button class="chip${Lib.sec === 'all' ? ' on' : ''}" data-act="libSec" data-k="all">الكل</button>${L.sections.map((s) => `<button class="chip${Lib.sec === s.id ? ' on' : ''}" data-act="libSec" data-k="${E(s.id)}">${E((s.icon || '') + ' ' + s.title)}</button>`).join('')}</div>` +
       (items.length ? `<div class="list">${items.map((i) => `<button class="row" data-act="libItem" data-id="${E(i.id || i.title)}"><span class="av sq">${E((L.sections.find((s) => s.id === i.section) || {}).icon || '📄')}</span><span class="main"><strong>${E(i.title)}</strong><small>${E([secName(i.section), i.desc].filter(Boolean).join('  ·  '))}</small></span>${i.date ? `<span class="tag">${E(fShort(i.date))}</span>` : ''}</button>`).join('')}</div>` : '<p class="calm">لا نتائج.</p>') : '');
 }
+function stripMarkup(text) {
+  const parts = []; let pos = 0;
+  for (let start = text.indexOf('<'); start !== -1; start = text.indexOf('<', pos)) {
+    const end = text.indexOf('>', start + 1);
+    if (end === -1) break;
+    parts.push(text.slice(pos, end === start + 1 ? end + 1 : start));
+    pos = end + 1;
+  }
+  return parts.join('') + text.slice(pos);
+}
 function libItem(id) {
   const L = libLoad(), it = L.items.find((i) => (i.id || i.title) === id); if (!it) return;
   const b = it.file ? libBlob(it.file) : null, e = ext(it.file), name = it.title + (e ? '.' + e : '');
   const text = b && /^(txt|md|html?)$/.test(e) ? Alaisai.file(it.file) : (it.text || '');
-  const body = b && /^(png|jpe?g|gif|webp|svg)$/i.test(e) ? `<div class="viewer"><img alt="${E(it.title)}" src="${mkUrl(b)}"></div>` : text ? `<div class="reader">${E(String(text).replace(/<[^>]+>/g, '')).replace(/\n/g, '<br>')}</div>` : `<div class="viewer"><div class="bigk">${E((e || 'ملف').toUpperCase())}</div></div>`;
+  const body = b && /^(png|jpe?g|gif|webp|svg)$/i.test(e) ? `<div class="viewer"><img alt="${E(it.title)}" src="${mkUrl(b)}"></div>` : text ? `<div class="reader">${E(stripMarkup(String(text))).replace(/\n/g, '<br>')}</div>` : `<div class="viewer"><div class="bigk">${E((e || 'ملف').toUpperCase())}</div></div>`;
   const el = sheet(it.title, `${it.desc ? `<p class="muted">${E(it.desc)}</p>` : ''}${body}<div class="actions">${/^(txt|md)$/.test(e) && b ? '<button class="btn quiet" data-tpl>' + ic('doc') + 'احفظه كنموذج لي</button>' : ''}<span class="grow"></span><button class="btn quiet" data-s>مشاركة</button>${b ? `<button class="btn pri" data-dl>${ic('down')}تنزيل</button>` : ''}</div>`, { wide: true, noFocus: true });
   const blob = b || new Blob([text], { type: 'text/plain;charset=utf-8' }), fname = b ? name : it.title + '.txt';
   $('[data-s]', el).onclick = () => shareBlob(blob, fname, it.title);

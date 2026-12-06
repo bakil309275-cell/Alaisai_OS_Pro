@@ -614,7 +614,7 @@ async function flag(env, c, f) {
   const { q, one, now } = c, text = String(f.text || '').slice(0, 2000), who = f.uid || 0, ref = f.ref || '';
   const dup = await one(env, 'SELECT id FROM cflags WHERE uid = ? AND ip = ? AND kind = ? AND substr(text, 1, 60) = ? AND (? = \'\' OR ref = ?) AND ts > ?', who, f.ip || '', f.kind, text.slice(0, 60), ref, ref, now - 600000);
   if (dup) return dup.id;
-  await q(env, 'INSERT INTO cflags (uid, ip, kind, sev, text, note, sugg, ts, ref, shot) VALUES (?,?,?,?,?,?,?,?,?,?)', who, f.ip || '', f.kind, f.sev | 0, text, String(f.note || '').slice(0, 300), f.sugg || 'watch', now, ref, f.shot && SHOT.test(f.shot) ? f.shot : '').run();
+  await q(env, 'INSERT INTO cflags (uid, ip, kind, sev, text, note, sugg, ts, ref, shot) VALUES (?,?,?,?,?,?,?,?,?,?)', who, f.ip || '', f.kind, Math.trunc(f.sev) || 0, text, String(f.note || '').slice(0, 300), f.sugg || 'watch', now, ref, f.shot && SHOT.test(f.shot) ? f.shot : '').run();
   const id = (await one(env, 'SELECT MAX(id) n FROM cflags')).n;
   if (f.ip && (await one(env, 'SELECT COUNT(*) n FROM cflags WHERE ip = ? AND sev >= 2 AND ts > ?', f.ip, now - 3600000)).n >= 5) await q(env, 'INSERT OR REPLACE INTO ipb (ip, until, why) VALUES (?,?,?)', f.ip, now + 3600000, 'تكرار رصد خطير').run();
   return id;

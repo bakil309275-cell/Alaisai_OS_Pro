@@ -14,7 +14,7 @@ const diff = (a, b) => Math.round((parseD(a) - parseD(b)) / 864e5);
 const fDate = (s) => (s ? new Intl.DateTimeFormat('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' }).format(parseD(s)) : '');
 const fShort = (s) => (s ? new Intl.DateTimeFormat('ar-u-nu-latn', { day: 'numeric', month: 'short' }).format(parseD(s)) : '');
 const fDay = (s) => (s ? new Intl.DateTimeFormat('ar-u-nu-latn', { weekday: 'long' }).format(parseD(s)) : '');
-const num = (v) => { const n = parseFloat(String(v == null ? '' : v).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,،\s]/g, '')); return isFinite(n) ? n : 0; };
+const num = (v) => { const n = Number.parseFloat(String(v == null ? '' : v).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,،\s]/g, '')); return Number.isFinite(n) ? n : 0; };
 const fNum = (n) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n || 0);
 const money = (n) => fNum(n) + ' ' + (DB.s.cur || '');
 const norm = (s) => String(s || '').toLowerCase().replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));

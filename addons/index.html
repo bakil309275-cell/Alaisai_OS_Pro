@@ -113,7 +113,7 @@ details.advanced-creds summary { cursor: pointer; font-size: 12px; color: var(--
       <small style="color:var(--muted); display:block; margin-top:6px;">* إذا وضعت هذه الحقول، سيجدد التطبيق التوكن تلقائياً للأبد.</small>
     </details>
 
-    <label style="margin-top:10px;">أو التوكن المؤقت (Access Token)</label>
+    <label for="cloud-token" style="margin-top:10px;">أو التوكن المؤقت (Access Token)</label>
     <div style="display:flex; gap:8px;">
       <input aria-label="رمز الوصول (Token) للتخزين السحابي" type="password" id="cloud-token" placeholder="ya29.a0...">
       <button class="purple" onclick="connectCloud()">🔗 اتصال</button>
@@ -915,7 +915,11 @@ async function uploadFiles(files, message){
   if(files.length===0) throw new Error('لا ملفات');
 
   const repoPath = `/repos/${state.owner}/${state.repo}`;
-  const rootPath = document.getElementById('rootpath').value.trim().replace(/^\/+|\/+$/g,'');
+  const path = document.getElementById('rootpath').value.trim();
+  let start = 0, end = path.length;
+  while (start < end && path[start] === '/') start++;
+  while (end > start && path[end - 1] === '/') end--;
+  const rootPath = path.slice(start, end);
   
   let concurrencyVal = Number.parseInt(document.getElementById('concurrency').value, 10);
   if (Number.isNaN(concurrencyVal) || concurrencyVal < 1) concurrencyVal = 15;

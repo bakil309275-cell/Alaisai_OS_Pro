@@ -5,12 +5,12 @@ import fs from 'node:fs'; import path from 'node:path';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..'), kd = path.join(root, 'claude/knowledge');
 const kb = fs.readdirSync(kd).filter((f) => f.endsWith('.md')).sort().map((f) => {
   const L = fs.readFileSync(path.join(kd, f), 'utf8').replace(/\r/g, '').split('\n'); const t = (L[0] || '').replace(/^#\s*/, '').trim();
-  const kw = /^كلمات:\s*(.*)$/.exec(L[1] || ''); if (!t || !kw) throw new Error('صيغة غير صحيحة: ' + f);
-  return { id: f.replace(/\.md$/, ''), t, kw: kw[1].split(/[,،]/).map((x) => x.trim()).filter(Boolean), x: L.slice(2).join('\n').trim() };
+  const prefix = 'كلمات:', keywords = L[1] || ''; if (!t || !keywords.startsWith(prefix)) throw new Error('صيغة غير صحيحة: ' + f);
+  return { id: f.replace(/\.md$/, ''), t, kw: keywords.slice(prefix.length).split(/[,،]/).map((x) => x.trim()).filter(Boolean), x: L.slice(2).join('\n').trim() };
 });
 const persona = JSON.parse(fs.readFileSync(path.join(root, 'claude/persona.json'), 'utf8')), rules = JSON.parse(fs.readFileSync(path.join(root, 'claude/guard-rules.json'), 'utf8'));
 // تحقق من صحة كل تعبير نمطي (يرمي خطأ عند صيغة خاطئة)
-for (const re of [...rules.rules.map((r) => r.re), rules.probe]) RegExp(re, 'i').test('');
+for (const re of [...rules.rules.map((r) => r.re), rules.probe]) new RegExp(re, 'i');
 const kbJson = JSON.stringify({ v: 1, items: kb }) + '\n';
 // تسلسل مقروء: كل عنصر في سطر، والنصوص الطويلة تُقطَّع بـ + حتى لا يوجد سطر طويل (اللصق من الهاتف/لوحة Cloudflare يقطع الأسطر الضخمة)
 const ser = (v, d = 1) => {

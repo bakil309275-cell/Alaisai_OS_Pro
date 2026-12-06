@@ -7,6 +7,40 @@ for (const f of ['src/version.js', 'src/ui.js', 'src/tree.js', 'src/security.js'
 const { Sec, Store, UI, Addons, Tree } = ctx;
 let n = 0; const t = async (name, fn) => { try { await fn(); n++; console.log('✓', name); } catch (e) { console.log('✗', name, '\n ', e.message); process.exitCode = 1; } };
 
+await t('عامل الخدمة يقبل طلب التحديث من نافذة من الأصل نفسه فقط', async () => {
+  const handlers = new Map(), pending = [], origin = 'https://app.example';
+  let skips = 0;
+  const self = { location: { origin }, addEventListener: (type, fn) => handlers.set(type, fn), skipWaiting: async () => { skips++; } };
+  vm.runInNewContext(fs.readFileSync('sw.js', 'utf8'), { self });
+  const message = handlers.get('message'), source = { type: 'window' }, waitUntil = (p) => pending.push(p);
+  message({ origin: 'https://other.example', source, data: 'SKIP_WAITING', waitUntil });
+  message({ origin, source: null, data: 'SKIP_WAITING', waitUntil });
+  message({ origin, source, data: 'OTHER', waitUntil });
+  assert.equal(skips, 0);
+  message({ origin, source, data: 'SKIP_WAITING', waitUntil });
+  assert.equal(pending.length, 1);
+  await pending[0];
+  assert.equal(skips, 1);
+});
+
+await t('عامل الخدمة يعيد الملف المخزّن ويُبقي تحديث الكاش جارياً', async () => {
+  const handlers = new Map(), origin = 'https://app.example', writes = [];
+  const self = { location: { origin }, addEventListener: (type, fn) => handlers.set(type, fn) };
+  const cache = { match: async () => new Response('old'), put: async (_req, res) => writes.push(await res.text()) };
+  let finishFetch, response, background;
+  const fetch = () => new Promise((resolve) => { finishFetch = resolve; });
+  vm.runInNewContext(fs.readFileSync('sw.js', 'utf8'), { self, location: { origin, hostname: 'app.example' }, URL, caches: { open: async () => cache }, fetch });
+  handlers.get('fetch')({
+    request: new Request(origin + '/file.js'),
+    respondWith: (p) => { response = p; },
+    waitUntil: (p) => { background = p; },
+  });
+  assert.equal(await (await response).text(), 'old');
+  finishFetch(new Response('new'));
+  await background;
+  assert.deepEqual(writes, ['new']);
+});
+
 await t('sha256 يطابق Node على عدة مدخلات', () => {
   for (const len of [0, 1, 55, 56, 63, 64, 65, 119, 1000]) {
     const b = nodeCrypto.randomBytes(len);

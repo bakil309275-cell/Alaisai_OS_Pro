@@ -205,7 +205,7 @@
     </button>
   </div>
 
-  <input type="text" id="searchInput" class="search-box" placeholder="🔍 ابحث عن أداة أو موقع...">
+  <input type="text" id="searchInput" class="search-box" aria-label="ابحث عن أداة أو موقع" placeholder="🔍 ابحث عن أداة أو موقع...">
 
   <div id="sitesContainer"></div>
 
@@ -263,23 +263,23 @@
       <button class="modal-close" onclick="closeModal('addModal')">✖</button>
     </div>
     <div class="input-group">
-      <label>الرابط (إجباري)</label>
+      <label for="newUrl">الرابط (إجباري)</label>
       <input type="url" id="newUrl" placeholder="https://example.com" dir="ltr">
     </div>
     <div class="input-group">
-      <label>الاسم بالإنجليزية <span class="opt-text">(اختياري)</span></label>
+      <label for="newNameEn">الاسم بالإنجليزية <span class="opt-text">(اختياري)</span></label>
       <input type="text" id="newNameEn" placeholder="مثال: YouTube" dir="ltr">
     </div>
     <div class="input-group">
-      <label>الاسم بالعربية <span class="opt-text">(اختياري)</span></label>
+      <label for="newNameAr">الاسم بالعربية <span class="opt-text">(اختياري)</span></label>
       <input type="text" id="newNameAr" placeholder="مثال: يوتيوب">
     </div>
     <div class="input-group">
-      <label>لون الخلفية <span class="opt-text">(اختياري)</span></label>
+      <label for="newColor">لون الخلفية <span class="opt-text">(اختياري)</span></label>
       <input type="color" id="newColor" value="#4cc9f0" style="height: 40px; padding: 2px;">
     </div>
     <div class="input-group">
-      <label>رفع أيقونة مخصصة <span class="opt-text">(اختياري - يجلب الشعار تلقائياً إذا تُرك فارغاً)</span></label>
+      <label for="newIconFile">رفع أيقونة مخصصة <span class="opt-text">(اختياري - يجلب الشعار تلقائياً إذا تُرك فارغاً)</span></label>
       <input type="file" id="newIconFile" accept="image/*">
     </div>
     <button class="btn-primary" id="btnSaveShortcut" style="margin-top: 10px;">حفظ الاختصار</button>

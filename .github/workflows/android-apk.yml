@@ -33,7 +33,10 @@ jobs:
         working-directory: native
         run: |
           CAP=${{ inputs.cap || '8' }}
-          npm install --no-audit --no-fund --ignore-scripts @capacitor/core@^$CAP @capacitor/cli@^$CAP @capacitor/android@^$CAP @capacitor/app@^$CAP @capacitor/local-notifications@^$CAP @capacitor/filesystem@^$CAP @capacitor/share@^$CAP
+          if [ "$CAP" = 6 ]; then
+            cp legacy/package.json legacy/package-lock.json .
+          fi
+          npm ci --no-audit --no-fund --ignore-scripts
           npx --no-install cap add android
           npx --no-install cap sync android
       - name: أدوات الصور
@@ -55,7 +58,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-cap${{ inputs.cap || '8' }}-${{ hashFiles('native/package.json') }}
+          key: gradle-${{ runner.os }}-cap${{ inputs.cap || '8' }}-${{ hashFiles('native/package-lock.json') }}
           restore-keys: gradle-${{ runner.os }}-cap${{ inputs.cap || '8' }}-
       - name: مرآة Maven (تفادي خطأ 429 من مستودع Maven المركزي)
         run: |
