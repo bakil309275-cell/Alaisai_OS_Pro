@@ -5,7 +5,7 @@
   "manifest": {
     "name": "السفر والرحلات",
     "icon": "✈️",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "إدارة مكتب سفر أو حملة حج وعمرة: باقات وأسعار، حجوزات، دفعات وسندات، عروض وكتالوج للمشاركة.",
     "author": "العيسائي برو",
     "scripts": [
@@ -23,7 +23,7 @@
   "files": [
     {
       "name": "manifest.json",
-      "content": "{\n  \"name\": \"السفر والرحلات\",\n  \"icon\": \"✈️\",\n  \"version\": \"1.0.0\",\n  \"description\": \"إدارة مكتب سفر أو حملة حج وعمرة: باقات وأسعار، حجوزات، دفعات وسندات، عروض وكتالوج للمشاركة.\",\n  \"author\": \"العيسائي برو\",\n  \"scripts\": [\n    \"js/cfg.js\",\n    \"js/lib.js\",\n    \"js/ui.js\",\n    \"js/engine.js\",\n    \"js/main.js\"\n  ],\n  \"styles\": [\n    \"style.css\"\n  ]\n}"
+      "content": "{\n  \"name\": \"السفر والرحلات\",\n  \"icon\": \"✈️\",\n  \"version\": \"1.0.1\",\n  \"description\": \"إدارة مكتب سفر أو حملة حج وعمرة: باقات وأسعار، حجوزات، دفعات وسندات، عروض وكتالوج للمشاركة.\",\n  \"author\": \"العيسائي برو\",\n  \"scripts\": [\n    \"js/cfg.js\",\n    \"js/lib.js\",\n    \"js/ui.js\",\n    \"js/engine.js\",\n    \"js/main.js\"\n  ],\n  \"styles\": [\n    \"style.css\"\n  ]\n}"
     },
     {
       "name": "index.html",

@@ -5,7 +5,7 @@
   "manifest": {
     "name": "مكتب المحامي",
     "icon": "⚖️",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "description": "إدارة القضايا والجلسات والموكلين والأتعاب والملفات والمستندات، مع مكتبة من المالك، دون اتصال وبياناتك على جهازك.",
     "author": "العيسائي برو",
     "scripts": [
@@ -25,7 +25,7 @@
   "files": [
     {
       "name": "manifest.json",
-      "content": "{\n  \"name\": \"مكتب المحامي\",\n  \"icon\": \"⚖️\",\n  \"version\": \"1.1.0\",\n  \"description\": \"إدارة القضايا والجلسات والموكلين والأتعاب والملفات والمستندات، مع مكتبة من المالك، دون اتصال وبياناتك على جهازك.\",\n  \"author\": \"العيسائي برو\",\n  \"scripts\": [\n    \"js/core.js\",\n    \"js/tree.js\",\n    \"js/ui.js\",\n    \"js/docs.js\",\n    \"js/files.js\",\n    \"js/views.js\",\n    \"js/main.js\"\n  ],\n  \"styles\": [\n    \"style.css\"\n  ]\n}"
+      "content": "{\n  \"name\": \"مكتب المحامي\",\n  \"icon\": \"⚖️\",\n  \"version\": \"1.1.1\",\n  \"description\": \"إدارة القضايا والجلسات والموكلين والأتعاب والملفات والمستندات، مع مكتبة من المالك، دون اتصال وبياناتك على جهازك.\",\n  \"author\": \"العيسائي برو\",\n  \"scripts\": [\n    \"js/core.js\",\n    \"js/tree.js\",\n    \"js/ui.js\",\n    \"js/docs.js\",\n    \"js/files.js\",\n    \"js/views.js\",\n    \"js/main.js\"\n  ],\n  \"styles\": [\n    \"style.css\"\n  ]\n}"
     },
     {
       "name": "index.html",

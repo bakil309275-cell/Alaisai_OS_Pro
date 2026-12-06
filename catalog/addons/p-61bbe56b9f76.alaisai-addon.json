@@ -5,7 +5,7 @@
   "manifest": {
     "name": "الخدمات الزراعية",
     "icon": "🌱",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "إدارة متجر أو مورّد زراعي: أسمدة ومبيدات بتنبيه النفاد والصلاحية، إرشادات زراعية، طلبات المزارعين وسداداتهم.",
     "author": "العيسائي برو",
     "scripts": [
@@ -23,7 +23,7 @@
   "files": [
     {
       "name": "manifest.json",
-      "content": "{\n  \"name\": \"الخدمات الزراعية\",\n  \"icon\": \"🌱\",\n  \"version\": \"1.0.0\",\n  \"description\": \"إدارة متجر أو مورّد زراعي: أسمدة ومبيدات بتنبيه النفاد والصلاحية، إرشادات زراعية، طلبات المزارعين وسداداتهم.\",\n  \"author\": \"العيسائي برو\",\n  \"scripts\": [\n    \"js/cfg.js\",\n    \"js/lib.js\",\n    \"js/ui.js\",\n    \"js/engine.js\",\n    \"js/main.js\"\n  ],\n  \"styles\": [\n    \"style.css\"\n  ]\n}"
+      "content": "{\n  \"name\": \"الخدمات الزراعية\",\n  \"icon\": \"🌱\",\n  \"version\": \"1.0.1\",\n  \"description\": \"إدارة متجر أو مورّد زراعي: أسمدة ومبيدات بتنبيه النفاد والصلاحية، إرشادات زراعية، طلبات المزارعين وسداداتهم.\",\n  \"author\": \"العيسائي برو\",\n  \"scripts\": [\n    \"js/cfg.js\",\n    \"js/lib.js\",\n    \"js/ui.js\",\n    \"js/engine.js\",\n    \"js/main.js\"\n  ],\n  \"styles\": [\n    \"style.css\"\n  ]\n}"
     },
     {
       "name": "index.html",

@@ -5,7 +5,7 @@
   "manifest": {
     "name": "الطب والأدوية",
     "icon": "🩺",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "إدارة عيادة أو صيدلية أو مورّد: أدوية ومعدات بتنبيه النفاد والصلاحية، خدمات، مواعيد، سندات، كتالوج للمشاركة.",
     "author": "العيسائي برو",
     "scripts": [
@@ -23,7 +23,7 @@
   "files": [
     {
       "name": "manifest.json",
-      "content": "{\n  \"name\": \"الطب والأدوية\",\n  \"icon\": \"🩺\",\n  \"version\": \"1.0.0\",\n  \"description\": \"إدارة عيادة أو صيدلية أو مورّد: أدوية ومعدات بتنبيه النفاد والصلاحية، خدمات، مواعيد، سندات، كتالوج للمشاركة.\",\n  \"author\": \"العيسائي برو\",\n  \"scripts\": [\n    \"js/cfg.js\",\n    \"js/lib.js\",\n    \"js/ui.js\",\n    \"js/engine.js\",\n    \"js/main.js\"\n  ],\n  \"styles\": [\n    \"style.css\"\n  ]\n}"
+      "content": "{\n  \"name\": \"الطب والأدوية\",\n  \"icon\": \"🩺\",\n  \"version\": \"1.0.1\",\n  \"description\": \"إدارة عيادة أو صيدلية أو مورّد: أدوية ومعدات بتنبيه النفاد والصلاحية، خدمات، مواعيد، سندات، كتالوج للمشاركة.\",\n  \"author\": \"العيسائي برو\",\n  \"scripts\": [\n    \"js/cfg.js\",\n    \"js/lib.js\",\n    \"js/ui.js\",\n    \"js/engine.js\",\n    \"js/main.js\"\n  ],\n  \"styles\": [\n    \"style.css\"\n  ]\n}"
     },
     {
       "name": "index.html",

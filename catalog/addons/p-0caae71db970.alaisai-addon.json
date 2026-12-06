@@ -5,7 +5,7 @@
   "manifest": {
     "name": "الخزنة الرقمية",
     "icon": "🔐",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "خزنة روابط وحسابات وأكواد مشفّرة بكلمة مرور، تعمل دون اتصال وبياناتك على جهازك فقط.",
     "author": "العيسائي برو",
     "scripts": [
@@ -20,7 +20,7 @@
   "files": [
     {
       "name": "manifest.json",
-      "content": "{\n  \"name\": \"الخزنة الرقمية\",\n  \"icon\": \"🔐\",\n  \"version\": \"1.0.0\",\n  \"description\": \"خزنة روابط وحسابات وأكواد مشفّرة بكلمة مرور، تعمل دون اتصال وبياناتك على جهازك فقط.\",\n  \"author\": \"العيسائي برو\",\n  \"scripts\": [\"js/crypto.js\", \"js/app.js\"],\n  \"styles\": [\"style.css\"]\n}\n"
+      "content": "{\n  \"name\": \"الخزنة الرقمية\",\n  \"icon\": \"🔐\",\n  \"version\": \"1.0.1\",\n  \"description\": \"خزنة روابط وحسابات وأكواد مشفّرة بكلمة مرور، تعمل دون اتصال وبياناتك على جهازك فقط.\",\n  \"author\": \"العيسائي برو\",\n  \"scripts\": [\"js/crypto.js\", \"js/app.js\"],\n  \"styles\": [\"style.css\"]\n}\n"
     },
     {
       "name": "index.html",
