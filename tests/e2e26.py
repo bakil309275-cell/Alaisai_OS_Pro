@@ -39,6 +39,17 @@ with sync_playwright() as p:
     page.screenshot(path=str(OUT/'vid-full.png'))
     page.evaluate("Vid.exitFs(document.querySelector('.vwrap'))"); page.wait_for_timeout(400)
     check('الخروج يعيد الوضع العادي', page.evaluate("!Vid.isFsWrap(document.querySelector('.vwrap'))"))
+    # التمرير للسابق والتالي داخل ملء الشاشة (كان الرجوع للسابق لا يعمل بعد الانتقال للتالي)
+    r=page.evaluate("""async()=>{
+      document.querySelector('#box').innerHTML='';
+      const ids=['a','b','c','d'].map(x=>x.repeat(32)), ws=[];
+      for(const id of ids){ const v=document.createElement('video'); v.className='comm-vid'; v.src=window.__blob; v.loop=true; v.muted=true; v.playsInline=true; v.dataset.id=id; v._meta={mode:'d1',size:5,type:'video/webm',name:id[0]}; Vid.urls.set(id,window.__blob); const w=Vid.wrap(v,v,false); document.querySelector('#box').append(w); ws.push([w,v]) }
+      const [w,v]=ws[1]; Vid.enterFs(w); await new Promise(r=>setTimeout(r,500));
+      const seq=[]; const cur=()=>v.dataset.id[0];
+      seq.push(cur()); await Vid.fsGo(v,1); seq.push(cur()); await Vid.fsGo(v,1); seq.push(cur()); await Vid.fsGo(v,1); seq.push(cur());
+      await Vid.fsGo(v,-1); seq.push(cur()); await Vid.fsGo(v,-1); seq.push(cur()); await Vid.fsGo(v,-1); seq.push(cur()); await Vid.fsGo(v,-1); seq.push(cur());
+      return seq.join('')}""")
+    check('التمرير في ملء الشاشة للتالي ثم للسابق حتى الأول (b→c→d→d→c→b→a→a)', r=='bcddcbaa', r)
     check('لا أخطاء صفحة', not errs, str(errs))
     br.close()
 print('e2e26: fails=%d'%len(fails)); sys.exit(1 if fails else 0)

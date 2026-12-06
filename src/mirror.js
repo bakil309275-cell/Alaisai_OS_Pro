@@ -42,10 +42,12 @@
     },
     /** يقرأ النسخة البعيدة (أحدث ملف بالاسم) دون تطبيقها */
     async fetchRemote(srcId, enc, pw) {
-      const L = (await Cloud.list(srcId)).filter((f) => f.name === NAME + (enc ? '.enc' : '')).sort((a, b) => (b.t || 0) - (a.t || 0)); if (!L.length) return null;
-      const txt = await (await Cloud.getBlob(srcId, L[0].ref)).text(); let j = JSON.parse(txt);
+      const L = (await Cloud.list(srcId)).filter((f) => f.name === NAME + (enc ? '.enc' : '') || (f.name.startsWith('.alaisai-primary') && (enc ? f.name.endsWith('.enc') : f.name.endsWith('.json')))).sort((a, b) => (b.t || 0) - (a.t || 0)); if (!L.length) return null;
+      let j = null, hit = null;   // الأحدث أولاً؛ ملف تالف/قديم لا يمنع قراءة الذي يليه
+      for (const f of L) { try { j = JSON.parse(await (await Cloud.getBlob(srcId, f.ref)).text()); hit = f; break; } catch (_) { /* التالي */ } }
+      if (!hit) throw new Error('ملف غير صالح');
       if (j && j.encrypted) { if (!pw) throw new Error('نسخة مشفّرة: كلمة المرور مطلوبة'); try { j = JSON.parse(await Sec.decrypt(j, pw)); } catch (_) { throw new Error('كلمة المرور خاطئة'); } }
-      if (!j || !j.p || !j.p.data) throw new Error('ملف غير صالح'); return { ref: L[0].ref, t: j.t || 0, p: j.p };
+      if (!j || !j.p || !j.p.data) throw new Error('ملف غير صالح'); return { ref: hit.ref, t: j.t || 0, p: j.p };
     },
     async startup() {
       if (!this.cfg) return;

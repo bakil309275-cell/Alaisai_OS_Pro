@@ -102,7 +102,22 @@
     const perm = async () => { try { const p = await FS().checkPermissions(); if (p && p.publicStorage && p.publicStorage !== 'granted') await FS().requestPermissions(); } catch (_) { /* بعض الإصدارات لا تحتاجه */ } };
     return {
       async list() { await perm(); try { const r = await FS().readdir({ path: B, directory: D() }); return (r.files || []).filter((f) => !f.type || f.type === 'file').map((f) => ({ ref: f.name, name: f.name, size: f.size || 0, type: '', t: f.mtime || 0 })); } catch (_) { return []; } },
-      async put(name, blob) { await perm(); const n = safe(name); await FS().writeFile({ path: B + '/' + n, data: await b64(blob), directory: D(), recursive: true }); return { ref: n, size: blob.size }; },
+      async put(name, blob) {
+        await perm(); const n = safe(name), data = await b64(blob), em = (e) => String((e && e.message) || e || '');
+        const wr = (nm, dir) => FS().writeFile({ path: B + '/' + nm, data, directory: dir, recursive: true });
+        let last = null;
+        // 1) كتابة عادية  2) حذف النسخة القديمة (قد تعود لتثبيت سابق ولا يملكها هذا التثبيت) ثم كتابة  3) اسم بديل بختم زمني في المجلد نفسه
+        try { await wr(n, D()); return { ref: n, size: blob.size }; } catch (e) { last = e; }
+        try { await FS().deleteFile({ path: B + '/' + n, directory: D() }); await wr(n, D()); return { ref: n, size: blob.size }; } catch (e) { last = e; }
+        const alt = n.replace(/(\.[^./]*)?$/, (m) => '.' + Date.now().toString(36) + (m || ''));
+        try { await wr(alt, D()); return { ref: alt, size: blob.size }; } catch (e) { last = e; }
+        // 4) مجلد آخر من المتاح (تطبيق أندرويد قد يمنع Documents)، ويُحفظ ما نجح في إعداد المصدر
+        for (const [dir, label] of CAPDIRS) {
+          if (dir === D()) continue;
+          try { await wr(n, dir); s.dir = dir; s.name = '📁 ' + label; try { await Cloud.save(); } catch (_) { /* لا شيء */ } if (window.UI) UI.toast('تعذّرت الكتابة في المجلد السابق، انتقل المصدر إلى: ' + label, 'warn', 6000); return { ref: n, size: blob.size }; } catch (e) { last = e; }
+        }
+        throw new Error(/EACCES|denied|permission/i.test(em(last)) ? 'رفض أندرويد الكتابة في هذا المجلد (ملفات من تثبيت سابق أو إذن ناقص). افتح إعدادات التطبيق ← الأذونات وامنح الملفات/التخزين، أو اربط مصدراً جديداً من «ربط مصدر ← مجلد على الهاتف».' : 'تعذّرت الكتابة في مجلد الهاتف: ' + em(last));
+      },
       async get(ref) { await perm(); const r = await FS().readFile({ path: B + '/' + ref, directory: D() }); const d = r.data; if (typeof d !== 'string') return d; const bin = atob(d), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u]); },
       async del(ref) { await perm(); try { await FS().deleteFile({ path: B + '/' + ref, directory: D() }); } catch (_) { /* غير موجود */ } },
       async quota() { return null; },

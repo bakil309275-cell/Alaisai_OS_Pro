@@ -276,15 +276,20 @@
     // ---------- ملء الشاشة: العنصر نفسه + سحب للتالي/السابق ----------
     fsList() { const r = (window.Community && Community.sheet) || document; return [...r.querySelectorAll('.vwrap video.comm-vid, .comm-vp[data-id]')]; },
     fsMeta(x) { return x.tagName === 'VIDEO' ? x._meta : { mode: x.dataset.mode, size: +x.dataset.size, type: x.dataset.type, name: x.dataset.name }; },
+    /** لقطة بترتيب المقاطع عند دخول ملء الشاشة: العنصر نفسه يتبدّل مصدره عند التمرير، فلا نعتمد عليه لمعرفة موضعنا (كان الرجوع للسابق يفشل) */
+    fsSnap(v) {
+      const L = this.fsList(), items = L.map((x) => x === v ? { id: v.dataset.id, meta: v._meta } : { id: x.dataset.id, meta: this.fsMeta(x) });
+      this.fsq = { items, i: Math.max(0, L.indexOf(v)) };
+    },
     async fsGo(v, d) {
-      if (this._sw) return; const L = this.fsList(), i = L.findIndex((x) => x === v || (x.dataset.id === v.dataset.id && x.tagName !== 'VIDEO')), n = L[i + d];
-      if (i < 0 || !n) return UI.toast(d > 0 ? 'هذا آخر مقطع' : 'هذا أول مقطع', 'info', 1500);
-      const id = n.dataset.id, meta = this.fsMeta(n); if (!meta) return; this._sw = true;
+      if (this._sw) return; if (!this.fsq) this.fsSnap(v); const q = this.fsq, n = q.items[q.i + d];
+      if (!n) return UI.toast(d > 0 ? 'هذا آخر مقطع' : 'هذا أول مقطع', 'info', 1500);
+      const id = n.id, meta = n.meta; if (!meta) return; this._sw = true;
       try {
         let u = this.urls.get(id) || (window.Community && Community.vcache.get(id)) || await this.blobUrl(id, meta, false);
         if (!u) u = meta.mode === 'r2' && Community.base() ? Community.base() + '/v1/files/' + id : await this.blobUrl(id, meta, true);
         if (!u) return UI.toast('تعذّر تحميل الفيديو (تحقق من الاتصال)', 'warn');
-        v.src = u; v.dataset.id = id; v._meta = meta; v.setAttribute('aria-label', meta.name || 'فيديو'); await this.play(v);
+        v.src = u; v.dataset.id = id; v._meta = meta; v.setAttribute('aria-label', meta.name || 'فيديو'); q.i += d; await this.play(v);
       } catch (_) { UI.toast('تعذّر تحميل الفيديو', 'warn'); } finally { this._sw = false; }
     },
     fsBind(v, w) {
@@ -305,6 +310,7 @@
       const fe = document.fullscreenElement || document.webkitFullscreenElement || document.querySelector('.vwrap.vwrap-fs');
       const v = fe && (fe.tagName === 'VIDEO' ? fe : fe.querySelector && fe.querySelector('video.comm-vid'));
       if (v && v.classList.contains('comm-vid')) {
+        if (!this.fs) this.fsSnap(v);
         this.fs = { v, w: fe, id: v.dataset.id, src: v.currentSrc || v.src, meta: v._meta, t: v.currentTime };
         v.loop = !this.prefs.next;
         const btn = fe.querySelector && fe.querySelector('.vh-fs');
@@ -312,7 +318,7 @@
         this.fsBind(v, fe);
         return;
       }
-      const f = this.fs; this.fs = null; if (!f) return; const fv = f.v; fv.loop = true;
+      const f = this.fs; this.fs = null; this.fsq = null; if (!f) return; const fv = f.v; fv.loop = true;
       const btn = f.w && f.w.querySelector && f.w.querySelector('.vh-fs');
       if (btn) { btn.textContent = '⛶'; btn.title = 'ملء الشاشة'; }
       if (fv.dataset.id !== f.id) { const was = !fv.paused; fv.src = f.src; fv.dataset.id = f.id; fv._meta = f.meta; fv.setAttribute('aria-label', (f.meta && f.meta.name) || 'فيديو'); fv.currentTime = 0; if (was) this.play(fv); }
