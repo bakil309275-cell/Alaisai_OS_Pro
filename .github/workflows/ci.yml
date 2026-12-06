@@ -20,7 +20,7 @@ jobs:
         run: node tools/worker/test.mjs
       - name: متصفح (Playwright)
         run: |
-          pip install playwright pillow
+          pip install --only-binary :all: playwright pillow
           python -m playwright install --with-deps chromium
           python -m http.server 8765 &
           sleep 2

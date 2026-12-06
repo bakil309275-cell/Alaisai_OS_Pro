@@ -35,7 +35,7 @@ jobs:
       - name: تصغير ملفات JS في نسخة النشر فقط (المصدر في المستودع يبقى مقروءاً)
         continue-on-error: true
         run: |
-          npm i --no-save --no-audit --no-fund esbuild@0.28.2
+          npm i --no-save --no-audit --no-fund --ignore-scripts esbuild@0.28.2
           node tools/minify-site.mjs _site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
