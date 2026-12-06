@@ -107,7 +107,7 @@ await t('وجهات النشر: المنصة وإضافة معيّنة في نس
   await call('/v1/posts', { method: 'POST', auth: TA, body: { text: 'بدون وجهة' } });
   const feed = (qs) => call('/v1/posts' + qs).then((x) => x.j.posts.map((p) => p.text));
   assert.ok((await feed('')).includes('سماد للبيع')); assert.ok(!(await feed('')).includes('عرض خاص بالزراعة فقط')); assert.ok((await feed('')).includes('بدون وجهة'));
-  const ag = await feed('?scope=' + encodeURIComponent('addon:الخدمات الزراعية')); assert.deepEqual(ag.sort(), ['سماد للبيع', 'عرض خاص بالزراعة فقط'].sort());
+  const ag = await feed('?scope=' + encodeURIComponent('addon:الخدمات الزراعية')); const cmp = (x, y) => x.localeCompare(y); assert.deepEqual(ag.sort(cmp), ['سماد للبيع', 'عرض خاص بالزراعة فقط'].sort(cmp));
   assert.ok(!(await feed('?scope=addon:%25')).includes('عرض خاص بالزراعة فقط')); // محارف LIKE لا تعمل كأنماط (يرجع للمنصة)
   assert.deepEqual(await feed('?q=' + encodeURIComponent('سماد')), ['سماد للبيع']);
   const pr = await feed('?author=' + UA); assert.equal(pr.length, 3);

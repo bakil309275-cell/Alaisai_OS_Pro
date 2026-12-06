@@ -6,7 +6,10 @@
 // منصة العيسائي: حسابات، منشورات، تعليقات، بلاغات، وطلبات اشتراك. تُستدعى من worker.js.
 // الأمان: كلمات المرور PBKDF2 مملّحة، رموز الدخول HMAC بانتهاء، كل المدخلات تُقيَّد، حدود معدّل لكل حساب/جهاز.
 const enc = new TextEncoder();
-const b64 = (u8) => { let s = ''; u8.forEach((c) => { s += String.fromCharCode(c); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+// فحوص خطية الزمن (بدل تعابير نمطية قد تتراجع بشكل متسارع مع مدخلات طويلة)
+const isMail = (x) => { const s = String(x || ''); if (s.length > 254 || /\s/.test(s)) return false; const a = s.indexOf('@'), d = s.lastIndexOf('.'); return a > 0 && a === s.lastIndexOf('@') && d > a + 1 && d < s.length - 1; };
+const trimEnd = (x, ch) => { let n = x.length; while (n > 0 && x[n - 1] === ch) n--; return x.slice(0, n); };
+const b64 = (u8) => { let s = ''; u8.forEach((c) => { s += String.fromCharCode(c); }); return trimEnd(btoa(s).replace(/\+/g, '-').replace(/\//g, '_'), '='); };
 const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const IDENT = /^[\w.+@-]{4,60}$/;
 const IMG = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]{20,}$/;
@@ -645,7 +648,7 @@ async function loadProviders(env) {
   return { email, sms, google, emailReady, smsReady, googleReady, googleClientId: googleReady ? google.clientId : '' };
 }
 async function sendMail(env, to, subject, text) {
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to || '')) return false;
+  if (!isMail(to)) return false;
   const { email, emailReady } = await loadProviders(env); if (!emailReady) return false;
   try {
     if (email.mode === 'webhook') {
@@ -693,7 +696,7 @@ async function mailCode(env, u) {
   await q(env, 'INSERT OR REPLACE INTO emailv (uid, code, ts, tries, sent, day) VALUES (?,?,?,0,?,?)', u.id, await hmac(secret(env), 'ev' + u.id + code), now, sent, day).run();
   return sendMail(env, u.ident, 'رمز تأكيد بريدك في العيسائي برو', `مرحباً ${u.name} 👋\n\nمرحباً بك في العيسائي برو.\nرمز تأكيد بريدك الإلكتروني:\n\n${code}\n\nصالح لمدة 30 دقيقة. أدخله في التطبيق (حسابي ← تأكيد البريد).\n\nإن لم تنشئ هذا الحساب فتجاهل الرسالة؛ لن يُفعَّل شيء.`);
 }
-const maskMail = (e) => String(e || '').replace(/^(.).*(@.*)$/, '$1***$2');
+const maskMail = (e) => { const m = String(e || ''), a = m.indexOf('@'); return a < 1 ? '***' : m[0] + '***' + m.slice(a); };
 const maskPhone = (p) => { const s = String(p || '').replace(/\s+/g, ''); return s.length > 4 ? '***' + s.slice(-4) : (s ? '***' : ''); };
 const rnd = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((x) => x.toString(16).padStart(2, '0')).join('');
 const genCode6 = () => String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
@@ -747,12 +750,12 @@ async function platform(req, env, p, u, c) {
     await q(env, 'INSERT OR REPLACE INTO udev (uid, did, label, ok, ts, last) VALUES (?,?,?,1,?,?)', r.id, did, devLabel(req.headers.get('user-agent')), now, now).run();
     // تأكيد البريد: إن كان معرّف الحساب بريداً نرسل إليه رمزاً من 6 أرقام (يُخزَّن مشفّراً) ويُوسَم الحساب «غير مؤكَّد» حتى إدخاله
     let verify = null;
-    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(ident)) { await q(env, 'UPDATE users SET ver = 0 WHERE id = ?', r.id).run(); r.ver = 0; verify = { needed: true, mailed: await mailCode(env, r), to: maskMail(ident) }; }
+    if (isMail(ident)) { await q(env, 'UPDATE users SET ver = 0 WHERE id = ?', r.id).run(); r.ver = 0; verify = { needed: true, mailed: await mailCode(env, r), to: maskMail(ident) }; }
     return J({ token: await mint(env, r.id), user: mine(r), verify });
   }
   if ((p === '/v1/auth/verify-email' || p === '/v1/auth/resend-email') && m === 'POST') {
     const me = await who(req, env, c); if (!me) return J({ error: 'سجّل الدخول أولاً' }, 401);
-    const u = await one(env, 'SELECT ' + ME + ' FROM users WHERE id = ?', me.id); if (!u || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(u.ident)) return J({ error: 'حسابك لا يستعمل بريداً إلكترونياً' }, 400);
+    const u = await one(env, 'SELECT ' + ME + ' FROM users WHERE id = ?', me.id); if (!u || !isMail(u.ident)) return J({ error: 'حسابك لا يستعمل بريداً إلكترونياً' }, 400);
     if (u.ver !== 0) return J({ ok: true, already: true });
     if (p === '/v1/auth/resend-email') {
       const e = await one(env, 'SELECT ts, sent, day FROM emailv WHERE uid = ?', u.id);
@@ -1552,7 +1555,7 @@ async function body(req, max = 20000) { try { const t = await req.text(); if (t.
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: H });
-    const u = new URL(req.url), p = u.pathname.replace(/\/+$/, ''), now = Date.now();
+    const u = new URL(req.url), p = trimEnd(u.pathname, '/'), now = Date.now();
     try {
       if (p === '/v1/health') return J({ ok: true, t: now });
       if (!env.DB) return J({ error: 'قاعدة البيانات DB غير مربوطة' }, 500);

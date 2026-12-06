@@ -1,5 +1,6 @@
 # الرسم المميز لمتجر Play (1024×500): python3 tools/promo/feature.py → store/feature-graphic-1024x500.png
-import os
+import os, tempfile
+TMP=tempfile.mkdtemp(prefix='alaisai-promo-')
 from playwright.sync_api import sync_playwright
 R=os.path.dirname(os.path.abspath(__file__)); ROOT=os.path.abspath(R+'/../..')
 H=f"""<html><head><meta charset=utf-8><style>html{{background:#161c3d}}*{{box-sizing:border-box;margin:0}}body{{width:1024px;height:500px;direction:rtl;overflow:hidden;font-family:'Noto Naskh Arabic','Noto Sans Arabic','DejaVu Sans',sans-serif;color:#fff;
@@ -11,6 +12,6 @@ p{{position:absolute;right:370px;top:250px;font-size:29px;opacity:.85;white-spac
 <body><img class=ic src='file://{ROOT}/store/play-icon-512.png'><h1>العيسائي <b>برو</b></h1><p>منظومة أعمالك وإضافات القطاعات ومجتمعك</p>
 <div class=pills><span>إضافات القطاعات</span><span>منصة تفاعلية</span><span>يعمل بدون اتصال</span></div></body></html>"""
 with sync_playwright() as p:
-    b=p.chromium.launch(args=['--no-sandbox']); pg=b.new_page(viewport={'width':1024,'height':500}); open('/tmp/_fg.html','w',encoding='utf8').write(H); pg.goto('file:///tmp/_fg.html'); pg.wait_for_timeout(400)
+    b=p.chromium.launch(args=['--no-sandbox']); pg=b.new_page(viewport={'width':1024,'height':500}); open(os.path.join(TMP,'_fg.html'),'w',encoding='utf8').write(H); pg.goto('file://'+os.path.join(TMP,'_fg.html')); pg.wait_for_timeout(400)
     pg.screenshot(path=ROOT+'/store/feature-graphic-1024x500.png'); b.close()
 print('ok')

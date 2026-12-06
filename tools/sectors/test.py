@@ -1,5 +1,7 @@
 # اختبار إضافة قطاع: python3 tools/sectors/test.py med 1100  (يتطلب خادماً على 8765 وبناءً سابقاً)
-import json,sys,struct,zlib
+import json,sys,struct,zlib,tempfile,os
+TMP=tempfile.mkdtemp(prefix='alaisai-sector-')
+P1=os.path.join(TMP,'p1.png'); P2=os.path.join(TMP,'p2.png')
 from playwright.sync_api import sync_playwright
 BASE='http://localhost:8765/index.html'; R=__import__('os').path.dirname(__import__('os').path.abspath(__file__))+'/'
 sec=sys.argv[1]; W=int(sys.argv[2]) if len(sys.argv)>2 else 1100
@@ -12,7 +14,7 @@ def png(r,g,b,n=40):
     def ch(t,d): return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff)
     row=b'\x00'+bytes([r,g,b])*n
     return b'\x89PNG\r\n\x1a\n'+ch(b'IHDR',struct.pack('>IIBBBBB',n,n,8,2,0,0,0))+ch(b'IDAT',zlib.compress(row*n))+ch(b'IEND',b'')
-open('/tmp/p1.png','wb').write(png(200,40,40)); open('/tmp/p2.png','wb').write(png(30,90,200))
+open(P1,'wb').write(png(200,40,40)); open(P2,'wb').write(png(30,90,200))
 with sync_playwright() as p:
     b=p.chromium.launch(args=['--no-sandbox']); ctx=b.new_context(viewport={'width':W,'height':860 if W>600 else 800},service_workers='block',accept_downloads=True); page=ctx.new_page()
     errs=[]; page.on('pageerror',lambda e:errs.append(str(e)))
@@ -28,7 +30,7 @@ with sync_playwright() as p:
     nav('me'); fr.locator('[data-act=editMe]').click(); fr.locator('#f_name').fill('جهة الاختبار'); fr.locator('#f_gov').fill('عدن'); fr.locator('.sheet form button[type=submit]').click(); page.wait_for_timeout(300)
     fr.locator('[data-act=addC][data-k=phones]').click(); fr.locator('#f_v').fill('+967 777 123 456'); fr.locator('#f_t').fill('واتساب'); fr.locator('.sheet form button[type=submit]').click(); page.wait_for_timeout(300)
     with page.expect_file_chooser() as fc: fr.locator('[data-act=logo]').click()
-    fc.value.set_files('/tmp/p1.png'); page.wait_for_timeout(800)
+    fc.value.set_files(P1); page.wait_for_timeout(800)
     check('الشعار دائري يُحفظ', fr.locator('.card-id .av img').count()==1 and frame.evaluate("DB.profile.logo.startsWith('data:image')"))
     check('الهاتف في الملف', '777 123 456' in fr.locator('#view').inner_text())
     # كتالوج: سجل بصورتين
@@ -37,7 +39,7 @@ with sync_playwright() as p:
     st=frame.evaluate("CFG.lists[0].stock?CFG.lists[0].stock:null")
     if st: fr.locator(f'#f_{st["qty"]}').fill('3'); fr.locator(f'#f_{st["min"]}').fill('5')
     with page.expect_file_chooser() as fc: fr.locator('[data-add]').click()
-    fc.value.set_files(['/tmp/p1.png','/tmp/p2.png']); page.wait_for_timeout(1200)
+    fc.value.set_files([P1,P2]); page.wait_for_timeout(1200)
     check('صورتان في النموذج', fr.locator('.phe .pe .th img').count()==2, str(fr.locator('.phe .pe').count())); page.screenshot(path=O+'2form.png')
     fr.locator('.sheet form button[type=submit]').click(); page.wait_for_timeout(600)
     check('الصف مع صورة مصغّرة', fr.locator('.row .th img').count()==1)
@@ -71,7 +73,7 @@ with sync_playwright() as p:
     print(frame.evaluate('JSON.stringify(DB.bookings)')); fr.locator('[data-act=viewBook]').first.click(); page.wait_for_timeout(300); fr.locator('[data-k=pay]').click(); page.wait_for_timeout(200)
     fr.locator('#f_amount').fill('400'); page.wait_for_timeout(150); check('المتبقي مباشرة 600', '600' in fr.locator('.live').inner_text(), fr.locator('.live').inner_text())
     with page.expect_file_chooser() as fc: fr.locator('.phe [data-add]').click()
-    fc.value.set_files('/tmp/p2.png'); page.wait_for_timeout(700); fr.locator('.sheet form button[type=submit]').click(); page.wait_for_timeout(500)
+    fc.value.set_files(P2); page.wait_for_timeout(700); fr.locator('.sheet form button[type=submit]').click(); page.wait_for_timeout(500)
     check('الدفعة والمتبقي', '600' in fr.locator('.sheet .ledger').inner_text() and fr.locator('.sheet [data-prt]').count()==1); page.screenshot(path=O+'5book.png'); fr.locator('.sheet header [data-close]').click()
     # منشور واستفسار
     nav('msg'); fr.locator('[data-act=draftPost]').click(); page.wait_for_timeout(200); fr.locator('[data-i]').first.click(); page.wait_for_timeout(300)
@@ -94,7 +96,7 @@ with sync_playwright() as p:
     bk=json.load(open(dl.value.path())); check('نسخة احتياطية', bk['sector']==sec and len(bk['bookings'])==1)
     # صورة ترحيبية
     with page.expect_file_chooser() as fc: fr.locator('[data-act=splashPick]').click()
-    fc.value.set_files('/tmp/p2.png'); page.wait_for_timeout(700); fr.locator('[data-act=splashTest]').click(); page.wait_for_timeout(400)
+    fc.value.set_files(P2); page.wait_for_timeout(700); fr.locator('[data-act=splashTest]').click(); page.wait_for_timeout(400)
     check('الصورة الترحيبية تظهر', fr.locator('.splash img').count()==1); page.wait_for_timeout(3600); check('وتختفي تلقائياً', fr.locator('.splash').count()==0)
     page.screenshot(path=O+'8me.png')
     # قفل

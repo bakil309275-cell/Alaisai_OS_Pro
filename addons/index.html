@@ -81,15 +81,15 @@ details.advanced-creds summary { cursor: pointer; font-size: 12px; color: var(--
   <!-- GitHub Panel -->
   <div class="panel">
     <h3>🐙 اتصال GitHub</h3>
-    <label>المضيف</label>
+    <label for="host">المضيف</label>
     <input type="text" id="host" value="github.com">
     <div class="row">
-      <div><label>المستخدم / المالك</label><input type="text" id="owner" placeholder="username"></div>
-      <div><label>اسم المستودع</label><input type="text" id="repo" placeholder="repo-name"></div>
+      <div><label for="owner">المستخدم / المالك</label><input type="text" id="owner" placeholder="username"></div>
+      <div><label for="repo">اسم المستودع</label><input type="text" id="repo" placeholder="repo-name"></div>
     </div>
     <div class="row">
-      <div><label>الفرع</label><input type="text" id="branch" value="main"></div>
-      <div><label>الرمز (Token)</label><input type="password" id="token" placeholder="ghp_..."></div>
+      <div><label for="branch">الفرع</label><input type="text" id="branch" value="main"></div>
+      <div><label for="token">الرمز (Token)</label><input type="password" id="token" placeholder="ghp_..."></div>
     </div>
     <div class="actions">
       <button onclick="connect()">🔗 اتصال</button>
@@ -104,18 +104,18 @@ details.advanced-creds summary { cursor: pointer; font-size: 12px; color: var(--
     
     <details class="advanced-creds">
       <summary>⚙️ الاتصال الدائم (OAuth 2.0 Refresh Token)</summary>
-      <label>Client ID</label>
+      <label for="cloud-client-id">Client ID</label>
       <input type="text" id="cloud-client-id" placeholder="xxxx.apps.googleusercontent.com">
-      <label>Client Secret</label>
+      <label for="cloud-client-secret">Client Secret</label>
       <input type="password" id="cloud-client-secret" placeholder="GOCSPX-...">
-      <label>Refresh Token (يبدأ بـ 1//)</label>
+      <label for="cloud-refresh-token">Refresh Token (يبدأ بـ 1//)</label>
       <input type="password" id="cloud-refresh-token" placeholder="1//04...">
       <small style="color:var(--muted); display:block; margin-top:6px;">* إذا وضعت هذه الحقول، سيجدد التطبيق التوكن تلقائياً للأبد.</small>
     </details>
 
     <label style="margin-top:10px;">أو التوكن المؤقت (Access Token)</label>
     <div style="display:flex; gap:8px;">
-      <input type="password" id="cloud-token" placeholder="ya29.a0...">
+      <input aria-label="رمز الوصول (Token) للتخزين السحابي" type="password" id="cloud-token" placeholder="ya29.a0...">
       <button class="purple" onclick="connectCloud()">🔗 اتصال</button>
     </div>
     
@@ -139,30 +139,30 @@ details.advanced-creds summary { cursor: pointer; font-size: 12px; color: var(--
     <h3>⬆ رفع إلى GitHub</h3>
     <div class="row">
       <div>
-        <label>مسار الجذر (اختياري)</label>
+        <label for="rootpath">مسار الجذر (اختياري)</label>
         <input type="text" id="rootpath" placeholder="مثال: src/components">
       </div>
       <div>
-        <label>عدد الملفات المتزامنة</label>
+        <label for="concurrency">عدد الملفات المتزامنة</label>
         <input type="number" id="concurrency" value="15" min="1" max="30">
       </div>
     </div>
     
     <label class="checkbox-label">
-      <input type="checkbox" id="strip-root" checked>
+      <input aria-label="تجاهل اسم المجلد الرئيسي عند الرفع" type="checkbox" id="strip-root" checked>
       تجاهل اسم المجلد الرئيسي عند الرفع
     </label>
 
     <div class="drop-zone" id="dropzone">
       📁 اسحب مجلدًا أو ملفات هنا<br><small>أو اضغط للاختيار</small>
     </div>
-    <input type="file" id="filepicker" multiple class="hidden">
-    <input type="file" id="folderpicker" webkitdirectory directory class="hidden">
+    <input aria-label="اختيار ملفات للرفع" type="file" id="filepicker" multiple class="hidden">
+    <input aria-label="اختيار مجلد للرفع" type="file" id="folderpicker" webkitdirectory directory class="hidden">
     <div class="actions">
       <button class="blue" onclick="document.getElementById('filepicker').click()">📄 ملفات</button>
       <button class="blue" onclick="document.getElementById('folderpicker').click()">📁 مجلد</button>
     </div>
-    <label>رسالة الـ commit</label>
+    <label for="commitmsg">رسالة الـ commit</label>
     <input type="text" id="commitmsg" value="رفع عبر GitFlash">
     <div class="progress"><div class="progress-bar" id="progressbar"></div></div>
     <div class="log" id="log"></div>
@@ -202,8 +202,10 @@ const safeStorage = {
   setItem(key, value) { try { localStorage.setItem(key, value); } catch(e) { this.data[key] = value; } }
 };
 
+function trimSlash(x){ let n = x.length; while (n > 0 && x[n-1] === '/') n--; return x.slice(0, n); }
+
 function apiBaseFor(host){
-  host = host.replace(/^https?:\/\//,'').replace(/\/+$/,'');
+  host = trimSlash(host.replace(/^https?:\/\//,''));
   if (host==='github.com'||host==='www.github.com') return 'https://api.github.com';
   if (host==='codeberg.org') return 'https://codeberg.org/api/v1';
   return `https://${host}/api/v1`;
@@ -337,7 +339,7 @@ function renderTree() {
   if(!state.treeData || state.treeData.length === 0) return;
 
   const tree = buildNestedTree(state.treeData);
-  renderNodes(tree, container, false);
+  renderNodes(tree, container);
 }
 
 // ===== Cloud (Google Drive) Functions =====
@@ -611,7 +613,7 @@ async function viewCloudFile(id, name, mimeType) {
     } else {
       const text = await blob.text();
       body.innerHTML = `<h3>${escapeHtml(name)}</h3>
-        <textarea id="editor" spellcheck="false">${escapeHtml(text)}</textarea>
+        <textarea aria-label="محرر الملف" id="editor" spellcheck="false">${escapeHtml(text)}</textarea>
         <div class="actions"><button onclick="saveCloudFile('${id}')">💾 حفظ التعديل</button></div>`;
     }
     document.getElementById('modal').classList.add('open');
@@ -865,7 +867,7 @@ async function viewGitHubFile(path){
     }else{
       const text = new TextDecoder('utf-8').decode(Uint8Array.from(atob(data.content.replace(/\s/g,'')), c=>c.charCodeAt(0)));
       body.innerHTML = `<h3>${escapeHtml(path)}</h3>
-        <textarea id="editor" spellcheck="false">${escapeHtml(text)}</textarea>
+        <textarea aria-label="محرر الملف" id="editor" spellcheck="false">${escapeHtml(text)}</textarea>
         <div class="actions"><button onclick="saveGitHubFile('${escapeHtml(path).replace(/'/g,'&#39;')}')">💾 حفظ التعديل</button></div>`;
     }
     document.getElementById('modal').classList.add('open');
@@ -915,8 +917,8 @@ async function uploadFiles(files, message){
   const repoPath = `/repos/${state.owner}/${state.repo}`;
   const rootPath = document.getElementById('rootpath').value.trim().replace(/^\/+|\/+$/g,'');
   
-  let concurrencyVal = parseInt(document.getElementById('concurrency').value);
-  if (isNaN(concurrencyVal) || concurrencyVal < 1) concurrencyVal = 15;
+  let concurrencyVal = Number.parseInt(document.getElementById('concurrency').value, 10);
+  if (Number.isNaN(concurrencyVal) || concurrencyVal < 1) concurrencyVal = 15;
   if (concurrencyVal > 30) concurrencyVal = 30;
 
   const totalSize = files.reduce((s,f)=>s+f.file.size,0);
@@ -1111,7 +1113,7 @@ document.getElementById('folderpicker').addEventListener('change', e=>{
 
 function downloadZip(){
   if(!state.connected) return alert('اتصل بـ GitHub أولاً');
-  const host = document.getElementById('host').value.replace(/^https?:\/\//,'').replace(/\/+$/,'');
+  const host = trimSlash(document.getElementById('host').value.replace(/^https?:\/\//,''));
   const url = `https://${host}/${state.owner}/${state.repo}/archive/refs/heads/${state.branch}.zip`;
   window.open(url, '_blank');
 }

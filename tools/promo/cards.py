@@ -1,5 +1,6 @@
 # صور الترويج: python3 tools/promo/cards.py  → promo/img/{share,story,square}.png
-import os
+import os, tempfile
+TMP=tempfile.mkdtemp(prefix='alaisai-promo-')
 from playwright.sync_api import sync_playwright
 R=os.path.dirname(os.path.abspath(__file__)); IMG=os.path.abspath(R+'/../../promo/img')
 CSS="""*{box-sizing:border-box;margin:0}body{font-family:'Noto Naskh Arabic','Noto Sans Arabic','DejaVu Sans',sans-serif;direction:rtl;background:#0f3d36;color:#fff;overflow:hidden}
@@ -19,6 +20,6 @@ square=page(1080,1080,f"""<div style='position:absolute;right:60px;left:60px;top
 with sync_playwright() as p:
     b=p.chromium.launch(args=['--no-sandbox','--allow-file-access-from-files'])
     for n,(w,h,html) in {'share':(1200,630,share),'story':(1080,1920,story),'square':(1080,1080,square)}.items():
-        f=f'/tmp/{n}.html'; open(f,'w').write(html); pg=b.new_page(viewport={'width':w,'height':h}); pg.goto('file://'+f); pg.wait_for_timeout(400); pg.screenshot(path=f'{IMG}/{n}.png')
+        f=os.path.join(TMP,f'{n}.html'); open(f,'w').write(html); pg=b.new_page(viewport={'width':w,'height':h}); pg.goto('file://'+f); pg.wait_for_timeout(400); pg.screenshot(path=f'{IMG}/{n}.png')
     b.close()
 print('ok')

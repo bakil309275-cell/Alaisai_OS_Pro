@@ -9,14 +9,15 @@ const kb = fs.readdirSync(kd).filter((f) => f.endsWith('.md')).sort().map((f) =>
   return { id: f.replace(/\.md$/, ''), t, kw: kw[1].split(/[,،]/).map((x) => x.trim()).filter(Boolean), x: L.slice(2).join('\n').trim() };
 });
 const persona = JSON.parse(fs.readFileSync(path.join(root, 'claude/persona.json'), 'utf8')), rules = JSON.parse(fs.readFileSync(path.join(root, 'claude/guard-rules.json'), 'utf8'));
-for (const r of rules.rules) new RegExp(r.re, 'i'); new RegExp(rules.probe, 'i');
+// تحقق من صحة كل تعبير نمطي (يرمي خطأ عند صيغة خاطئة)
+for (const re of [...rules.rules.map((r) => r.re), rules.probe]) RegExp(re, 'i').test('');
 const kbJson = JSON.stringify({ v: 1, items: kb }) + '\n';
 // تسلسل مقروء: كل عنصر في سطر، والنصوص الطويلة تُقطَّع بـ + حتى لا يوجد سطر طويل (اللصق من الهاتف/لوحة Cloudflare يقطع الأسطر الضخمة)
 const ser = (v, d = 1) => {
   const pad = '  '.repeat(d), end = '  '.repeat(d - 1);
   if (typeof v === 'string') {
     if (v.length <= 160) return JSON.stringify(v);
-    const parts = []; for (let i = 0; i < v.length; i += 140) { let j = Math.min(v.length, i + 140); if (j < v.length && /[\uD800-\uDBFF]/.test(v[j - 1])) j++; parts.push(JSON.stringify(v.slice(i, j))); i = j - 140; }
+    const parts = []; let i = 0; while (i < v.length) { let j = Math.min(v.length, i + 140); if (j < v.length && /[\uD800-\uDBFF]/.test(v[j - 1])) j++; parts.push(JSON.stringify(v.slice(i, j))); i = j; }
     return '\n' + pad + parts.join(' +\n' + pad);
   }
   if (Array.isArray(v)) return v.length ? '[\n' + v.map((x) => pad + ser(x, d + 1)).join(',\n') + '\n' + end + ']' : '[]';

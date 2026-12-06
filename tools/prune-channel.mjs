@@ -1,7 +1,10 @@
 // تنظيف قناة المالك: يؤرشف القديم (يبقى العنوان) ويحذف المنتهي. يطابق Control.prune في التطبيق.
 // الاستخدام: node tools/prune-channel.mjs [control/channel.json]
 import fs from 'node:fs';
-const file = process.argv[2] || 'control/channel.json', DAY = 864e5, now = Date.now();
+import path from 'node:path';
+// المسار يجب أن يكون ملف .json داخل مجلد العمل (يمنع اجتياز المسارات عبر وسيط الأمر)
+const file = path.resolve(process.argv[2] || 'control/channel.json'), DAY = 864e5, now = Date.now();
+if (!file.startsWith(process.cwd() + path.sep) || !file.endsWith('.json')) { console.error('مسار غير مسموح: يجب أن يكون ملف .json داخل مجلد المشروع'); process.exit(1); }
 const ch = JSON.parse(fs.readFileSync(file, 'utf8'));
 if (ch.format !== 'alaisai-channel' || !Array.isArray(ch.items)) { console.error('ملف قناة غير صالح'); process.exit(1); }
 const r = ch.retain || {}, ad = +r.archiveDays || 60, dd = +r.deleteDays || 240; let del = 0, arch = 0;

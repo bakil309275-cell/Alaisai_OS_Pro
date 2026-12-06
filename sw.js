@@ -1,6 +1,6 @@
 /* Alaisai OS - Service Worker
  * غيّر VERSION عند كل إصدار ليصل التحديث للمستخدمين. */
-const VERSION = '2.21.1';
+const VERSION = '2.21.2';
 const BUILD = 'dev'; // يستبدله سير العمل برمز الإيداع عند النشر ليصل التحديث للجميع
 const CACHE = `alaisai-${VERSION}-${BUILD}`;
 const CORE = [
@@ -70,12 +70,16 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
-self.addEventListener('message', (e) => { if (e.data === 'SKIP_WAITING') self.skipWaiting(); });
+self.addEventListener('message', (e) => {
+  // نقبل الرسالة من صفحات هذا الأصل فقط
+  let ok = false; try { ok = !!(e.source && e.source.url && new URL(e.source.url).origin === self.location.origin); } catch (_) { ok = false; }
+  if (ok && e.data === 'SKIP_WAITING') self.skipWaiting();
+});
 
 async function staleWhileRevalidate(req, cacheName) {
   const cache = await caches.open(cacheName);
   const hit = await cache.match(req);
-  const net = fetch(req).then((res) => { if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone()); return res; }).catch(() => null);
+  const net = fetch(req).then((res) => { if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone()).catch(() => {}); return res; }).catch(() => null);
   return hit || (await net) || Response.error();
 }
 
@@ -90,7 +94,7 @@ self.addEventListener('fetch', (event) => {
     const REMOTE = 'https://bakil309275-cell.github.io/Alaisai_OS_Pro/';
     event.respondWith((async () => {
       if (/\/(control\/channel\.json|catalog\/index\.json)$/.test(url.pathname)) {
-        try { const r = await fetch(REMOTE + url.pathname.replace(/^\//, ''), { cache: 'no-store' }); if (r.ok) { (await caches.open(CACHE)).put(req, r.clone()); return r; } } catch (_) { /* نسقط للمضمَّن */ }
+        try { const r = await fetch(REMOTE + url.pathname.replace(/^\//, ''), { cache: 'no-store' }); if (r.ok) { await (await caches.open(CACHE)).put(req, r.clone()); return r; } } catch (_) { /* نسقط للمضمَّن */ }
         return (await caches.match(req)) || fetch(req);
       }
       const o = await caches.open('alaisai-ota'), p = req.mode === 'navigate' ? new Request(new URL('./', location.origin + '/')) : req;
@@ -106,7 +110,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith((async () => {
       try {
         const res = await fetch(req);
-        const c = await caches.open(CACHE); c.put('./index.html', res.clone()); return res;
+        const c = await caches.open(CACHE); event.waitUntil(c.put('./index.html', res.clone()).catch(() => {})); return res;
       } catch (_) { return (await caches.match('./index.html')) || Response.error(); }
     })());
     return;
@@ -114,7 +118,7 @@ self.addEventListener('fetch', (event) => {
   // فهرس المتجر: الشبكة أولاً كي يختفي المحذوف فوراً، وبالكاش عند انقطاع الاتصال
   if (url.pathname.endsWith('/catalog/index.json') || url.pathname.endsWith('/control/channel.json') || url.pathname.endsWith('/release-manifest.json')) {
     event.respondWith((async () => {
-      try { const res = await fetch(req, { cache: 'no-store' }); if (res.ok) (await caches.open(CACHE)).put(req, res.clone()); return res; }
+      try { const res = await fetch(req, { cache: 'no-store' }); if (res.ok) await (await caches.open(CACHE)).put(req, res.clone()); return res; }
       catch (_) { return (await caches.match(req)) || Response.error(); }
     })());
     return;
