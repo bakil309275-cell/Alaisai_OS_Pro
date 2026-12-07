@@ -5,19 +5,20 @@ on:
     # نسخة المزامنة المشفّرة تُرفع كثيراً ولا تغيّر الموقع: لا داعي لإعادة النشر في كل مرة
     paths-ignore: ['alaisai-backup.json']
   workflow_dispatch:
+
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
+
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
+
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -44,5 +45,37 @@ jobs:
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: _site }
-      - id: deployment
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy_attempt_1.outputs.page_url || steps.deploy_attempt_2.outputs.page_url }}
+    steps:
+      - name: انتظار جاهزية مخرج github-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 12); do
+            COUNT=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?name=github-pages" --jq '.total_count' 2>/dev/null || echo 0)
+            if [ "${COUNT:-0}" -ge 1 ]; then
+              echo "Artifact github-pages is ready (attempt $i)."
+              sleep 3
+              exit 0
+            fi
+            echo "Waiting for artifact metadata propagation (attempt $i)..."
+            sleep 5
+          done
+          echo "Proceeding to deploy-pages after wait window."
+      - name: نشر الموقع على GitHub Pages
+        id: deploy_attempt_1
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: انتظار قبل إعادة محاولة النشر عند تأخر الفهرسة
+        if: steps.deploy_attempt_1.outcome == 'failure'
+        run: sleep 10
+      - name: إعادة محاولة النشر على GitHub Pages
+        id: deploy_attempt_2
+        if: steps.deploy_attempt_1.outcome == 'failure'
         uses: actions/deploy-pages@v4
