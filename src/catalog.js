@@ -56,8 +56,18 @@
       if (!navigator.onLine) return [];
       try {
         const idx = await this.fetchIndex();
-        return idx.filter((e) => { const a = Addons.get(e.id); return a && a.source === 'catalog' && this.state(e) === 'update'; });
+        const updates = idx.filter((e) => { const a = Addons.get(e.id); return a && a.source === 'catalog' && this.state(e) === 'update'; });
+        return await this.availableUpdates(updates);
       } catch (_) { return []; }
+    },
+    async availableUpdates(entries) {
+      if (!window.NativeUpdate?.native) return entries;
+      const ready = [];
+      for (const entry of entries) {
+        try { if ((await this.fetchPackage(entry)).id === entry.id) ready.push(entry); }
+        catch (_) { /* الحزمة المحلية قد لا تتطابق مع الفهرس الحي قبل اكتمال OTA */ }
+      }
+      return ready;
     },
     async updateAll(list) {
       let n = 0;
@@ -71,10 +81,15 @@
       await this.loadHidden();
       el.innerHTML = '<div class="sys-pad"><div class="panel"><input class="field" type="search" id="cat-q" placeholder="🔍 ابحث في الإضافات" aria-label="بحث في الإضافات"></div><div id="cat-list" aria-live="polite"><p style="color:var(--muted)">⏳ جارٍ تحميل الكتالوج…</p></div></div>';
       const list = el.querySelector('#cat-list'), q = el.querySelector('#cat-q');
+      const native = window.NativeUpdate?.native, ready = new Set();
+      let index = this.index;
       const rows = () => {
-        const cat = (this.index || []).filter((e) => !this.isHidden(e.id)), ids = new Set(cat.map((e) => e.id));
+        const cat = (index || []).filter((e) => !this.isHidden(e.id)), ids = new Set(cat.map((e) => e.id));
         const repo = (window.RepoAddons ? RepoAddons.items : []).filter((it) => !ids.has(it.name) && !this.isHidden(it.name));
-        const out = cat.map((e) => ({ kind: 'cat', id: e.id, name: e.name, icon: e.icon, version: e.version, description: e.description, state: this.state(e) }));
+        const out = cat.map((e) => {
+          const state = this.state(e), pending = native && state === 'update' && !ready.has(e);
+          return { kind: 'cat', id: e.id, name: e.name, icon: e.icon, version: pending ? this.installedVersion(e.id) : e.version, description: e.description, state: pending ? 'pending' : state };
+        });
         repo.forEach((it) => {
           const a = Addons.get(it.name), m = a && Addons.manifest(a).manifest;
           const meta = m || it.meta || {};
@@ -93,7 +108,7 @@
         const items = rows().filter((e) => !s || (e.name + ' ' + e.description).toLowerCase().includes(s));
         list.innerHTML = items.length ? items.map((e) => {
           const inst = Addons.isInstalled(e.id);
-          const act = e.state === 'gone' ? `<button class="btn btn-sm" data-republish="${E(e.id)}">↻ إعادة نشر</button>` : e.state === 'current' ? '' : `<button class="btn btn-sm ${e.state === 'update' ? 'btn-primary' : 'btn-success'}" data-${e.kind}="${E(e.id)}">${e.state === 'update' ? '⬆ تحديث' : '⬇ تثبيت'}</button>`;
+          const act = e.state === 'gone' ? `<button class="btn btn-sm" data-republish="${E(e.id)}">↻ إعادة نشر</button>` : e.state === 'current' || e.state === 'pending' ? '' : `<button class="btn btn-sm ${e.state === 'update' ? 'btn-primary' : 'btn-success'}" data-${e.kind}="${E(e.id)}">${e.state === 'update' ? '⬆ تحديث' : '⬇ تثبيت'}</button>`;
           const tail = e.state === 'gone' ? '' : e.state === 'current' ? (inst ? '<span class="badge">✔ مثبّتة</span> ' : `<button class="btn btn-sm btn-success" data-${e.kind === 'local' ? 'local' : e.kind}="${E(e.id)}">⬇ تثبيت</button> `) : '';
           const un = inst ? `<button class="btn btn-sm" data-uninst="${E(e.id)}" aria-label="حذف ${E(e.name)} من سطح المكتب">🗑 حذف</button>` : '';
           const del = !(e.kind === 'local' || Addons._owner) ? '' : `<button class="btn btn-sm btn-danger" data-del="${E(e.id)}" aria-label="حذف ${E(e.name)} نهائياً">⛔ حذف نهائي</button>`;
@@ -124,7 +139,7 @@
             const r = await RepoAddons.purge(name);
             UI.toast(r.remoteError ? '⛔ حُذفت من هذا الجهاز. تعذّر الحذف من المستودع: ' + r.remoteError : '⛔ حُذفت نهائياً' + (r.remote ? ' من الجهاز والمستودع والمتجر' : ' من هذا الجهاز'), r.remoteError ? 'warn' : 'success', r.remoteError ? 8000 : 4000);
           } else if (b.dataset.cat) {
-            const entry = this.index.find((x) => x.id === b.dataset.cat); if (!entry) return;
+            const entry = index?.find((x) => x.id === b.dataset.cat); if (!entry) return;
             b.disabled = true; b.textContent = '⏳';
             if (await this.install(entry)) UI.toast('✅ تم التثبيت وظهرت الإضافة على سطح المكتب', 'success');
           } else {
@@ -135,7 +150,15 @@
         draw();
       });
       if (window.RepoAddons && RepoAddons.enabled()) RepoAddons.scan().then(draw);
-      Addons.refreshOwner(); try { await this.fetchIndex(); draw(); }
+      Addons.refreshOwner();
+      try {
+        index = await this.fetchIndex(); draw();
+        if (native) {
+          const updates = index.filter((e) => !this.isHidden(e.id) && this.state(e) === 'update');
+          for (const entry of await this.availableUpdates(updates)) ready.add(entry);
+          if (ready.size) draw();
+        }
+      }
       catch (e) { list.innerHTML = `<div class="notice danger">⚠️ ${E(navigator.onLine ? e.message : 'لا يوجد اتصال بالإنترنت. يعمل المتجر عند توفر الاتصال أو بعد فتحه مرة سابقاً.')}</div>`; }
     },
   };
