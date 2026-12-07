@@ -181,10 +181,17 @@
       };
       ['play', 'playing'].forEach((n) => document.addEventListener(n, (e) => { if (e.target && e.target.tagName === 'VIDEO') { this._pv = e.target; sync(); } }, true));
       ['pause', 'ended', 'emptied', 'volumechange'].forEach((n) => document.addEventListener(n, (e) => { if (e.target === this._pv) sync(); }, true));
+      // زرّا السابق/التالي في النافذة العائمة (يرسلهما التطبيق الأصلي)
+      window.addEventListener('alaisai-pip-act', (e) => this.pipGo(e && e.detail === 'next' ? 1 : -1));
       window.addEventListener('alaisai-pip', (e) => {
         const on = !!(e && e.detail), v = this._pv; document.documentElement.classList.toggle('in-pip', on);
         if (v) { v.classList.toggle('pip-on', on); if (on && v.paused && !v.ended) v.play().catch(() => {}); }
       });
+    },
+    pipGo(d) {
+      const v = this._pv; if (!v || !v.isConnected) return;
+      if (this.fsq && (this.fsq.items[this.fsq.i] || {}).id !== v.dataset.id) this.fsq = null; // قائمة قديمة لا تخصّ المقطع الحالي
+      return this.fsGo(v, d);
     },
     wrap(v, el, auto) {
       this.pipInit(); this.css();

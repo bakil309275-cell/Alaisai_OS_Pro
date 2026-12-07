@@ -21,6 +21,8 @@ with sync_playwright() as p:
     page.evaluate("document.getElementById('tv').muted=false; document.getElementById('tv').dispatchEvent(new Event('volumechange'));window.dispatchEvent(new CustomEvent('alaisai-pip',{detail:true}))")
     st=page.evaluate("({c:document.documentElement.classList.contains('in-pip'),v:document.getElementById('tv').classList.contains('pip-on'),pos:getComputedStyle(document.getElementById('tv')).position,vis:getComputedStyle(document.getElementById('tv')).visibility,hid:getComputedStyle(document.querySelector('#comm-btn')).visibility})")
     check('عند دخول النافذة العائمة يظهر الفيديو وحده ملء النافذة', st['c'] and st['v'] and st['pos']=='fixed' and st['vis']=='visible' and st['hid']=='hidden', json.dumps(st))
+    page.evaluate("Vid.fsGo=(v,d)=>{window.__go=(window.__go||[]).concat(d)};window.dispatchEvent(new CustomEvent('alaisai-pip-act',{detail:'next'}));window.dispatchEvent(new CustomEvent('alaisai-pip-act',{detail:'prev'}))")
+    check('زرّا السابق والتالي في النافذة العائمة ينقلان المقطع', page.evaluate("window.__go")==[1,-1], str(page.evaluate("window.__go")))
     page.evaluate("window.dispatchEvent(new CustomEvent('alaisai-pip',{detail:false}))")
     check('عند الخروج منها تعود الواجهة', page.evaluate("!document.documentElement.classList.contains('in-pip')"))
     # رأس المنصة: موضع ✕ ثابت مهما تغيّرت الشارة
