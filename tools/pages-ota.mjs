@@ -45,7 +45,7 @@ if (mode === 'prepare') {
 
   function readCatalogFile(rel) {
     const bytes = fs.readFileSync(fileIn(root, rel));
-    const blob = execFileSync('git', ['hash-object', '--stdin', '--no-filters'], { input: bytes, encoding: 'utf8' }).trim();
+    const blob = execFileSync('/usr/bin/git', ['hash-object', '--stdin', '--no-filters'], { input: bytes, encoding: 'utf8' }).trim();
     if (files[rel] !== blob) throw new Error('OTA manifest does not match ' + rel);
     return bytes;
   }
