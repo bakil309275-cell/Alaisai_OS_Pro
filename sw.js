@@ -1,8 +1,20 @@
 /* Alaisai OS - Service Worker
  * غيّر VERSION عند كل إصدار ليصل التحديث للمستخدمين. */
-const VERSION = '2.21.3';
+const VERSION = '2.21.4';
 const BUILD = 'dev'; // يستبدله سير العمل برمز الإيداع عند النشر ليصل التحديث للجميع
 const CACHE = `alaisai-${VERSION}-${BUILD}`;
+
+// تثبيت APK أحدث فوق قديم: كاش OTA يبقى في بيانات التطبيق ويُخدَم قبل الملفات المضمَّنة الأحدث (فيبدو التطبيق راجعاً للخلف).
+// ملف sw.js نفسه لا يُحدَّث عبر OTA، فإصداره هو إصدار الحزمة المضمَّنة: إن كان كاش OTA أقدم منه نحذفه.
+const verPart = (v) => String(v || '0').split('.').map((n) => parseInt(n, 10) || 0);
+function verLess(a, b) { const x = verPart(a), y = verPart(b); for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d < 0; } return false; }
+async function dropStaleOta() {
+  try {
+    if (!(await caches.has('alaisai-ota'))) return;
+    const hit = await (await caches.open('alaisai-ota')).match('release-manifest.json');
+    if (hit && verLess((await hit.json()).version, VERSION)) await caches.delete('alaisai-ota');
+  } catch (_) { /* لا شيء: يبقى الكاش كما هو */ }
+}
 const CORE = [
   './',
   './index.html',
@@ -55,6 +67,7 @@ const CORE = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
+    await dropStaleOta();
     const cache = await caches.open(CACHE);
     // إضافة كل ملف على حدة: فشل ملف واحد لا يُفشل التثبيت كله
     await Promise.allSettled(CORE.map((u) => cache.add(new Request(u, { cache: 'reload' }))));
@@ -63,6 +76,7 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
+    await dropStaleOta();
     const keys = await caches.keys();
     // نُبقي ذاكرات المستخدم (OTA، الإشعارات، مقاطع الفيديو المحفوظة) ولا نحذف غيرها
     await Promise.all(keys.filter((k) => k !== CACHE && !['alaisai-ota', 'alaisai-notify', 'alaisai-vid'].includes(k)).map((k) => caches.delete(k)));

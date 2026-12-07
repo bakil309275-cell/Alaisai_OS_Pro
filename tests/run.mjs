@@ -23,6 +23,25 @@ await t('عامل الخدمة يقبل طلب التحديث من نافذة م
   assert.equal(skips, 1);
 });
 
+await t('عامل الخدمة يحذف كاش OTA الأقدم من الحزمة المضمَّنة ويُبقي الأحدث', async () => {
+  const mk = async (otaVersion) => {
+    const handlers = new Map(), origin = 'https://app.example', store = new Map();
+    if (otaVersion) store.set('alaisai-ota', new Map([['release-manifest.json', JSON.stringify({ version: otaVersion })]]));
+    const mkCache = (m) => ({ match: async (k) => (m.has(k) ? new Response(m.get(k)) : undefined), add: async () => {}, put: async () => {} });
+    const caches = { has: async (n) => store.has(n), open: async (n) => { if (!store.has(n)) store.set(n, new Map()); return mkCache(store.get(n)); }, delete: async (n) => store.delete(n), keys: async () => [...store.keys()] };
+    const self = { location: { origin }, addEventListener: (type, fn) => handlers.set(type, fn), skipWaiting: async () => {}, clients: { claim: async () => {} } };
+    vm.runInNewContext(fs.readFileSync('sw.js', 'utf8'), { self, caches, Request, URL, location: { origin, hostname: 'app.example' } }); // NOSONAR اختبار: ملف sw.js من المشروع
+    let p; handlers.get('activate')({ waitUntil: (x) => { p = x; } }); await p;
+    return store.has('alaisai-ota');
+  };
+  const cur = /const VERSION = '([^']+)'/.exec(fs.readFileSync('sw.js', 'utf8'))[1];
+  assert.equal(await mk('0.0.1'), false);
+  assert.equal(await mk('2.0.0'), false);
+  assert.equal(await mk(cur), true);
+  assert.equal(await mk('99.0.0'), true);
+  assert.equal(await mk(null), false);
+});
+
 await t('عامل الخدمة يعيد الملف المخزّن ويُبقي تحديث الكاش جارياً', async () => {
   const handlers = new Map(), origin = 'https://app.example', writes = [];
   const self = { location: { origin }, addEventListener: (type, fn) => handlers.set(type, fn) };
