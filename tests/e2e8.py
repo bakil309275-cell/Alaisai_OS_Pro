@@ -44,6 +44,8 @@ try:
     check('WebDAV: السعة', r['q']=={'used':500,'total':1000500}, str(r['q']))
     check('WebDAV: كلمة المرور مشفّرة في التخزين', not R("async()=>JSON.stringify(await Store.get('cloudsec')).includes('\"pass\"')"))
     R("async(id)=>{const l=await Cloud.list(id);await Cloud.del(id,l[0].ref)}",wid); check('WebDAV: حذف', R("async(id)=>(await Cloud.list(id)).length",wid)==0)
+    r=R("async(id)=>{const x=await Cloud.put('metadata.txt',new Blob(['notes'],{type:'text/plain; note=books&maps'}),{src:id});const list=await Cloud.list(id);await Cloud.del(id,x.ref);return list.map(x=>x.type)}",wid)
+    check('WebDAV: ترميز نوع الملف في XML', r==['text/plain; note=books&maps'], str(r))
     # Google Drive
     R("async()=>{await Cloud.addSource({type:'gdrive',name:'درايف',clientId:'123.apps.googleusercontent.com'})}"); gid=R("Cloud.sources[1].id")
     r=R("async(id)=>{await Cloud.put('صورة.png',new Blob([new Uint8Array([1,2,3,250])],{type:'image/png'}),{src:id});const l=await Cloud.list(id);const g=new Uint8Array(await(await Cloud.getBlob(id,l[0].ref)).arrayBuffer());return {n:l.length,name:l[0].name,g:[...g],q:await Cloud.quotaOf(id)}}",gid)

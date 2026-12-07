@@ -15,7 +15,7 @@ function render() {
   $('#view').innerHTML = v;
   document.body.dataset.detail = detail;
   freeUrls(); if (S.tab === 'tools') { calc(); }
-  hydrateThumbs();
+  void hydrateThumbs();
   $$('.subtabs .on,.chips .on').forEach((x) => { try { x.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) { /* لا شيء */ } });
 }
 function keepFocus(id) { const i = $('#' + id); if (i) { i.focus(); const n = i.value.length; try { i.setSelectionRange(n, n); } catch (e) { /* لا شيء */ } } }
@@ -94,7 +94,7 @@ const A = {
   },
   client: (d) => { S.clientId = d.id; S.caseId = null; S.tab = 'clients'; render(); scrollTo(0, 0); },
   newClient: () => form('موكّل جديد', clientFields, {}, (o) => { const c = Object.assign({ id: uid() }, o); DB.clients.push(c); persist(); S.clientId = c.id; S.tab = 'clients'; render(); }),
-  editClient: () => { const c = client(S.clientId); form('تعديل الموكّل', clientFields, c, (o) => { Object.assign(c, o); persist(); render(); }, { del: 1, delLabel: 'حذف الموكّل', delMsg: 'سيُحذف الموكّل وتبقى قضاياه بلا موكّل. متأكد؟', onDel: () => { dropFiles(c.files); DB.clients = DB.clients.filter((x) => x !== c); DB.cases.forEach((k) => { if (k.clientId === c.id) k.clientId = ''; }); S.clientId = null; persist(); render(); } }); },
+  editClient: () => { const c = client(S.clientId); form('تعديل الموكّل', clientFields, c, (o) => { Object.assign(c, o); persist(); render(); }, { del: 1, delLabel: 'حذف الموكّل', delMsg: 'سيُحذف الموكّل وتبقى قضاياه بلا موكّل. متأكد؟', onDel: () => { void dropFiles(c.files); DB.clients = DB.clients.filter((x) => x !== c); DB.cases.forEach((k) => { if (k.clientId === c.id) k.clientId = ''; }); S.clientId = null; persist(); render(); } }); },
   day: (d) => { S.day = d.d; render(); },
   mo: (d) => { const [y, m] = S.month.split('-').map(Number); const x = new Date(y, m - 1 + Number(d.n), 1); S.month = x.getFullYear() + '-' + pad(x.getMonth() + 1); S.day = S.month + '-01'; render(); },
   printDay: () => {
@@ -128,7 +128,7 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('change', (e) => {
   if (e.target.closest && e.target.closest('#calc')) calc();
-  if (e.target.id === 'fpick') { onPicked([...e.target.files]); return; }
+  if (e.target.id === 'fpick') { onPicked([...e.target.files]).catch(() => toast('تعذّرت إضافة الملفات')); return; }
   if (e.target.id === 'imp') {
     const f = e.target.files[0]; if (!f) return; const r = new FileReader();
     r.onload = async () => {
@@ -141,13 +141,13 @@ document.addEventListener('change', (e) => {
     r.readAsText(f); e.target.value = '';
   }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
-addEventListener('pagehide', () => flush());
+document.addEventListener('visibilitychange', () => { if (document.hidden) void flush(); });
+addEventListener('pagehide', () => { void flush(); });
 
 (async () => {
   await load(); render();
   const th = (Alaisai.env && Alaisai.env.theme) || 'dark'; document.documentElement.dataset.theme = th;
-})();
+})().catch(() => toast('تعذّر تشغيل الإضافة'));
 // رجوع الهاتف: أغلق الورقة المفتوحة، ثم الملف/العميل المفتوح، ثم ارجع لـ«اليوم»، وإلا يغلق النظام الإضافة
 if (Alaisai.onBack) Alaisai.onBack(() => {
   if (sheetEl) { closeSheet(); return true; }

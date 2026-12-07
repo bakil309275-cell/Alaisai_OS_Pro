@@ -64,7 +64,7 @@ for c in S:
     cfg=dict(id=c['id'],name=c['name'],tagline=c['tagline'],glyph=c['glyph'],kinds=c['kinds'],profileExtra=c['profileExtra'],lists=c['lists'],book=c['book'],postKinds=c['postKinds'],searchHint=c['searchHint'],terms=dict(active=c['active']),emoji=c['emoji'],intro=c['intro'])
     open(d+'/js/cfg.js','w').write("'use strict';\nconst CFG = "+json.dumps(cfg,ensure_ascii=False,indent=1)+";\nCFG.draft = (r, l) => CFG.emoji + ' ' + CFG.intro + ' ' + r[l.primary];\n")
     for n in ['lib','ui','engine','main']: shutil.copy(f'{ENG}/js/{n}.js',f'{d}/js/{n}.js')
-    json.dump(dict(name=c['name'],icon=c['icon'],version='1.0.0',description=c['desc'],author='العيسائي برو',scripts=['js/cfg.js','js/lib.js','js/ui.js','js/engine.js','js/main.js'],styles=['style.css']),open(d+'/manifest.json','w'),ensure_ascii=False,indent=2)
+    json.dump(dict(name=c['name'],icon=c['icon'],version='1.0.1',description=c['desc'],author='العيسائي برو',scripts=['js/cfg.js','js/lib.js','js/ui.js','js/engine.js','js/main.js'],styles=['style.css']),open(d+'/manifest.json','w'),ensure_ascii=False,indent=2)
     files=[]
     for dp,_,fs in os.walk(d):
         for f in sorted(fs):

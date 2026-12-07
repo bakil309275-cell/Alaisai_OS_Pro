@@ -5,7 +5,7 @@ function render() {
   const nav = TABS.map(([k, l, i]) => `<button class="${S.tab === k ? 'cur' : ''}" data-act="go" data-t="${k}" aria-label="${E(l)}">${ic(i)}<span>${E(l)}</span></button>`).join('');
   $('#tabs').innerHTML = nav; $('#rail').innerHTML = `<div class="brand">${avatar(54)}<strong>${E(p.name || CFG.name)}</strong><small>${E(CFG.name)}</small></div><div class="rail-nav">${nav}</div>`;
   $('#view').innerHTML = ({ home: vHome, cat: vCat, book: vBook, msg: vMsg, me: vMe }[S.tab])();
-  hydrate($('#view')); if (S.tab === 'me') vaultUse();
+  void hydrate($('#view')); if (S.tab === 'me') void vaultUse();
   $$('.chips .on,.seg .on').forEach((x) => { try { x.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) { /* لا شيء */ } });
 }
 async function vaultUse() { const o = $('#vuse'); if (!o || !hasVault()) return; try { const u = await Alaisai.vault.usage(); const mb = (n) => (n / 1048576 < 0.1 ? Math.max(1, Math.round(n / 1024)) + ' ك.ب' : (n / 1048576).toFixed(1) + ' م.ب'); o.textContent = 'التخزين بلا حد من الإضافة، والحد سعة جهازك فقط. السجلات: ' + mb(Meta.bytes) + ' • الصور والملفات: ' + u.count + ' (' + mb(u.bytes) + ') على هذا الجهاز.'; } catch (e) { /* لا شيء */ } }
@@ -90,17 +90,17 @@ const A = {
   splashPick, splashTest: () => showSplash(true), splashDel: async () => { await Alaisai.remove('splash'); DB.profile.splash.on = false; persist(); render(); toast('أُزيلت الصورة'); },
   exportCatalog, shareMe: () => shareText(cardText(), DB.profile.name), export: exportBackup, import: importBackup, lockSet,
 };
-document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (!b || e.target.closest('#sheet-root')) return; const a = A[b.dataset.act]; if (a) { e.preventDefault(); a(b.dataset); } });
+document.addEventListener('click', async (e) => { const b = e.target.closest('[data-act]'); if (!b || e.target.closest('#sheet-root')) return; const a = A[b.dataset.act]; if (a) { e.preventDefault(); try { await a(b.dataset); } catch (err) { toast(err?.message || 'تعذّر تنفيذ الإجراء'); } } });
 document.addEventListener('input', (e) => {
   const t = e.target; const keep = (id) => { const i = $('#' + id); if (i) { i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (x) { /* لا شيء */ } } };
   if (t.id === 'cq') { S.q = t.value; render(); keep('cq'); } else if (t.id === 'bq') { S.bq = t.value; render(); keep('bq'); }
 });
 document.addEventListener('change', (e) => { if (e.target.id === 'sp-on') { DB.profile.splash.on = e.target.checked; persist(); } if (e.target.id === 'sp-mode') { DB.profile.splash.mode = e.target.value; persist(); } });
-document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); }); addEventListener('pagehide', () => flush());
+document.addEventListener('visibilitychange', () => { if (document.hidden) void flush(); }); addEventListener('pagehide', () => { void flush(); });
 (async () => {
   document.documentElement.dataset.theme = (Alaisai.env && Alaisai.env.theme) || 'dark';
   await load(); let lk = null; try { lk = await Alaisai.get('lock'); } catch (e) { /* لا شيء */ }
-  localStorageLock = !!lk; render(); if (lk) await showLock(lk); showSplash(false);
-})();
+  localStorageLock = !!lk; render(); if (lk) await showLock(lk); await showSplash(false);
+})().catch(() => toast('تعذّر تشغيل الإضافة'));
 // رجوع الهاتف: أغلق الورقة المفتوحة، ثم ارجع للرئيسية، وإلا يغلق النظام الإضافة
 if (Alaisai.onBack) Alaisai.onBack(() => { if (sheetEl) { closeSheet(); return true; } if (S.tab !== 'home') { goto('home'); return true; } return false; });

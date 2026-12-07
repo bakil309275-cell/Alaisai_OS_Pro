@@ -4,7 +4,7 @@ import fs from 'node:fs';
 const css = fs.readFileSync('assets/css/app.css', 'utf8'), htmlPath = 'index.html';
 const parts = [...css.matchAll(/\/\*!critical\*\/([\s\S]*?)\/\*!\/critical\*\//g)].map((m) => m[1]);
 if (!parts.length) { console.error('لا توجد علامات critical'); process.exit(1); }
-const min = parts.join('\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\.\.\/fonts\//g, 'assets/fonts/').replace(/\s+/g, ' ').replace(/\s*([{};,>])\s*/g, '$1').replace(/;}/g, '}').trim();
+const min = parts.join('\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\.\.\/fonts\//g, 'assets/fonts/').replace(/\s+/g, ' ').replace(/ ?([{};,>]) ?/g, '$1').replace(/;}/g, '}').trim();
 const block = '<!--critical:start--><style>' + min + '</style><!--critical:end-->';
 const html = fs.readFileSync(htmlPath, 'utf8'), re = /<!--critical:start-->[\s\S]*?<!--critical:end-->/;
 if (!re.test(html)) { console.error('علامات critical غير موجودة في index.html'); process.exit(1); }

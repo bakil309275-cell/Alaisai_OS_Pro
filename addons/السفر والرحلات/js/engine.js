@@ -85,8 +85,8 @@ const emptyBox = (t, d, btn = '') => `<div class="empty"><div class="mark">${ic(
 function photoEditor(el, ids, max = 6) {
   let cur = (ids || []).slice(); const added = [], removed = [];
   const box = $('.phe', el); if (!box) return null;
-  const draw = () => { box.innerHTML = cur.map((id) => `<span class="pe"><span class="th" data-ph="t${id}"></span><button type="button" class="x" data-rm="${id}" aria-label="إزالة الصورة">${ic('x')}</button></span>`).join('') + (cur.length < max ? `<button type="button" class="pe add" data-add aria-label="إضافة صورة">${ic('camera')}<small>صورة</small></button>` : ''); hydrate(box);
-    $$('[data-rm]', box).forEach((b) => { b.onclick = () => { const id = b.dataset.rm; cur = cur.filter((x) => x !== id); (added.includes(id) ? dropPhotos([id]) : removed.push(id)); draw(); }; });
+  const draw = () => { box.innerHTML = cur.map((id) => `<span class="pe"><span class="th" data-ph="t${id}"></span><button type="button" class="x" data-rm="${id}" aria-label="إزالة الصورة">${ic('x')}</button></span>`).join('') + (cur.length < max ? `<button type="button" class="pe add" data-add aria-label="إضافة صورة">${ic('camera')}<small>صورة</small></button>` : ''); void hydrate(box);
+    $$('[data-rm]', box).forEach((b) => { b.onclick = () => { const id = b.dataset.rm; cur = cur.filter((x) => x !== id); if (added.includes(id)) void dropPhotos([id]); else removed.push(id); draw(); }; });
     const a = $('[data-add]', box); if (a) a.onclick = async () => { const fs = await pickFile('image/*', true); for (const f of fs.slice(0, max - cur.length)) { try { const id = await addPhoto(f); cur.push(id); added.push(id); } catch (e) { toast(e.message || 'تعذّرت إضافة الصورة'); } } draw(); }; };
   draw();
   return { ids: () => cur.slice(), commit: () => dropPhotos(removed), cancel: () => dropPhotos(added) };
@@ -98,15 +98,15 @@ const visField = () => ({ n: 'vis', fix: 1, l: 'النشر', t: 'select', o: [['
 function recForm(l, r) {
   const isNew = !r, fields = lf(l).concat([visField()]);
   const el = form(isNew ? 'إضافة ' + l.single : 'تعديل ' + l.single, fields, r || { vis: 'pub' }, async (o) => {
-    const rec = isNew ? { id: uid(), created: Date.now(), photos: [] } : r; Object.assign(rec, o); if (pe) { rec.photos = pe.ids(); pe.commit(); }
+    const rec = isNew ? { id: uid(), created: Date.now(), photos: [] } : r; Object.assign(rec, o); if (pe) { rec.photos = pe.ids(); void pe.commit(); }
     if (isNew) recs(l.id).push(rec); persist(); render(); toast('حُفظ');
-  }, { extra: photoBox(), onClose: () => pe && pe.cancel(), del: !isNew, delLabel: 'حذف', delMsg: 'حذف «' + (r && r[l.primary]) + '» نهائياً؟', onDel: () => { dropPhotos(r.photos); DB.lists[l.id] = recs(l.id).filter((x) => x !== r); persist(); render(); } });
+  }, { extra: photoBox(), onClose: () => { if (pe) void pe.cancel(); }, del: !isNew, delLabel: 'حذف', delMsg: 'حذف «' + (r && r[l.primary]) + '» نهائياً؟', onDel: () => { void dropPhotos(r.photos); DB.lists[l.id] = recs(l.id).filter((x) => x !== r); persist(); render(); } });
   const pe = photoEditor(el, r && r.photos);
 }
 function viewRec(l, r) {
   const rows = l.fields.filter((f) => f.n !== l.primary).map((f) => [f.l, fval(f, r)]).filter((x) => x[1]);
   const el = sheet(r[l.primary], `${r.photos && r.photos.length && hasVault() ? `<div class="gal">${r.photos.map((id) => `<button class="gi" data-big="${id}"><span class="th" data-ph="${id}"></span></button>`).join('')}</div>` : ''}<dl class="facts">${rows.map(([k, v]) => `<div><dt>${E(k)}</dt><dd dir="auto">${E(v)}</dd></div>`).join('')}</dl><p class="muted">${r.vis === 'prv' ? 'خاص: لا يظهر في الكتالوج المشارَك' : 'عام: يظهر في الكتالوج المشارَك'}${r.hide ? ' · مخفي' : ''}</p><div class="actions"><button class="btn quiet" data-k="more">${ic('dots')}المزيد</button><span class="grow"></span><button class="btn quiet" data-k="share">${ic('share')}مشاركة</button><button class="btn pri" data-k="edit">${ic('edit')}تعديل</button></div>`, { wide: true, noFocus: true });
-  hydrate(el); $$('[data-big]', el).forEach((b) => { b.onclick = async () => { const u = await blobUrl(b.dataset.big); if (u) { const z = document.createElement('div'); z.className = 'zoom'; z.innerHTML = `<img alt="" src="${u}">`; z.onclick = () => z.remove(); document.body.appendChild(z); } }; });
+  void hydrate(el); $$('[data-big]', el).forEach((b) => { b.onclick = async () => { const u = await blobUrl(b.dataset.big); if (u) { const z = document.createElement('div'); z.className = 'zoom'; z.innerHTML = `<img alt="" src="${u}">`; z.onclick = () => z.remove(); document.body.appendChild(z); } }; });
   $('[data-k=edit]', el).onclick = () => { closeSheet(true); recForm(l, r); }; $('[data-k=share]', el).onclick = () => shareText(recText(l, r), r[l.primary]); $('[data-k=more]', el).onclick = () => recMenu(l, r);
 }
 async function recMenu(l, r) {
@@ -117,7 +117,7 @@ async function recMenu(l, r) {
   if (k === 'print') return printHTML(`<div class="paper">${letterhead()}<h2 class="ph">${E(r[l.primary])}</h2><table class="pt">${l.fields.filter((f) => f.n !== l.primary).map((f) => [f.l, fval(f, r)]).filter((x) => x[1]).map(([a, b]) => `<tr><th>${E(a)}</th><td>${E(b)}</td></tr>`).join('')}</table></div>`);
   if (k === 'vis') { r.vis = r.vis === 'prv' ? 'pub' : 'prv'; persist(); render(); return toast(r.vis === 'pub' ? 'أصبح عاماً' : 'أصبح خاصاً'); }
   if (k === 'hide') { r.hide = !r.hide; persist(); render(); return toast(r.hide ? 'أُخفي' : 'أُظهر'); }
-  if (k === 'del' && await ask('حذف «' + r[l.primary] + '» نهائياً؟', 'حذف')) { dropPhotos(r.photos); DB.lists[l.id] = recs(l.id).filter((x) => x !== r); persist(); render(); toast('حُذف'); }
+  if (k === 'del' && await ask('حذف «' + r[l.primary] + '» نهائياً؟', 'حذف')) { void dropPhotos(r.photos); DB.lists[l.id] = recs(l.id).filter((x) => x !== r); persist(); render(); toast('حُذف'); }
 }
 
 /* ----- الحجوزات والطلبات ----- */
@@ -139,7 +139,7 @@ function bookForm(b) {
   const isNew = !b;
   form(isNew ? CFG.book.single + ' جديد' : 'تعديل ' + CFG.book.single, bookFields(), b || { status: CFG.book.statuses[0], date: today() }, (o) => {
     if (isNew) DB.bookings.push(Object.assign({ id: uid(), created: Date.now(), payments: [] }, o)); else Object.assign(b, o); persist(); render(); toast('حُفظ');
-  }, { del: !isNew, delMsg: 'حذف هذا السجل ودفعاته؟', onDel: () => { (b.payments || []).forEach((p) => p.img && dropPhotos([p.img])); DB.bookings = DB.bookings.filter((x) => x !== b); persist(); render(); } });
+  }, { del: !isNew, delMsg: 'حذف هذا السجل ودفعاته؟', onDel: () => { (b.payments || []).forEach((p) => { if (p.img) void dropPhotos([p.img]); }); DB.bookings = DB.bookings.filter((x) => x !== b); persist(); render(); } });
 }
 function viewBook(b) {
   const paid = bPaid(b), ag = num(b.agreed);
@@ -147,20 +147,20 @@ function viewBook(b) {
   <div class="ledger"><div><small>المتفق عليه</small><b>${E(fNum(ag))}</b></div><div><small>المدفوع</small><b>${E(fNum(paid))}</b></div><div class="${ag - paid > 0 ? 'owed' : ''}"><small>المتبقي</small><b>${E(fNum(Math.max(0, ag - paid)))}</b></div></div>${ag ? `<div class="meterb" aria-hidden="true"><i style="width:${Math.min(100, Math.round(paid / ag * 100))}%"></i></div>` : ''}
   <div class="sec-h"><h3>الدفعات والسندات</h3><button class="btn small pri" data-k="pay">${ic('plus')}دفعة</button></div>${(b.payments || []).length ? `<div class="list">${b.payments.slice().sort((x, y) => (y.date || '').localeCompare(x.date || '')).map((p) => `<div class="row"><span class="main"><strong>${E(money(num(p.amount)))}</strong><small>${E(fDate(p.date))}${p.note ? ' · ' + E(p.note) : ''}</small></span>${p.img && hasVault() ? `<button class="th sm" data-big="${p.img}" data-ph="t${p.img}" aria-label="عرض السند"></button>` : ''}<button class="icon s" data-prt="${p.id}" aria-label="طباعة إيصال">${ic('print')}</button><button class="icon s" data-delp="${p.id}" aria-label="حذف الدفعة">${ic('trash')}</button></div>`).join('')}</div>` : '<p class="calm">لا دفعات. سجّل الدفعة ويحسب المتبقي تلقائياً، وأرفق صورة سند الحوالة أو الإيداع.</p>'}
   <div class="actions"><button class="btn quiet" data-k="more">${ic('dots')}المزيد</button><span class="grow"></span><button class="btn pri" data-k="edit">${ic('edit')}تعديل</button></div>`, { wide: true, noFocus: true });
-  hydrate(el); $$('[data-big]', el).forEach((x) => { x.onclick = async () => { const u = await blobUrl(x.dataset.big); if (u) { const z = document.createElement('div'); z.className = 'zoom'; z.innerHTML = `<img alt="" src="${u}">`; z.onclick = () => z.remove(); document.body.appendChild(z); } }; });
+  void hydrate(el); $$('[data-big]', el).forEach((x) => { x.onclick = async () => { const u = await blobUrl(x.dataset.big); if (u) { const z = document.createElement('div'); z.className = 'zoom'; z.innerHTML = `<img alt="" src="${u}">`; z.onclick = () => z.remove(); document.body.appendChild(z); } }; });
   $('[data-k=edit]', el).onclick = () => { closeSheet(true); bookForm(b); };
   $('[data-k=pay]', el).onclick = () => { closeSheet(true); payForm(b); };
   $$('[data-prt]', el).forEach((x) => { x.onclick = () => printReceipt(b, b.payments.find((p) => p.id === x.dataset.prt)); });
-  $$('[data-delp]', el).forEach((x) => { x.onclick = async () => { if (await ask('حذف هذه الدفعة؟', 'حذف')) { const p = b.payments.find((q) => q.id === x.dataset.delp); if (p && p.img) dropPhotos([p.img]); b.payments = b.payments.filter((q) => q !== p); persist(); render(); closeSheet(true); viewBook(b); } }; });
-  $('[data-k=more]', el).onclick = async () => { const k = await menu(b.name, [{ k: 'copy', l: 'نسخ الملخص', i: 'copy' }, { k: 'share', l: 'مشاركة الملخص', i: 'share' }, { k: 'print', l: 'طباعة كشف', i: 'print' }, { k: 'del', l: 'حذف', i: 'trash', danger: 1 }]); if (k === 'copy') copyText(bText(b)); if (k === 'share') shareText(bText(b), b.name); if (k === 'print') printHTML(`<div class="paper">${letterhead()}<h2 class="ph">كشف: ${E(b.name)}</h2><table class="pt"><tr><th>البيان</th><td>${E(b.what || '')}</td></tr><tr><th>التاريخ</th><td>${E(fDate(b.date))}</td></tr><tr><th>المتفق عليه</th><td>${E(money(ag))}</td></tr><tr><th>المدفوع</th><td>${E(money(paid))}</td></tr><tr><th>المتبقي</th><td>${E(money(Math.max(0, ag - paid)))}</td></tr></table></div>`); if (k === 'del' && await ask('حذف هذا السجل ودفعاته؟', 'حذف')) { (b.payments || []).forEach((p) => p.img && dropPhotos([p.img])); DB.bookings = DB.bookings.filter((x) => x !== b); persist(); render(); } };
+  $$('[data-delp]', el).forEach((x) => { x.onclick = async () => { if (await ask('حذف هذه الدفعة؟', 'حذف')) { const p = b.payments.find((q) => q.id === x.dataset.delp); if (p && p.img) void dropPhotos([p.img]); b.payments = b.payments.filter((q) => q !== p); persist(); render(); closeSheet(true); viewBook(b); } }; });
+  $('[data-k=more]', el).onclick = async () => { const k = await menu(b.name, [{ k: 'copy', l: 'نسخ الملخص', i: 'copy' }, { k: 'share', l: 'مشاركة الملخص', i: 'share' }, { k: 'print', l: 'طباعة كشف', i: 'print' }, { k: 'del', l: 'حذف', i: 'trash', danger: 1 }]); if (k === 'copy') await copyText(bText(b)); if (k === 'share') await shareText(bText(b), b.name); if (k === 'print') printHTML(`<div class="paper">${letterhead()}<h2 class="ph">كشف: ${E(b.name)}</h2><table class="pt"><tr><th>البيان</th><td>${E(b.what || '')}</td></tr><tr><th>التاريخ</th><td>${E(fDate(b.date))}</td></tr><tr><th>المتفق عليه</th><td>${E(money(ag))}</td></tr><tr><th>المدفوع</th><td>${E(money(paid))}</td></tr><tr><th>المتبقي</th><td>${E(money(Math.max(0, ag - paid)))}</td></tr></table></div>`); if (k === 'del' && await ask('حذف هذا السجل ودفعاته؟', 'حذف')) { (b.payments || []).forEach((p) => { if (p.img) void dropPhotos([p.img]); }); DB.bookings = DB.bookings.filter((x) => x !== b); persist(); render(); } };
 }
 const bText = (b) => [`*${DB.profile.name || CFG.name}*`, `${CFG.book.single}: ${b.name}`, b.what && `${CFG.book.itemLabel}: ${b.what}`, b.date && `الموعد: ${fDate(b.date)} ${b.time || ''}`, `المتفق عليه: ${money(num(b.agreed))}`, `المدفوع: ${money(bPaid(b))}`, `المتبقي: ${money(bRest(b))}`].filter(Boolean).join('\n');
 function payForm(b) {
   let img = null;
   const el = form('تسجيل دفعة', [{ n: 'amount', l: 'المبلغ', t: 'money', req: 1, half: 1 }, { n: 'date', l: 'التاريخ', t: 'date', half: 1 }, { n: 'note', l: 'ملاحظة', ph: 'مثال: حوالة بنكية' }], { date: today() }, async (o) => {
     b.payments.push(Object.assign({ id: uid() }, o, img ? { img } : {})); persist(); render(); viewBook(b); toast('سُجّلت الدفعة');
-  }, { extra: hasVault() ? `<div class="fld"><span>صورة السند (اختياري)</span><div class="phe one"></div></div>` : '', live: (o) => { const ag = num(b.agreed); return ag ? 'المتبقي بعد هذه الدفعة: ' + money(Math.max(0, ag - bPaid(b) - num(o.amount))) + (ag - bPaid(b) - num(o.amount) < 0 ? ' (زيادة ' + fNum(bPaid(b) + num(o.amount) - ag) + ')' : '') : 'لم يُحدَّد المبلغ المتفق عليه بعد؛ عدّله من زر التعديل.'; }, onClose: () => { if (img) dropPhotos([img]); viewBook(b); } });
-  const box = $('.phe', el); if (box) { const draw = () => { box.innerHTML = img ? `<span class="pe"><span class="th" data-ph="t${img}"></span><button type="button" class="x" data-rm aria-label="إزالة">${ic('x')}</button></span>` : `<button type="button" class="pe add" data-add>${ic('camera')}<small>صورة</small></button>`; hydrate(box); const r = $('[data-rm]', box); if (r) r.onclick = () => { dropPhotos([img]); img = null; draw(); }; const a = $('[data-add]', box); if (a) a.onclick = async () => { const [f] = await pickFile('image/*', false); if (f) { try { img = await addPhoto(f); } catch (e) { toast('تعذّرت إضافة الصورة'); } draw(); } }; }; draw(); }
+  }, { extra: hasVault() ? `<div class="fld"><span>صورة السند (اختياري)</span><div class="phe one"></div></div>` : '', live: (o) => { const ag = num(b.agreed); return ag ? 'المتبقي بعد هذه الدفعة: ' + money(Math.max(0, ag - bPaid(b) - num(o.amount))) + (ag - bPaid(b) - num(o.amount) < 0 ? ' (زيادة ' + fNum(bPaid(b) + num(o.amount) - ag) + ')' : '') : 'لم يُحدَّد المبلغ المتفق عليه بعد؛ عدّله من زر التعديل.'; }, onClose: () => { if (img) void dropPhotos([img]); viewBook(b); } });
+  const box = $('.phe', el); if (box) { const draw = () => { box.innerHTML = img ? `<span class="pe"><span class="th" data-ph="t${img}"></span><button type="button" class="x" data-rm aria-label="إزالة">${ic('x')}</button></span>` : `<button type="button" class="pe add" data-add>${ic('camera')}<small>صورة</small></button>`; void hydrate(box); const r = $('[data-rm]', box); if (r) r.onclick = () => { void dropPhotos([img]); img = null; draw(); }; const a = $('[data-add]', box); if (a) a.onclick = async () => { const [f] = await pickFile('image/*', false); if (f) { try { img = await addPhoto(f); } catch (e) { toast('تعذّرت إضافة الصورة'); } draw(); } }; }; draw(); }
 }
 function printReceipt(b, p) { printHTML(`<div class="paper">${letterhead()}<h2 class="ph">سند استلام</h2><table class="pt"><tr><th>التاريخ</th><td>${E(fDate(p.date))}</td></tr><tr><th>استُلم من</th><td>${E(b.name)}</td></tr><tr><th>المبلغ</th><td>${E(money(num(p.amount)))}</td></tr><tr><th>عن</th><td>${E(p.note || b.what || '')}</td></tr><tr><th>المتبقي بعد الدفعة</th><td>${E(money(bRest(b)))}</td></tr></table><p class="sig">التوقيع: ……………………</p></div>`); }
 
@@ -177,21 +177,21 @@ function vMsg() {
 const postFields = () => [{ n: 'kind', l: 'النوع', t: 'select', key: 'post.kind', scope: 'post', o: CFG.postKinds, half: 1 }, { n: 'date', l: 'التاريخ', t: 'date', half: 1 }, { n: 'title', l: 'العنوان', req: 1 }, { n: 'text', l: 'النص', t: 'textarea', rows: 5 }, visField()];
 function postForm(p, preset) {
   const isNew = !p;
-  const el = form(isNew ? 'منشور جديد' : 'تعديل المنشور', postFields(), p || preset || { kind: CFG.postKinds[0], date: today(), vis: 'pub' }, (o) => { const rec = isNew ? { id: uid(), photos: [] } : p; Object.assign(rec, o); if (pe) { rec.photos = pe.ids(); pe.commit(); } if (isNew) DB.posts.push(rec); persist(); render(); toast('حُفظ'); }, { extra: photoBox(), onClose: () => pe && pe.cancel(), del: !isNew, delMsg: 'حذف هذا المنشور؟', onDel: () => { dropPhotos(p.photos); DB.posts = DB.posts.filter((x) => x !== p); persist(); render(); } });
+  const el = form(isNew ? 'منشور جديد' : 'تعديل المنشور', postFields(), p || preset || { kind: CFG.postKinds[0], date: today(), vis: 'pub' }, (o) => { const rec = isNew ? { id: uid(), photos: [] } : p; Object.assign(rec, o); if (pe) { rec.photos = pe.ids(); void pe.commit(); } if (isNew) DB.posts.push(rec); persist(); render(); toast('حُفظ'); }, { extra: photoBox(), onClose: () => { if (pe) void pe.cancel(); }, del: !isNew, delMsg: 'حذف هذا المنشور؟', onDel: () => { void dropPhotos(p.photos); DB.posts = DB.posts.filter((x) => x !== p); persist(); render(); } });
   const pe = photoEditor(el, p && p.photos, 3);
 }
 const postText = (p) => `*${p.title}*\n\n${p.text || ''}\n\n${DB.profile.name || CFG.name}${DB.profile.phones[0] ? '\n📞 ' + DB.profile.phones[0].v : ''}`;
 function viewPost(p) {
   const el = sheet(p.title, `${p.photos && p.photos.length && hasVault() ? `<div class="gal">${p.photos.map((id) => `<span class="th big" data-ph="${id}"></span>`).join('')}</div>` : ''}<p class="muted">${E([p.kind, fDate(p.date)].filter(Boolean).join(' · '))}</p><div class="reader">${E(p.text || '').replace(/\n/g, '<br>')}</div><div class="actions"><button class="btn quiet" data-k="more">${ic('dots')}المزيد</button><span class="grow"></span><button class="btn pri" data-k="share">${ic('share')}مشاركة</button></div>`, { wide: true, noFocus: true });
-  hydrate(el); $('[data-k=share]', el).onclick = () => shareText(postText(p), p.title); $('[data-k=more]', el).onclick = () => postMenu(p);
+  void hydrate(el); $('[data-k=share]', el).onclick = () => shareText(postText(p), p.title); $('[data-k=more]', el).onclick = () => postMenu(p);
 }
 async function postMenu(p) {
   const k = await menu(p.title, [{ k: 'edit', l: 'تعديل', i: 'edit' }, { k: 'copy', l: 'نسخ', i: 'copy' }, { k: 'share', l: 'مشاركة', i: 'share' }, { k: 'print', l: 'طباعة', i: 'print' }, { k: 'plat', l: 'إرسال للنشر على منصة العيسائي برو', i: 'globe' }, { k: 'vis', l: p.vis === 'prv' ? 'نشر للعامة' : 'جعله خاصاً', i: p.vis === 'prv' ? 'globe' : 'lock' }, { k: 'hide', l: p.hide ? 'إظهار' : 'إخفاء', i: p.hide ? 'eye' : 'eyeoff' }, { k: 'del', l: 'حذف', i: 'trash', danger: 1 }]);
-  if (k === 'edit') postForm(p); if (k === 'copy') copyText(postText(p)); if (k === 'share') shareText(postText(p), p.title);
+  if (k === 'edit') postForm(p); if (k === 'copy') await copyText(postText(p)); if (k === 'share') await shareText(postText(p), p.title);
   if (k === 'print') printHTML(`<div class="paper">${letterhead()}<h2 class="ph">${E(p.title)}</h2><div class="paper-body">${E(p.text || '').replace(/\n/g, '<br>')}</div></div>`);
   if (k === 'plat') { if (Alaisai.contact) Alaisai.contact({ kind: 'post', subject: 'طلب نشر: ' + p.title, text: postText(p) }); else toast('حدّث العيسائي برو لتفعيل هذه الميزة'); }
   if (k === 'vis') { p.vis = p.vis === 'prv' ? 'pub' : 'prv'; persist(); render(); } if (k === 'hide') { p.hide = !p.hide; persist(); render(); }
-  if (k === 'del' && await ask('حذف المنشور؟', 'حذف')) { dropPhotos(p.photos); DB.posts = DB.posts.filter((x) => x !== p); persist(); render(); }
+  if (k === 'del' && await ask('حذف المنشور؟', 'حذف')) { void dropPhotos(p.photos); DB.posts = DB.posts.filter((x) => x !== p); persist(); render(); }
 }
 async function draftPost() {
   const all = CFG.lists.flatMap((l) => recs(l.id).filter((r) => !r.hide).map((r) => ({ l, r })));

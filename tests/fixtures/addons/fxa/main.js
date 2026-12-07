@@ -17,7 +17,7 @@ KEYS.forEach(([k, label, cls]) => {
 });
 
 function tokenize(s) {
-  const t = [], re = /\s*(\d+\.?\d*|\.\d+|[+\-×÷*/()%])/gy; let m, last = 0;
+  const t = [], re = /\s*(\d+\.?\d*|\.\d+|[+\-×÷*/()%])/y; let m, last = 0;
   while ((m = re.exec(s))) { t.push(m[1]); last = re.lastIndex; }
   if (last !== s.length) throw new Error('bad');
   return t;
@@ -31,7 +31,7 @@ function evaluate(s) {
     if (x === '(') { const v = sum(); if (next() !== ')') throw new Error('bad'); return v; }
     if (x === '-') return -primary();
     if (x === '+') return primary();
-    const n = parseFloat(x); if (Number.isNaN(n)) throw new Error('bad'); return n;
+    const n = Number.parseFloat(x); if (Number.isNaN(n)) throw new Error('bad'); return n;
   }
   function postfix() { let v = primary(); while (peek() === '%') { next(); v = v / 100; } return v; }
   function product() {

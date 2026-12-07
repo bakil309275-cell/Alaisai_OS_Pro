@@ -35,7 +35,7 @@ function fieldHTML(f, v) {
   else if (f.t === 'select') ctl = `<select id="${id}" name="${f.n}"${req}>${(f.o || []).map((o) => { const [k, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${E(k)}"${String(k) === String(val) ? ' selected' : ''}>${E(l)}</option>`; }).join('')}</select>`;
   else if (f.t === 'number') ctl = `<input id="${id}" name="${f.n}" type="text" inputmode="decimal" value="${E(val)}"${ph}${req} autocomplete="off">`;
   else ctl = `<input id="${id}" name="${f.n}" type="${f.t || 'text'}" value="${E(val)}"${ph}${req} autocomplete="off"${f.t === 'tel' ? ' dir="ltr" inputmode="tel"' : ''}>`;
-  return `<label class="fld${f.half ? ' half' : ''}" for="${id}"><span>${E(f.l)}${f.req ? '' : ''}</span>${ctl}${f.hint ? `<small>${E(f.hint)}</small>` : ''}</label>`;
+  return `<label class="fld${f.half ? ' half' : ''}" for="${id}"><span>${E(f.l)}</span>${ctl}${f.hint ? `<small>${E(f.hint)}</small>` : ''}</label>`;
 }
 
 let sheetEl = null, lastFocus = null;

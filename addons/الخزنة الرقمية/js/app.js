@@ -177,13 +177,13 @@ async function importData(txt) {
   let secs = null;
   if (o && o.format === 'alaisai-vault' && o.ct) {
     const el = sheet('كلمة مرور النسخة', `<form class="frm" novalidate><label class="fld"><span>كلمة المرور التي شُفّرت بها النسخة</span><input type="password" name="p" autocomplete="off"></label><p class="note">تُدمج الأقسام الموجودة في النسخة مع خزنتك الحالية، ولا يُحذف شيء.</p><div class="acts2"><span class="grow"></span><button class="btn pri" type="submit">استيراد</button></div></form>`);
-    $('form', el).onsubmit = async (e) => { e.preventDefault(); try { const k = await deriveKey(e.target.elements.p.value, unb64(o.s), o.it || ITER); const d = await openWith(k, o); merge(cleanSections(d.sections)); } catch (x) { toast('كلمة المرور غير صحيحة أو الملف تالف'); } };
+    $('form', el).onsubmit = async (e) => { e.preventDefault(); try { const k = await deriveKey(e.target.elements.p.value, unb64(o.s), o.it || ITER); const d = await openWith(k, o); await merge(cleanSections(d.sections)).catch(() => toast('تعذّر حفظ الأقسام المستوردة')); } catch (x) { toast('كلمة المرور غير صحيحة أو الملف تالف'); } };
     return;
   }
   if (o && o.format === 'alaisai-vault-plain') secs = cleanSections(o.sections);
   else if (o && typeof o === 'object' && !Array.isArray(o)) secs = cleanSections(Object.values(o)); // صيغة الخزنة القديمة (sec_*)
   if (!secs || !secs.length) return toast('لا أقسام صالحة في هذا الملف');
-  merge(secs);
+  await merge(secs).catch(() => toast('تعذّر حفظ الأقسام المستوردة'));
 }
 async function merge(secs) { D.sections.push(...secs); closeSheet(); await save(); render(); toast('أُضيف ' + secs.length + ' قسم من النسخة'); }
 
@@ -194,7 +194,7 @@ document.addEventListener('click', async (e) => {
   if (a === 'settings') return settings();
   if (a === 'newSec') return secForm();
   if (a === 'newItem') return itemForm(null, b.dataset.sec ? D.sections.find((s) => s.id === b.dataset.sec) : null);
-  if (a === 'fold') { const s = D.sections.find((x) => x.id === id); s.collapsed = !s.collapsed; drawSections(); save(); return; }
+  if (a === 'fold') { const s = D.sections.find((x) => x.id === id); s.collapsed = !s.collapsed; drawSections(); await save().catch(() => toast('تعذّر حفظ حالة القسم')); return; }
   if (a === 'editSec') return secForm(D.sections.find((x) => x.id === id));
   const f = findItem(id); if (!f) return;
   if (a === 'editItem') return itemForm(f.it);
@@ -205,4 +205,4 @@ document.addEventListener('click', async (e) => {
   try { META = Object.assign(META, await Alaisai.get('meta') || {}); REC = await Alaisai.get('vault'); } catch (e) { /* أول تشغيل */ }
   if (!(window.crypto && crypto.subtle)) { $('#lock').hidden = false; $('#lock').innerHTML = '<div class="gate"><h1>التشفير غير متاح</h1><p class="sub">هذا المتصفح لا يدعم WebCrypto. حدّثه ثم أعد المحاولة.</p></div>'; return; }
   renderLock();
-})();
+})().catch(() => toast('تعذّر تشغيل الخزنة'));

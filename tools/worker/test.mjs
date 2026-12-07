@@ -1,5 +1,6 @@
 // اختبار الواجهة الخلفية بقاعدة SQLite محلية تحاكي D1: node tools/worker/test.mjs
 import assert from 'node:assert/strict'; import fs from 'node:fs';
+import { localRequest } from './local-request.mjs';
 let DatabaseSync; try { ({ DatabaseSync } = await import('node:sqlite')); } catch (_) { console.log('تخطّي: node:sqlite غير متاح'); process.exit(0); }
 const mod = await import('./worker.js'); const W = mod.default;
 const sql = new DatabaseSync(':memory:');
@@ -9,6 +10,14 @@ let n = 0, bad = 0; const t = async (name, fn) => { try { await fn(); n++; conso
 const autoDid = (b) => (b && b.ident && b.did === undefined ? Object.assign({ did: ('t' + String(b.ident).toLowerCase().replace(/[^a-z0-9]/g, '') + '0000000000000000').slice(0, 32) }, b) : b);
 const call = async (path, { method = 'GET', body, auth } = {}) => { body = /^\/v1\/auth\/(register|login)$/.test(path) ? autoDid(body) : body; const r = await W.fetch(new Request('https://w.test' + path, { method, body: body ? JSON.stringify(body) : undefined, headers: auth ? { authorization: 'Bearer ' + auth } : {} }), env); return { s: r.status, j: await r.json().catch(() => null) }; };
 const D1 = 'device-aaaaaaaaaaaaaaaa', D2 = 'device-bbbbbbbbbbbbbbbb';
+await t('المحوّل المحلي يمرر طلبات التطبيق دون تغيير الأصل', async () => {
+  const headers = { host: 'public.example', 'content-type': 'application/json' };
+  const r = localRequest({ url: '/v1/react?format=json', method: 'POST', headers }, Buffer.from('{"item":"a1"}'));
+  assert.equal(r.url, 'http://localhost/v1/react?format=json');
+  assert.equal(r.method, 'POST');
+  assert.deepEqual(await r.json(), { item: 'a1' });
+  assert.equal(localRequest({ url: 'https://public.example/', method: 'GET', headers }), null);
+});
 await t('hello يسجّل الأجهزة ويعدّ المستخدمين والمتصلين', async () => { await call('/v1/hello', { method: 'POST', body: { did: D1, ver: '2.9.0' } }); const r = await call('/v1/hello', { method: 'POST', body: { did: D2 } }); assert.deepEqual([r.j.users, r.j.online], [2, 2]); const again = await call('/v1/hello', { method: 'POST', body: { did: D2 } }); assert.equal(again.j.users, 2); });
 await t('معرّف جهاز غير صالح يُرفض', async () => { assert.equal((await call('/v1/hello', { method: 'POST', body: { did: 'x' } })).s, 400); });
 await t('التفاعل: يُحتسب مرة لكل جهاز ويُلغى', async () => {
