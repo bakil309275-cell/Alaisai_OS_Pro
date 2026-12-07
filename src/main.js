@@ -267,11 +267,14 @@
     // ---------- ما الجديد / حول ----------
     about() {
       const log = APP_CHANGELOG.map((c) => `<h4>الإصدار ${UI.esc(c.v)} <small style="color:var(--muted)">${UI.esc(c.date)}</small></h4><ul style="margin:6px 22px 14px;line-height:1.9">${c.items.map((i) => `<li>${UI.esc(i)}</li>`).join('')}</ul>`).join('');
+      // أندرويد: يبيّن إن كان هذا الـ APK يحوي النافذة العائمة وأزرار التنقل (تحديث الواجهة يصل عبر OTA أما الجزء الأصلي فلا يتحدّث إلا بتثبيت APK جديد)
+      const nat = window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform(), pb = window.AlaisaiPip;
+      const pipNote = !nat ? '' : '<p class="muted" style="margin-top:8px">🪟 نافذة الفيديو العائمة: ' + (pb && pb.api && pb.api() >= 2 ? 'مفعّلة مع زرّي السابق/التالي' : pb ? 'موجودة بلا زرّي التنقل — ثبّت أحدث APK' : 'غير مضمّنة في هذا التطبيق — ثبّت أحدث APK') + '</p>';
       this.openSystem('ℹ️ حول العيسائي برو', (el) => {
         el.innerHTML = `<div class="sys-pad"><div class="panel"><h3>العيسائي برو <span class="badge">v${UI.esc(APP_VERSION)}</span></h3>
           <p style="margin:8px 0">سطح مكتب تطبيقات يعمل في المتصفح ودون اتصال، بياناتك عندك وحدك.</p>
           <a class="btn" href="privacy.html" target="_blank" rel="noopener">سياسة الخصوصية</a><a class="btn" href="terms.html" target="_blank" rel="noopener">الشروط والأحكام</a>
-          <a class="btn" href="https://github.com/Bakil309275-cell/Alaisai_OS_Pro" target="_blank" rel="noopener noreferrer">المستودع على GitHub</a></div>
+          <a class="btn" href="https://github.com/Bakil309275-cell/Alaisai_OS_Pro" target="_blank" rel="noopener noreferrer">المستودع على GitHub</a>${pipNote}</div>
           <div class="panel"><h3>ما الجديد</h3>${log}</div></div>`;
       });
     },

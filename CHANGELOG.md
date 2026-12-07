@@ -1,5 +1,11 @@
 # سجل التغييرات
 
+## 2.21.7 — 2026-12-08
+
+- **نشر Pages:** اعتماد تعديل `pages.yml` (مرحلتان build/deploy، انتظار ظهور مخرج `github-pages` عبر `gh api` ثم نشر بمحاولتين). سبب الفشل السابق خطأ GitHub العابر «Found 0 artifact(s)» لا الكود.
+- **حول العيسائي برو:** سطر يبيّن حالة النافذة العائمة في الـ APK (`AlaisaiPip.api()` يعيد 2 مع الأزرار).
+- **بوابات دون VPN:** `tools/relays/make.mjs` يولّد vercel/netlify/deno من `control/channel.json`، وتُضاف عبر «🛟 روابط بديلة».
+
 ## 2.21.6 — 2026-12-07
 
 - **النافذة العائمة:** زرّا السابق/التالي (`RemoteAction`) في `MainActivity` المولَّد، يستقبلهما `BroadcastReceiver` غير مصدَّر ويرسلان `alaisai-pip-act` إلى `Vid.pipGo` (يعيد استعمال `fsGo`). اختبار في `tests/e2e29.py`؛ الجهاز الحقيقي لم يُجرَّب.

@@ -5,3 +5,4 @@ __pycache__/
 *.pyc
 tools/sectors/out/
 tools/sectors/shots/*.png
+relay-out/

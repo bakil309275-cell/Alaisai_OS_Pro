@@ -1,6 +1,6 @@
 // اختبارات الوحدات: node tests/run.mjs
 import vm from 'node:vm'; import fs from 'node:fs'; import nodeCrypto from 'node:crypto'; import assert from 'node:assert/strict';
-const ctx = { console, TextEncoder, TextDecoder, crypto: nodeCrypto.webcrypto, btoa, atob, Blob, setTimeout, clearTimeout, navigator: {}, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, document: {}, matchMedia: () => ({ matches: false }) };
+const ctx = { console, TextEncoder, TextDecoder, crypto: nodeCrypto.webcrypto, btoa, atob, Blob, setTimeout, clearTimeout, navigator: {}, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, document: { addEventListener() {}, readyState: 'loading', visibilityState: 'visible' }, matchMedia: () => ({ matches: false }) };
 ctx.window = ctx; ctx.globalThis = ctx; vm.createContext(ctx);
 ctx.Viewer = { head: (x) => '<head>' + x + '</head>' }; ctx.OS = { renderDesktop() {} }; ctx.DOMParser = class { parseFromString() { return { head: { querySelectorAll: () => [] }, body: { innerHTML: '' } }; } };
 for (const f of ['src/version.js', 'src/ui.js', 'src/tree.js', 'src/security.js', 'src/storage.js', 'src/addons.js']) vm.runInContext(fs.readFileSync(f, 'utf8'), ctx, { filename: f }); // NOSONAR اختبار يشغّل ملفات المشروع نفسها داخل سياق معزول
@@ -193,4 +193,25 @@ await t('مولّد QR: أبعاد صحيحة ونمط الزوايا لكل إ�
   }
   assert.throws(() => QR.matrix('x'.repeat(300)));
 });
+await t('التراجع الآمن: علم الإقلاع المتبقّي يحذف كاش OTA ويعيد التحميل، وغيابه لا يمسّ شيئاً', async () => {
+  const run = async (store) => {
+    const deleted = []; let reloads = 0, timers = [];
+    const c = { console, setTimeout: (f, ms) => { timers.push(ms); return 0; }, Promise, Date, String, Request, Response, URL,
+      navigator: { onLine: false }, window: { NATIVE_FORCE: true, addEventListener() {} }, document: { addEventListener() {}, readyState: 'loading', visibilityState: 'visible' },
+      location: { hostname: 'localhost', protocol: 'https:', origin: 'https://localhost', reload: () => { reloads++; } },
+      localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
+      caches: { delete: async (n) => { deleted.push(n); return true; }, open: async () => ({ match: async () => null, put: async () => {} }) } };
+    vm.createContext(c); vm.runInContext(fs.readFileSync('src/native-update.js', 'utf8'), c, { filename: 'src/native-update.js' }); // NOSONAR اختبار: ملف المشروع نفسه
+    await new Promise((r) => setImmediate(r)); return { deleted, reloads, timers };
+  };
+  // بعد تحديث: ota_ver موجود والعلم غير مرفوع → يُرفع العلم ويُسقَط بعد 10 ثوانٍ
+  let st = { ota_ver: '9.9.9' }, r = await run(st);
+  assert.equal(st.ota_boot, '1'); assert.deepEqual(r.timers.filter((m) => m === 10000), [10000]); assert.equal(r.reloads, 0); assert.equal(r.deleted.length, 0);
+  // أُغلق التطبيق قبل مرور 10 ثوانٍ: العلم باقٍ → حذف الكاش وتصفير الحالة وإعادة التحميل
+  st = { ota_ver: '9.9.9', ota_boot: '1' }; r = await run(st);
+  assert.deepEqual(r.deleted, ['alaisai-ota']); assert.equal(r.reloads, 1); assert.ok(!('ota_ver' in st) && !('ota_boot' in st) && st.ota_fail);
+  // لا تحديث ولا علم: لا أثر
+  st = {}; r = await run(st); assert.equal(r.deleted.length, 0); assert.equal(r.reloads, 0); assert.ok(!('ota_boot' in st));
+});
+
 console.log(`\n${n} اختبار ناجح`);

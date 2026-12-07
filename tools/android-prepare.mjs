@@ -39,6 +39,9 @@ public class MainActivity extends BridgeActivity {
 
   public class PipBridge {
     @JavascriptInterface
+    public int api() { return 2; }
+
+    @JavascriptInterface
     public void set(boolean on, int w, int h) {
       wantPip = on;
       if (w > 0 && h > 0) { pipW = w; pipH = h; }
