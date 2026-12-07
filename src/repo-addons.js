@@ -8,6 +8,7 @@
   const enc = encodeURIComponent;
   const encPath = (p) => p.split('/').map(enc).join('/');
   const hex = (u8) => [...u8].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const publishNameError = (name) => name.includes('#') ? `لم تُنشر الإضافة «${name}»: لا يُسمح بالرمز # في اسم مجلد الإضافة عند المزامنة.` : '';
 
   const RepoAddons = {
     items: [], scanned: 0, _scanning: null,
@@ -176,7 +177,12 @@
       return res;
     },
     // إعادة نشر إضافة حُذفت من المستودع وما زالت عندك
-    async republish(name) { delete this.tracked()[name]; await Sync.saveCfg(); this.items = this.items.filter((x) => x.name !== name); await this.mirror(); await this.scan(); },
+    async republish(name) {
+      const error = publishNameError(name);
+      if (error) throw new Error(error);
+      delete this.tracked()[name]; await Sync.saveCfg();
+      this.items = this.items.filter((x) => x.name !== name); await this.mirror(); await this.scan();
+    },
 
     // ينشر ملفات الإضافات المحلية في addons/<الاسم>/ ويحذف ما حُذف محلياً. لا يمس ما تغيّر في المستودع.
     /** يحوّل عدة كتابات وحذوفات إلى commit واحد (Git Data API): أسرع بكثير، وتشغيل واحد لنشر الموقع بدل عشرات */
@@ -207,6 +213,11 @@
       const tree = await this.remoteTree(), t = this.tracked(), puts = [], dels = [], after = [];
       for (const addon of Addons.list()) {
         if (addon.source === 'catalog') continue; // الكتالوج العام مصدره المستودع أصلاً
+        const error = publishNameError(addon.name);
+        if (error) {
+          UI.toast('⚠️ ' + error, 'warn');
+          continue;
+        }
         const rf = tree[addon.name] || {}, rm = this.shaMap(rf), lm = await this.localShas(addon);
         if (this.same(lm, rm)) { t[addon.name] = rm; continue; }
         if (t[addon.name] && !Object.keys(rm).length) continue; // حُذفت من المستودع بعد نشرها: لا نعيد رفعها (تظهر في المتجر «محذوفة من المستودع»)
