@@ -59,6 +59,7 @@ try:
     entry=next(e for e in catalog['addons'] if 'addons/'+e['id']+'/manifest.json' in m['files'])
     old=dict(entry); bundle='catalog/'+entry['file']
     with open(os.path.join(R,bundle),encoding='utf8') as f: pkg=json.load(f)
+    old_pkg=json.loads(json.dumps(pkg))
     major,minor,patch=map(int,entry['version'].split('.')); entry['version']=f'{major}.{minor}.{patch+1}'
     embedded=next(f for f in pkg['files'] if f['name']=='manifest.json')
     bundled_manifest=json.loads(embedded['content']); bundled_manifest['version']=entry['version']
@@ -85,8 +86,15 @@ try:
     br=p.chromium.launch(args=['--no-sandbox','--ignore-certificate-errors'])
     page=open_apk(br,8766)
     page.evaluate("async entry=>{await Catalog.install(entry,{silent:true});await Store.flush();}",old)
-    offered=page.evaluate("async()=> (await Catalog.checkUpdates()).map(e=>[e.id,e.version,e.sha256])")
-    check('الكتالوج الحي يعرض تحديث الإضافة في النسخة القديمة', offered==[[entry['id'],entry['version'],entry['sha256']]], str(offered))
+    live=page.evaluate("async id=>{const e=(await Catalog.fetchIndex()).find(e=>e.id===id);return [Catalog.state(e),e.version,e.sha256]}",entry['id'])
+    check('الفهرس الحي يحتوي على الإصدار الأحدث رغم بقاء الحزمة المضمّنة القديمة', live==['update',entry['version'],entry['sha256']], str(live))
+    offered=page.evaluate("()=>Catalog.checkUpdates()")
+    check('النسخة المغلّفة لا تعرض تحديث الإضافة قبل توفر الحزمة المطابقة', offered==[], str(offered))
+    store=page.evaluate("""async ({id,name})=>{
+      const el=document.createElement('div'); await Catalog.mount(el);
+      return [el.textContent.includes(name),!!el.querySelector('[data-cat="'+CSS.escape(id)+'"]')];
+    }""",entry)
+    check('المتجر يعرض الإضافة دون زر تحديث عند عدم تطابق الحزمة', store==[True,False], str(store))
     rejected=page.evaluate("entry=>Catalog.fetchPackage(entry).then(()=>false,e=>e.message.includes('البصمة لا تطابق'))",entry)
     check('الحزمة القديمة تُرفض عند اختلاف SHA-256', rejected)
     cache_entries="""async()=>{const cache=await caches.open('alaisai-ota');return Promise.all((await cache.keys()).map(async r=>[r.url,await (await cache.match(r)).text()]));}"""
@@ -97,11 +105,17 @@ try:
     try:
         r=page.evaluate("()=>NativeUpdate.check()")
         check('غياب ملف يلغي الدفعة ويبقي كاش OTA دون تغيير', r['state']=='error' and page.evaluate(cache_entries)==before, str(r))
+        check('لا يظهر تحديث الإضافة بعد إلغاء الدفعة', page.evaluate("()=>Catalog.checkUpdates()")==[])
     finally:
         os.rename(missing+'.missing',missing)
     r=page.evaluate("()=>NativeUpdate.check()")
     check('النسخة القديمة تُنزّل دفعة OTA من حزمة Pages', r['state']=='updated' and r['n']==4, str(r))
     page.reload(); page.wait_for_function("document.querySelector('#digital-clock')?.textContent")
+    page.click('#store-btn')
+    button=page.locator('#cat-list [data-cat]').filter(has_text='⬆ تحديث')
+    button.wait_for()
+    check('المتجر يعرض زر التحديث بعد وصول الحزمة المطابقة', button.count()==1 and button.get_attribute('data-cat')==entry['id'])
+    page.click('#close-stage')
     installed=page.evaluate("""async id=>{
       const updates=await Catalog.checkUpdates();
       return [await Catalog.updateAll(updates),Catalog.installedVersion(id)];
@@ -130,6 +144,12 @@ try:
       return Catalog.installedVersion(id);
     }""",entry['id'])
     check('المتصفح يثبّت الإضافة مباشرةً من حزمة Pages', installed==entry['version'], str(installed))
+    updated=pg.evaluate("""async pkg=>{
+      Addons.put(Addons.validatePackage(pkg).addon,'catalog');
+      const updates=await Catalog.checkUpdates();
+      return [updates.map(e=>e.id),await Catalog.updateAll(updates),Catalog.installedVersion(pkg.id)];
+    }""",old_pkg)
+    check('المتصفح العادي يعرض تحديث الإضافة ويثبّته مباشرة', updated==[[entry['id']],1,entry['version']], str(updated))
     br.close()
 finally:
   a.shutdown(); b.shutdown()
