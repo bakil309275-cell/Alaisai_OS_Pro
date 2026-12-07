@@ -3,7 +3,7 @@ import vm from 'node:vm'; import fs from 'node:fs'; import nodeCrypto from 'node
 const ctx = { console, TextEncoder, TextDecoder, crypto: nodeCrypto.webcrypto, btoa, atob, Blob, setTimeout, clearTimeout, navigator: {}, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, document: {}, matchMedia: () => ({ matches: false }) };
 ctx.window = ctx; ctx.globalThis = ctx; vm.createContext(ctx);
 ctx.Viewer = { head: (x) => '<head>' + x + '</head>' }; ctx.OS = { renderDesktop() {} }; ctx.DOMParser = class { parseFromString() { return { head: { querySelectorAll: () => [] }, body: { innerHTML: '' } }; } };
-for (const f of ['src/version.js', 'src/ui.js', 'src/tree.js', 'src/security.js', 'src/storage.js', 'src/addons.js']) vm.runInContext(fs.readFileSync(f, 'utf8'), ctx, { filename: f });
+for (const f of ['src/version.js', 'src/ui.js', 'src/tree.js', 'src/security.js', 'src/storage.js', 'src/addons.js']) vm.runInContext(fs.readFileSync(f, 'utf8'), ctx, { filename: f }); // NOSONAR اختبار يشغّل ملفات المشروع نفسها داخل سياق معزول
 const { Sec, Store, UI, Addons, Tree } = ctx;
 let n = 0; const t = async (name, fn) => { try { await fn(); n++; console.log('✓', name); } catch (e) { console.log('✗', name, '\n ', e.message); process.exitCode = 1; } };
 
@@ -11,7 +11,7 @@ await t('عامل الخدمة يقبل طلب التحديث من نافذة م
   const handlers = new Map(), pending = [], origin = 'https://app.example';
   let skips = 0;
   const self = { location: { origin }, addEventListener: (type, fn) => handlers.set(type, fn), skipWaiting: async () => { skips++; } };
-  vm.runInNewContext(fs.readFileSync('sw.js', 'utf8'), { self });
+  vm.runInNewContext(fs.readFileSync('sw.js', 'utf8'), { self }); // NOSONAR اختبار: ملف sw.js من المشروع
   const message = handlers.get('message'), source = { type: 'window' }, waitUntil = (p) => pending.push(p);
   message({ origin: 'https://other.example', source, data: 'SKIP_WAITING', waitUntil });
   message({ origin, source: null, data: 'SKIP_WAITING', waitUntil });
@@ -29,7 +29,7 @@ await t('عامل الخدمة يعيد الملف المخزّن ويُبقي �
   const cache = { match: async () => new Response('old'), put: async (_req, res) => writes.push(await res.text()) };
   let finishFetch, response, background;
   const fetch = () => new Promise((resolve) => { finishFetch = resolve; });
-  vm.runInNewContext(fs.readFileSync('sw.js', 'utf8'), { self, location: { origin, hostname: 'app.example' }, URL, caches: { open: async () => cache }, fetch });
+  vm.runInNewContext(fs.readFileSync('sw.js', 'utf8'), { self, location: { origin, hostname: 'app.example' }, URL, caches: { open: async () => cache }, fetch }); // NOSONAR اختبار: ملف sw.js من المشروع
   handlers.get('fetch')({
     request: new Request(origin + '/file.js'),
     respondWith: (p) => { response = p; },
@@ -168,7 +168,7 @@ await t('الشجرة الهرمية: تنظيف حتى 5 مستويات وتس�
   assert.equal(Tree.flat(tr).length, 5); assert.equal(Tree.label(tr, 'n3'), 'م7 › م6 › م5 › م4 › م3');
 });
 await t('مولّد QR: أبعاد صحيحة ونمط الزوايا لكل إصدار', () => {
-  const c2 = { window: {}, TextEncoder }; vm.createContext(c2); vm.runInContext(fs.readFileSync('src/qr.js', 'utf8'), c2); const QR = c2.window.QR;
+  const c2 = { window: {}, TextEncoder }; vm.createContext(c2); vm.runInContext(fs.readFileSync('src/qr.js', 'utf8'), c2); const QR = c2.window.QR; // NOSONAR اختبار: ملف qr.js من المشروع
   for (const [txt, ver] of [['a', 1], ['x'.repeat(30), 3], ['x'.repeat(60), 4], ['x'.repeat(120), 7], ['x'.repeat(200), 10]]) {
     const m = QR.matrix(txt); assert.equal(m.length, 17 + 4 * ver, txt.length + ''); assert.ok(m[0][0] && m[0][6] && m[6][0] && m[6][6] && !m[1][1] && m[2][2] && m[m.length - 1][0] && !m[m.length - 8][0], 'finder');
   }

@@ -64,10 +64,10 @@ async function importBackup() {
 const enc = new TextEncoder(); const bb = (u) => btoa(String.fromCharCode(...u)); const ub = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 async function hashPin(pin, salt) { const k = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveBits']); return bb(new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 150000, hash: 'SHA-256' }, k, 256))); }
 function lockSet() {
-  form(localStorageLock ? 'تغيير القفل' : 'تفعيل القفل', [{ n: 'a', l: 'كلمة المرور الجديدة (4 أحرف على الأقل)' }, { n: 'b', l: 'تأكيدها' }], {}, async (o) => {
+  form(LOCK.on ? 'تغيير القفل' : 'تفعيل القفل', [{ n: 'a', l: 'كلمة المرور الجديدة (4 أحرف على الأقل)' }, { n: 'b', l: 'تأكيدها' }], {}, async (o) => {
     if (o.a.length < 4 || o.a !== o.b) return toast('كلمتان غير متطابقتين أو قصيرتان');
-    const salt = crypto.getRandomValues(new Uint8Array(16)); await Alaisai.set('lock', { s: bb(salt), h: await hashPin(o.a, salt) }); localStorageLock = true; render(); toast('فُعّل القفل');
-  }, { del: localStorageLock, delLabel: 'إلغاء القفل', delMsg: 'إلغاء القفل؟', onDel: async () => { await Alaisai.remove('lock'); localStorageLock = false; render(); toast('أُلغي القفل'); } });
+    const salt = crypto.getRandomValues(new Uint8Array(16)); await Alaisai.set('lock', { s: bb(salt), h: await hashPin(o.a, salt) }); LOCK.on = true; render(); toast('فُعّل القفل');
+  }, { del: LOCK.on, delLabel: 'إلغاء القفل', delMsg: 'إلغاء القفل؟', onDel: async () => { await Alaisai.remove('lock'); LOCK.on = false; render(); toast('أُلغي القفل'); } });
   const f = $('.sheet form'); if (f) { f.elements.a.type = 'password'; f.elements.b.type = 'password'; }
 }
 function showLock(rec) {
@@ -100,7 +100,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) void 
 (async () => {
   document.documentElement.dataset.theme = (Alaisai.env && Alaisai.env.theme) || 'dark';
   await load(); let lk = null; try { lk = await Alaisai.get('lock'); } catch (e) { /* لا شيء */ }
-  localStorageLock = !!lk; render(); if (lk) await showLock(lk); await showSplash(false);
+  LOCK.on = !!lk; render(); if (lk) await showLock(lk); await showSplash(false);
 })().catch(() => toast('تعذّر تشغيل الإضافة'));
 // رجوع الهاتف: أغلق الورقة المفتوحة، ثم ارجع للرئيسية، وإلا يغلق النظام الإضافة
 if (Alaisai.onBack) Alaisai.onBack(() => { if (sheetEl) { closeSheet(); return true; } if (S.tab !== 'home') { goto('home'); return true; } return false; });

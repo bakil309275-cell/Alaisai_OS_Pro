@@ -27,7 +27,7 @@ http.createServer(async (req, res) => {
     const chunks = []; for await (const c of req) chunks.push(c); const body = Buffer.concat(chunks);
     const request = localRequest(req, body);
     if (!request) { res.writeHead(400); return res.end(); }
-    const r = await W.fetch(request, env);
+    const r = await W.fetch(request, env); // NOSONAR localRequest يثبّت الأصل على http://localhost ويقبل مسارات فقط
     res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(Buffer.from(await r.arrayBuffer()));
   } catch (e) { console.error(e); res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"error":"server"}'); }
 }).listen(port, host, () => console.log(`✓ خادم العيسائي برو يعمل على http://${host}:${port}  (البيانات: ${dir})`));
