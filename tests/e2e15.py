@@ -25,7 +25,7 @@ try:
     # 2) كل الروابط محجوبة: رسالة وتشخيص
     ctx=br.new_context(viewport={'width':390,'height':800},service_workers='block'); page=ctx.new_page()
     ctx.route('**/control/channel.json*', lambda r: r.fulfill(status=200, content_type='application/json', body=chan('http://localhost:9')))
-    page.goto(BASE); page.wait_for_selector('#comm-btn'); page.wait_for_timeout(800); page.click('#comm-btn'); page.wait_for_selector('[data-c=diag]', timeout=20000)
+    page.goto(BASE); page.wait_for_selector('#comm-btn'); page.wait_for_timeout(800); page.click('#comm-btn'); page.wait_for_selector('[data-c=diag]', timeout=45000)
     page.click('[data-c=diag]'); page.wait_for_selector('.dialog-overlay'); page.wait_for_function("document.querySelector('.dialog-msg')&&document.querySelector('.dialog-msg').textContent.includes('🔴')", timeout=20000)
     t=page.inner_text('.dialog-msg'); check('التشخيص يذكر الرابط المحجوب وسببه المحتمل', 'localhost:9' in t and 'محجوب' in t, t)
     page.click('.dialog-overlay [data-cancel], .dialog-overlay button'); page.close(); ctx.close()

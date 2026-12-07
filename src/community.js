@@ -36,10 +36,10 @@
       if (this.sheet) { this.close(); if (!o) return; }
       UI.loadScript('src/vplayer.js').catch(() => {}); await this.init(); this.owner = await Control.ownerKeyApi(); setTimeout(() => this.guardPoll(), 1500);
       this.ctx = o && o.scope ? { id: String(o.scope).slice(6), name: o.name || String(o.scope).slice(6) } : null; this.scope = this.ctx ? o.scope : 'platform';
-      this.feed = []; this.filter = 'all'; this.q = ''; this.searching = false; this.loadGroups();
+      this._ar = 0; this.feed = []; this.filter = 'all'; this.q = ''; this.searching = false; this.loadGroups();
       const s = document.createElement('section'); s.className = 'comm-sheet'; if (!document.getElementById('stage-overlay').classList.contains('hidden')) s.classList.add('over'); s.setAttribute('role', 'dialog'); s.setAttribute('aria-label', 'منصة العيسائي');
       s.innerHTML = '<div class="comm-grab" tabindex="0" role="slider" aria-label="حجم النافذة: اسحب أو استخدم الأسهم" aria-valuemin="20" aria-valuemax="95"><i></i></div>'
-        + '<header class="comm-head"><strong>💬 منصة العيسائي</strong><span class="comm-chip" id="comm-chip"></span><span class="grow"></span><button class="btn btn-sm" data-c="claude" aria-label="كلود المساعد" title="كلود: مساعد الاستخدام">🤖</button><button class="btn btn-sm" data-c="reload" aria-label="تحديث">🔄</button><button class="btn btn-sm" data-c="close" aria-label="إغلاق">✕</button></header>'
+        + '<header class="comm-head"><div class="comm-ttl"><strong>💬 منصة العيسائي</strong><span class="comm-chip" id="comm-chip"></span></div><div class="comm-acts"><button class="btn btn-sm" data-c="claude" aria-label="كلود المساعد" title="كلود: مساعد الاستخدام">🤖</button><button class="btn btn-sm" data-c="reload" aria-label="تحديث">🔄</button><button class="btn btn-sm" data-c="close" aria-label="إغلاق">✕</button></div></header>'
         + '<div class="comm-body" id="comm-body" tabindex="-1"></div><nav class="comm-nav" id="comm-nav" aria-label="أقسام المنصة"></nav>';
       document.body.appendChild(s); this.sheet = s; this.setH(70);
       const g = s.querySelector('.comm-grab'); let y0 = 0, h0 = 0, drag = false;
@@ -57,7 +57,7 @@
       this.view = 'feed'; this.nav(); this.render(); this.load();
     },
     setH(v) { this.h = Math.max(20, Math.min(95, v)); if (this.sheet) { this.sheet.style.setProperty('--h', this.h + 'vh'); this.sheet.querySelector('.comm-grab').setAttribute('aria-valuenow', Math.round(this.h)); } },
-    close() { if (window.Vid) Vid.stop(); if (window.Chat) Chat.stop(); clearInterval(this._vp); clearTimeout(this._gp); if (this.sheet) this.sheet.remove(); this.sheet = null; if (window.Nav) Nav.sync('comm-view', false); },
+    close() { clearTimeout(this._art); if (window.Vid) Vid.stop(); if (window.Chat) Chat.stop(); clearInterval(this._vp); clearTimeout(this._gp); if (this.sheet) this.sheet.remove(); this.sheet = null; if (window.Nav) Nav.sync('comm-view', false); },
     go(v) { this.view = v; if (window.Nav) Nav.sync('comm-view', v !== 'feed', () => this.go('feed')); this.nav(); this.render(); const b = document.getElementById('comm-body'); if (b) b.scrollTop = 0; },
     nav() {
       const n = document.getElementById('comm-nav'); if (!n) return; const main = { compose: 'feed', comments: 'feed', sent: 'feed', grp: 'feed', prof: this.pback === 'me' ? 'me' : 'feed', edit: 'me', verify: 'me', forgot: 'me', guard: 'owner' }[this.view] || this.view;
@@ -72,7 +72,8 @@
       if (!this.api() && Control.chp) { this.conn = 'load'; this.render(); await Promise.race([Control.chp, new Promise((r) => setTimeout(r, 6000))]); } // جهاز جديد: انتظر وصول القناة بدل «غير مفعّلة»
       if (!this.api()) { this.conn = Control.ch ? 'off' : 'err'; this.feed = []; this.nav(); return this.render(); }
       if (!more) { this.conn = 'load'; this.nav(); }
-      const qs = []; if (more && this.feed.length) qs.push('before=' + this.feed[this.feed.length - 1].id); if (this.scope !== 'platform') qs.push('scope=' + encodeURIComponent(this.scope));
+      const qs = []; if (!more) qs.push('limit=8'); // أول شاشة سريعة على الشبكات الضعيفة؛ «تحميل المزيد» يجلب الصفحة الكاملة
+      if (more && this.feed.length) qs.push('before=' + this.feed[this.feed.length - 1].id); if (this.scope !== 'platform') qs.push('scope=' + encodeURIComponent(this.scope));
       if (this.filter === 'following' && this.st.user) qs.push('feed=following'); if (this.q.trim()) qs.push('q=' + encodeURIComponent(this.q.trim()));
       const r = await this.call('/v1/posts' + (qs.length ? '?' + qs.join('&') : ''));
       if (!r || !r.posts) {
@@ -80,11 +81,18 @@
         if (!window.Vid) await UI.loadScript('src/vplayer.js').catch(() => {});
         const sn = !more && !this.q.trim() && window.Vid ? await Vid.snapGet(this.snapKey()) : null;
         if (sn) { this.conn = 'ok'; this.feed = sn.posts; this.more = false; this.snapTs = sn.ts; this.nav(); return this.render(); }
+        // تذبذب الشبكة: نعيد المحاولة تلقائياً مرتين بتدرّج قبل إظهار الخطأ (والمستخدم يرى «جارٍ الاتصال»)
+        this.errNote = r && r._s ? 'ردّ الخادم ' + r._s + (r.error ? ': ' + r.error : '') : 'لا استجابة من الخادم';
+        if (!more && this.sheet && (this._ar || 0) < 2) {
+          this._ar = (this._ar || 0) + 1; this.conn = 'load'; this.nav(); this.render(); clearTimeout(this._art);
+          this._art = setTimeout(() => { if (this.sheet && this.view === 'feed') this.load(); }, 2000 * this._ar);
+          return;
+        }
         this.conn = 'err'; this.nav(); return this.render();
       }
-      this.snapTs = 0; if (window.Vid && !more && !this.q.trim()) Vid.snap(this.snapKey(), r.posts);
+      this._ar = 0; this.snapTs = 0; if (window.Vid && !more && !this.q.trim()) Vid.snap(this.snapKey(), r.posts);
       if (!more && /^group:\d+$/.test(this.scope)) await this.groupOpened(+this.scope.slice(6)); else if (!more) this.gseen = 0;
-      this.conn = 'ok'; this.feed = more ? this.feed.concat(r.posts) : r.posts; this.more = r.posts.length >= 20; this.nav(); this.render();
+      this.conn = 'ok'; this.feed = more ? this.feed.concat(r.posts) : r.posts; this.more = r.posts.length >= (more ? 20 : 8); this.nav(); this.render();
       Control.loadCounts(this.feed.map((p) => 'p' + p.id)).then((ok) => { if (ok && this.sheet && this.view === 'feed') this.list(); });
     },
     // ---------- مكوّنات العرض ----------
@@ -307,7 +315,7 @@
       if (this.conn === 'off') {
         h += this.empty('🌐', 'المنصة التفاعلية غير مفعّلة بعد', 'لم يربط المالك الخادم السحابي. تجد إعلانات المالك في تبويب «القناة».', '<button class="btn btn-primary" data-c="go" data-v="chan">📣 فتح القناة</button>');
       } else if (this.conn === 'err') {
-        h += this.empty('📡', 'تعذّر الاتصال بالخادم', 'قد يكون النطاق المباشر محجوباً في شبكتك. اضغط «الاتصال بدون VPN» لاختيار أسرع مسار تلقائياً أو إضافة رابط بديل.', '<button class="btn btn-primary" data-c="reload">🔄 إعادة المحاولة</button> <button class="btn" data-c="diag">🚀 الاتصال بدون VPN</button> <button class="btn" data-c="go" data-v="chan">📣 القناة</button>');
+        h += this.empty('📡', 'تعذّر الاتصال بالخادم', 'قد يكون النطاق المباشر محجوباً أو الشبكة ضعيفة. اضغط «الاتصال بدون VPN» لاختيار أسرع مسار تلقائياً أو إضافة رابط بديل.' + (this.errNote ? ' (' + this.errNote + ')' : ''), '<button class="btn btn-primary" data-c="reload">🔄 إعادة المحاولة</button> <button class="btn" data-c="diag">🚀 الاتصال بدون VPN</button> <button class="btn" data-c="go" data-v="chan">📣 القناة</button>');
       } else if (this.conn === 'load' && !this.feed.length) h += this.skel();
       else {
         if (this.snapTs) h += `<div class="ctl-card" role="status"><strong>📴 تصفّح دون اتصال</strong><p class="muted sm">هذه نسخة محفوظة بتاريخ ${E(new Date(this.snapTs).toLocaleString('ar'))}. الفيديوهات المحفوظة على جهازك تعمل، وبقية المحتوى يظهر عند عودة الاتصال.</p><button class="btn btn-sm" data-c="reload">🔄 تحديث</button></div>`;
@@ -910,13 +918,14 @@
     async act(a, ds) {
       if (a === 'addvid' || a === 'rmmedia') this.keepDraft();
       if (a === 'close') return this.close();
-      if (a === 'reload') { this.go('feed'); return this.load(); }
+      if (a === 'reload') { this._ar = 0; this.go('feed'); return this.load(); }
       if (a === 'go') return this.go(ds.v);
       if (a === 'more') return this.load(true);
       if (a === 'filter') { const rl = (ds.k === 'following') !== (this.filter === 'following'); this.filter = ds.k; if (rl) { this.feed = []; this.conn = 'load'; this.render(); return this.load(); } return this.render(); }
       if (a === 'search') { this.searching = !this.searching; if (!this.searching && this.q) { this.q = ''; this.feed = []; this.focusQ = false; this.render(); return this.load(); } this.focusQ = this.searching; return this.render(); }
       if (a === 'scope') { if (this.scope === ds.k && this.view === 'feed') return; this.scope = ds.k; this.feed = []; this.conn = 'load'; if (this.view !== 'feed') this.go('feed'); else this.render(); return this.load(); }
       if (a === 'diag') {
+        this._ar = 0;
         UI.toast('جارٍ فحص المسارات والبحث عن اتصال بدون VPN…', 'info');
         const r = await Control.diagnose();
         const labelOf = (u) => (u.endsWith('/relay') ? 'البوابة المدمجة (/relay)' : u.replace(/^https?:\/\//, ''));

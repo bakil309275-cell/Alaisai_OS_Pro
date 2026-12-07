@@ -1057,7 +1057,7 @@ async function platform(req, env, p, u, c) {
     else if (sp.get('feed') === 'following' && me) { w += ' AND (uid = ? OR uid IN (SELECT b FROM follows WHERE a = ?))' + NG; a.push(me.id, me.id); }
     else { const g = /^group:(\d+)$/.exec(scope); if (g && !(await member(env, +g[1], me && me.id))) return J({ error: 'مجموعة خاصة' }, 403); w += ' AND scopes LIKE ?'; a.push('%,' + scope + ',%'); }
     if (qs) { w += ' AND text LIKE ?'; a.push('%' + qs + '%'); }
-    const r = await rows(env, 'SELECT * FROM posts WHERE ' + w + ' ORDER BY pin DESC, id DESC LIMIT 20', ...a);
+    const r = await rows(env, 'SELECT * FROM posts WHERE ' + w + ' ORDER BY pin DESC, id DESC LIMIT ?', ...a, Math.min(20, Math.max(1, Math.trunc(+sp.get('limit')) || 20)));
     return J({ posts: await shape(env, c, r, me && me.id) });
   }
   if (p === '/v1/posts' && m === 'POST') {

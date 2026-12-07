@@ -47,7 +47,7 @@
         if (this.ch && (this.ch.seq || 0) > (j.seq || 0)) return; // لا نرجع لنسخة أقدم
         const before = new Set(((this.ch && this.ch.items) || []).map((i) => i.id));
         this.ch = j; await Store.set(K_CH, j); this.badge();
-        if (window.Community && Community.sheet && Community.conn === 'off' && this.api()) Community.load();
+        if (window.Community && Community.sheet && (Community.conn === 'off' || Community.conn === 'err') && this.api()) { Community._ar = 0; Community.load(); }
         if (!first) this.notifyNew(this.visible().filter((i) => !before.has(i.id) && !this.st.seen[i.id]));
         if (first) { this.alertUrgent(); this.probeFastest(); }
         this.hello();
@@ -191,6 +191,7 @@
       const list = only ? [only] : this.bases(); init = init || {};
       const idem = ['GET', 'HEAD'].includes(String(init.method || 'GET').toUpperCase()), tmo = Math.round((ms || 8000) * this.slow());
       const one = async (base, ac) => { const t = setTimeout(() => ac.abort(), tmo); try { return { r: await fetch(base + path, Object.assign({}, init, { signal: ac.signal, cache: 'no-store' })), base }; } finally { clearTimeout(t); } };
+      const round = async () => {
       let res = null;
       if (idem && list.length > 1) {
         res = await new Promise((resolve) => {
@@ -224,6 +225,14 @@
             } catch (e) { if (tr === 0 && idem && !(e && e.name === 'AbortError')) await new Promise((r) => setTimeout(r, 700)); else tr = 9; }
           }
         }
+      }
+      return res;
+      };
+      // الشبكات الضعيفة تقطع الاتصال لحظياً: نعيد قراءة (GET) حتى ثلاث جولات بتدرّج، ولا نعيد إن أخذت الجولة وقتاً طويلاً (حجب لا تذبذب)
+      const t0 = Date.now(); let res = null;
+      for (let att = 0; att < (idem ? 3 : 1) && !res; att++) {
+        if (att) { if (Date.now() - t0 > 9000 * this.slow()) break; await new Promise((r) => setTimeout(r, 900 * att)); }
+        res = await round();
       }
       if (res) { if (!only && res.r && res.r.status < 500) this.rememberGood(res.base); this.netSet(true); return res; }
       if (!only && list.length) this.netSet(false);

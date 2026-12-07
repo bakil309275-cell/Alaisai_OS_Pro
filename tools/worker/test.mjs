@@ -61,6 +61,9 @@ await t('المنصة: النشر يتطلب حساباً وتُرفض الوس�
   r = await call('/v1/posts'); const p = r.j.posts[0]; assert.equal(p.text, 'أول منشور'); assert.equal(p.link, ''); assert.equal(p.media.length, 2); assert.equal(p.author.name, 'علي'); assert.ok(!('uid' in p));
 });
 await t('المنصة: تعليقات وحذف المؤلف فقط وبلاغات تخفي بعد 3', async () => {
+  assert.equal((await call('/v1/posts?limit=1')).j.posts.length, 1, 'limit=1 يعيد منشوراً واحداً');
+  assert.ok((await call('/v1/posts?limit=abc')).j.posts.length >= 1, 'limit غير صالح يعود للافتراضي');
+  assert.ok((await call('/v1/posts?limit=-5')).j.posts.length >= 1, 'limit سالب يعود للافتراضي/الحد الأدنى');
   const id = (await call('/v1/posts')).j.posts[0].id;
   assert.equal((await call('/v1/posts/' + id + '/comments', { method: 'POST', auth: TB, body: { text: 'رائع' } })).s, 200);
   assert.equal((await call('/v1/posts/' + id + '/comments')).j.comments[0].author.name, 'سعيد');

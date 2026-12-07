@@ -249,6 +249,9 @@ label.lbl{display:block;font-size:.9rem;color:var(--muted);margin:10px 0 4px}
 .comm-sheet.dragging{transition:none}
 .comm-grab{padding:10px 0 6px;cursor:ns-resize;touch-action:none;display:flex;justify-content:center}.comm-grab i{width:44px;height:5px;border-radius:3px;background:var(--muted,#888)}.comm-grab:focus-visible{outline:2px solid var(--accent)}
 .comm-head{display:flex;align-items:center;gap:8px;padding:0 12px 8px;border-bottom:1px solid var(--border)}.comm-head .grow,.comm-ph .grow{flex:1;min-width:0}
+/* الرأس: العنوان والشارة يلتفّان داخل كتلتهما، وأزرار الإجراءات ثابتة الحجم فلا يتزحزح ✕ ولا يُقصّ مهما تغيّر طول حالة الاتصال */
+.comm-ttl{flex:1 1 0;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}.comm-ttl strong{min-width:0}
+.comm-acts{display:flex;gap:6px;flex:0 0 auto}.comm-acts .btn{flex:0 0 auto;margin:0}
 .comm-chip{font-size:.78rem;padding:2px 8px;border-radius:999px;border:1px solid var(--border);white-space:nowrap}.comm-chip[data-s=ok]{color:var(--success)}.comm-chip[data-s=err]{color:var(--danger)}.comm-chip[data-s=pink]{color:#ff7eb6;border-color:#ff7eb6}
 .comm-body{flex:1;overflow:auto;padding:10px 12px 18px;overscroll-behavior:contain}
 .comm-nav{display:flex;border-top:1px solid var(--border);background:var(--panel2,var(--panel));padding-bottom:env(safe-area-inset-bottom)}
@@ -350,3 +353,7 @@ html.is-native #toast-wrap{bottom:calc(18px + var(--sab))}
 .prov-sec{border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin:10px 0;background:var(--panel-2)}
 .prov-sec h4{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}
 .comm-code{font-size:1.5rem;font-weight:700;letter-spacing:4px;text-align:center;padding:10px;border-radius:10px;background:var(--field);border:1px dashed var(--accent);margin:8px 0;direction:ltr}
+
+/* وضع النافذة العائمة (أندرويد): يظهر الفيديو الجاري وحده ملء النافذة الصغيرة */
+html.in-pip body{background:#000}html.in-pip body *{visibility:hidden}
+html.in-pip video.pip-on{visibility:visible;position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;object-fit:contain;z-index:2147483647;background:#000;border-radius:0}

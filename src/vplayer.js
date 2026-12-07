@@ -172,8 +172,22 @@
     },
 
     /** يلفّ فيديو الخلاصة بواجهة تحكم متوافقة مع الجوال وملء الشاشة */
+    /** نافذة عائمة (صورة داخل صورة) على أندرويد: يعلم التطبيق الأصلي أن فيديو يعمل (AlaisaiPip) فيدخل النمط عند الخروج من التطبيق، وعند دخوله نُظهر الفيديو وحده */
+    pipInit() {
+      if (this._pi || typeof document === 'undefined') return; this._pi = 1;
+      const sync = () => {
+        const b = window.AlaisaiPip, v = this._pv && !this._pv.paused && !this._pv.ended && !this._pv.muted && this._pv.isConnected ? this._pv : null; // الصامت (تشغيل تلقائي في القائمة) لا يستدعي النافذة العائمة
+        if (b && b.set) { try { b.set(!!v, v && v.videoWidth ? v.videoWidth : 16, v && v.videoHeight ? v.videoHeight : 9); } catch (_) { /* لا شيء */ } }
+      };
+      ['play', 'playing'].forEach((n) => document.addEventListener(n, (e) => { if (e.target && e.target.tagName === 'VIDEO') { this._pv = e.target; sync(); } }, true));
+      ['pause', 'ended', 'emptied', 'volumechange'].forEach((n) => document.addEventListener(n, (e) => { if (e.target === this._pv) sync(); }, true));
+      window.addEventListener('alaisai-pip', (e) => {
+        const on = !!(e && e.detail), v = this._pv; document.documentElement.classList.toggle('in-pip', on);
+        if (v) { v.classList.toggle('pip-on', on); if (on && v.paused && !v.ended) v.play().catch(() => {}); }
+      });
+    },
     wrap(v, el, auto) {
-      this.css();
+      this.pipInit(); this.css();
       const w = document.createElement('div'); w.className = 'vwrap'; w.style.aspectRatio = el.style.aspectRatio || (el === v ? '16/9' : '9/16');
       if (el === v && !el.style.aspectRatio) v.addEventListener('loadedmetadata', () => { if (v.videoWidth && v.videoHeight) w.style.aspectRatio = (v.videoWidth / v.videoHeight).toFixed(3); }, { once: true });
       v.controls = false; v.removeAttribute('controlslist');
