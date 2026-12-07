@@ -232,10 +232,25 @@ with sync_playwright() as p:
     page.keyboard.press('Escape')
     # حذفها من المستودع يدوياً (من GitHub) لا يُعيد رفعها: تظهر «محذوفة من المستودع»
     for k in [k for k in gh.files if k.startswith('addons/demo/')]: del gh.files[k]
+    legacy_name='إضافة # قديمة'
+    legacy_shas=page.evaluate("""async name=>{
+      const addon={name, files:Addons.template(name)};
+      Addons.put(addon, 'repo');
+      return RepoAddons.tracked()[name]=await RepoAddons.localShas(addon);
+    }""",legacy_name)
     page.evaluate("Sync.syncAddons()"); page.wait_for_timeout(2500)
     check('لا إعادة رفع لما حُذف من المستودع عمداً', not any(k.startswith('addons/demo/') for k in gh.files), str([k for k in gh.files if k.startswith('addons')]))
     check('الإضافة تظهر بحالة «gone» وتبقى محلياً', page.evaluate("RepoAddons.items.some(i=>i.name==='demo'&&i.state==='gone')") and page.evaluate("!!Addons.get('demo')"))
     page.click('#store-btn'); page.wait_for_selector('[data-republish=demo]'); check('المتجر يعرض شارة المحذوفة وزر إعادة النشر', 'محذوفة من المستودع' in page.inner_text('#cat-list'))
+    blocked=page.locator('[data-republish="إضافة # قديمة"]')
+    blocked.click()
+    page.get_by_role('alert').filter(has_text='لا يُسمح بالرمز # في اسم مجلد الإضافة عند المزامنة.').wait_for()
+    check('إعادة النشر ترفض الاسم الذي يحتوي على # دون رسالة نجاح',
+          page.get_by_text('أُعيد نشر الإضافة في المستودع',exact=False).count()==0 and not any(k.startswith('addons/'+legacy_name+'/') for k in gh.files))
+    check('رفض إعادة النشر يُبقي الإضافة بحالة محذوفة من المستودع وبصماتها محفوظة',
+          blocked.is_visible() and page.evaluate("name=>RepoAddons.items.some(i=>i.name===name&&i.state==='gone')",legacy_name)
+          and page.evaluate("name=>RepoAddons.tracked()[name]",legacy_name)==legacy_shas)
+    page.evaluate("name=>Addons.remove(name)",legacy_name)
     page.click('[data-republish=demo]'); page.wait_for_timeout(2500)
     check('إعادة النشر أعادت الملفات', all(('addons/demo/'+n) in gh.files for n in ['manifest.json','index.html','main.js','style.css']))
     page.keyboard.press('Escape')
