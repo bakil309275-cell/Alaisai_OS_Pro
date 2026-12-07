@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 
 const [mode, dir] = process.argv.slice(2);
 if (!dir || !['prepare', 'verify'].includes(mode)) {
@@ -44,7 +45,7 @@ if (mode === 'prepare') {
 
   function readCatalogFile(rel) {
     const bytes = fs.readFileSync(fileIn(root, rel));
-    const blob = createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex');
+    const blob = execFileSync('git', ['hash-object', '--stdin', '--no-filters'], { input: bytes, encoding: 'utf8' }).trim();
     if (files[rel] !== blob) throw new Error('OTA manifest does not match ' + rel);
     return bytes;
   }
