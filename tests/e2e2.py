@@ -148,6 +148,17 @@ with sync_playwright() as p:
     check('الملفات تُنشر دفعة واحدة (commits أقل من الملفات)', 0<len([l for l in gh.log if l==('POST','/repos/me/vault/git/commits')])<len([k2 for k2 in gh.files if k2.startswith('addons')]), str(len([l for l in gh.log if l[0]=='POST'])))
     check('ملفات الإضافة في المستودع نص عادي مطابق', b'Alaisai' in gh.files.get('addons/demo/main.js',b''))
     check('نُشرت المجلدات المتداخلة بمساراتها لإضافة باسم عربي', all(('addons/لعبتي الأولى/'+n) in gh.files for n in ['manifest.json','src/bridge/AisaiAdapter.js','data/cfg.json','index.html']), str([k for k in gh.files if k.startswith('addons')]))
+    page.evaluate("""async () => {
+      const name = 'إضافة # محلية';
+      Addons.put({name, files: Addons.template(name)}, 'local');
+      Addons.get('لعبتي الأولى').files.push({name:'data/sync-check.json',content:'{}'});
+      await Sync.syncAddons();
+    }""")
+    check('المزامنة ترفض اسم المجلد الذي يحتوي على # وتُبقي الإضافة محلياً',
+          not any(k.startswith('addons/إضافة # محلية/') for k in gh.files) and page.evaluate("!!Addons.get('إضافة # محلية')"))
+    check('رفض النشر يظهر برسالة واضحة', page.get_by_text('لا يُسمح بالرمز # في اسم مجلد الإضافة عند المزامنة.',exact=False).count()>0)
+    check('المزامنة نفسها تنشر الإضافة ذات الاسم العربي الصالح', gh.files.get('addons/لعبتي الأولى/data/sync-check.json')==b'{}')
+    page.evaluate("Addons.remove('إضافة # محلية')")
     # ملفات ثنائية (صور): تُنشر بايتات حقيقية وتصل من المستودع بلا تلف، ولا تُعاد كتابتها بلا داعٍ
     BIN=bytes(range(256))*4+b'\x89PNG\x00\xff'
     page.evaluate("(b)=>{const a=Addons.get('demo');a.files.push({name:'img/x.png',content:b,bin:true});Store.save()}", base64.b64encode(BIN).decode())

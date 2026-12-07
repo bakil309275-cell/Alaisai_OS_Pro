@@ -207,6 +207,10 @@
       const tree = await this.remoteTree(), t = this.tracked(), puts = [], dels = [], after = [];
       for (const addon of Addons.list()) {
         if (addon.source === 'catalog') continue; // الكتالوج العام مصدره المستودع أصلاً
+        if (addon.name.includes('#')) {
+          UI.toast(`⚠️ لم تُنشر الإضافة «${addon.name}»: لا يُسمح بالرمز # في اسم مجلد الإضافة عند المزامنة.`, 'warn');
+          continue;
+        }
         const rf = tree[addon.name] || {}, rm = this.shaMap(rf), lm = await this.localShas(addon);
         if (this.same(lm, rm)) { t[addon.name] = rm; continue; }
         if (t[addon.name] && !Object.keys(rm).length) continue; // حُذفت من المستودع بعد نشرها: لا نعيد رفعها (تظهر في المتجر «محذوفة من المستودع»)
