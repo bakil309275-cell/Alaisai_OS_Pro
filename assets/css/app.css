@@ -161,6 +161,7 @@ label.lbl{display:block;font-size:.9rem;color:var(--muted);margin:10px 0 4px}
 .skip-link{position:absolute;inset-inline-start:8px;top:-60px;background:var(--accent);color:var(--accent-ink);padding:8px 14px;border-radius:8px;z-index:5000;text-decoration:none;font-weight:700}
 .skip-link:focus{top:8px}
 .icon-btn{min-width:44px;min-height:44px}
+@media(max-width:520px){.brand-text{display:none}.bar-actions{gap:0}}
 /*!/critical*/
 #sync-badge{position:relative}
 #sync-badge [data-glyph]{position:absolute;bottom:2px;inset-inline-end:2px;font-size:.62rem;font-weight:700;background:var(--panel);color:var(--text);border-radius:999px;min-width:14px;height:14px;line-height:14px;text-align:center;border:1px solid var(--border)}
@@ -168,7 +169,6 @@ label.lbl{display:block;font-size:.9rem;color:var(--muted);margin:10px 0 4px}
 #sync-badge[data-state=conflict] [data-glyph],#sync-badge[data-state=error] [data-glyph]{color:var(--danger)}
 #sync-badge[data-state=behind] [data-glyph],#sync-badge[data-state=dirty] [data-glyph]{color:var(--warn)}
 .badge[data-state=idle]{color:var(--success)}.badge[data-state=error],.badge[data-state=conflict]{color:var(--danger)}
-@media(max-width:520px){.brand-text{display:none}.bar-actions{gap:0}}
 
 /* صفوف المتجر: النص أولاً والأزرار في سطر خاص كي لا تضغط النص على الشاشات الضيقة */
 .cat-row{flex-wrap:wrap}
