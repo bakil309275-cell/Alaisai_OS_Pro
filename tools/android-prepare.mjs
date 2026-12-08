@@ -61,8 +61,11 @@ public class MainActivity extends BridgeActivity {
     double r = (double) w / (double) h;
     if (r > 2.39) { w = 239; h = 100; } else if (r < 0.42) { w = 42; h = 100; }
     ArrayList<RemoteAction> acts = new ArrayList<>();
-    acts.add(pipAction("prev", android.R.drawable.ic_media_previous, "السابق", 1));
-    acts.add(pipAction("next", android.R.drawable.ic_media_next, "التالي", 2));
+    // الأسهم تتجه للخارج: السابق ◀ على اليسار والتالي ▶ على اليمين. نظام أندرويد يرصّ الأزرار بحسب اتجاه الواجهة (يمين←يسار في العربية) فنعكس الترتيب هناك
+    boolean rtl = getResources().getConfiguration().getLayoutDirection() == android.view.View.LAYOUT_DIRECTION_RTL;
+    RemoteAction prev = pipAction("prev", android.R.drawable.ic_media_previous, "السابق", 1);
+    RemoteAction next = pipAction("next", android.R.drawable.ic_media_next, "التالي", 2);
+    if (rtl) { acts.add(next); acts.add(prev); } else { acts.add(prev); acts.add(next); }
     return new PictureInPictureParams.Builder().setAspectRatio(new Rational(w, h)).setActions(acts).build();
   }
 

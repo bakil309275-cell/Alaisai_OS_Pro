@@ -1055,7 +1055,7 @@
       if (a === 'comments') { this.post = +ds.id; return this.go('comments'); }
       if (a === 'share' || a === 'copy') { const p = this.findPost(+ds.id); if (!p) return; if (a === 'share') return this.sharePost(p); if (!p.text) return; try { await navigator.clipboard.writeText(p.text); UI.toast('تم النسخ', 'success'); } catch (_) { UI.toast('تعذّر النسخ', 'error'); } return; }
       if (a === 'react') { Control.react(ds.raw, ds.k).then(() => { const el = this.sheet && this.sheet.querySelector(`[data-a="react"][data-id="${ds.raw}"]`); if (el) el.closest('.ctl-rx').outerHTML = Control.rxBar({ id: ds.raw }); }); return; }
-      if (a === 'del') { if (!(await UI.confirm('حذف منشورك؟', { okText: 'حذف' }))) return; await this.call('/v1/posts/' + ds.id, { method: 'DELETE' }); this.go('feed'); return this.load(); }
+      if (a === 'del') { if (!(await UI.confirm('حذف منشورك؟', { okText: 'حذف' }))) return; const dr = await this.call('/v1/posts/' + ds.id, { method: 'DELETE' }); if (this.view === 'feed' && dr && dr.ok !== false && !dr.error) { this.feed = this.feed.filter((x) => x.id !== +ds.id); return this.render(); } this.go('feed'); return this.load(); }
       if (a === 'report') { const p = this.findPost(+ds.id); return Control.reportDialog({ postId: +ds.id, cat: 'بلاغ محتوى', postTitle: p && p.text ? p.text.slice(0, 60) : '' }); }
       if (a === 'reportitem') { const i = Control.visible().find((x) => x.id === ds.id); return Control.reportDialog({ cat: 'بلاغ محتوى', postTitle: i ? i.title : '' }); }
       if (a === 'copyaid') { try { await navigator.clipboard.writeText(Control.st.aid); UI.toast('تم النسخ', 'success'); } catch (_) { UI.toast('تعذّر النسخ', 'error'); } return; }
@@ -1086,8 +1086,22 @@
         const path = { pin: '/v1/admin/pin/', hide: '/v1/admin/hide/', delpost: '/v1/admin/delpost/', deluser: '/v1/admin/deluser/' }[op] || '/v1/admin/ban/', off = op === 'unban' || (op === 'pin' && (this.findPost(+id) || {}).pin);
         const r = await Control.call(op === 'clearrep' ? '/v1/admin/reports/' + id + '/clear' : path + id, { method: 'POST', base, key, body: { off: !!off } }); UI.toast(r && r.ok ? 'تم' : 'تعذّر التنفيذ', r && r.ok ? 'success' : 'error');
         if (r && r.ok && op === 'hide' && this.view === 'owner') { const clr = await UI.dialog({ title: 'تم الإخفاء ✅', message: 'هل تريد حذف بلاغات هذا المنشور من القائمة؟', okText: '🗑 نعم، احذفها', cancelText: 'لا، أبقِها' }); if (clr) await Control.call('/v1/admin/reports/' + id + '/clear', { method: 'POST', base, key, body: {} }); }
-        if (this.view === 'owner') return this.render(); return this.load();
+        if (this.view === 'owner') { if (r && r.ok && this.ownerPatch(op, id)) return; return this.render(); } return this.load();
       }
+    },
+    /** تحديث لوحة المالك في مكانها بعد إجراء ناجح (دون إعادة تحميل اللوحة): حذف الصف أو تبديل زر الحظر */
+    ownerPatch(op, id) {
+      const btns = Array.from(document.querySelectorAll('[data-c="mod"][data-id="' + id + '"]')).filter((x) => x.closest('.admin-row'));
+      if (!btns.length) return false;
+      const row = btns[0].closest('.admin-row');
+      if (['delpost', 'deluser', 'hide', 'clearrep'].includes(op)) { row.remove(); return true; }
+      if (op === 'ban' || op === 'unban') {
+        const b = btns.find((x) => x.dataset.op === op) || btns[0], on = op === 'ban';
+        b.dataset.op = on ? 'unban' : 'ban'; b.textContent = on ? 'رفع الحظر' : '🚫 حظر';
+        const nm = row.querySelector('.grow'); if (nm) { const old = nm.querySelector('.badge'); if (old) old.remove(); if (on) { const sp = document.createElement('span'); sp.className = 'badge'; sp.textContent = 'محظور'; nm.append(' ', sp); } }
+        return true;
+      }
+      return false;
     },
   };
   window.Community = Community;
