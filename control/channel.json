@@ -1,8 +1,8 @@
 {
  "format": "alaisai-channel",
  "version": 1,
- "seq": 5,
- "updated": 1796697428725,
+ "seq": 6,
+ "updated": 1796698601795,
  "api": "https://alaisai-pro-api.bakil309275.workers.dev",
  "contact": {
   "whatsapp": "",
@@ -33,6 +33,6 @@
   }
  ],
  "apis": [
-  "https://alaisai-relay-vercel-v2.vercel.app"
+  "https://alaisai-relay-vercel-v2-6hoz.vercel.app"
  ]
 }
