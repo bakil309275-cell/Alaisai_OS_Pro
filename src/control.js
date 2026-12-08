@@ -197,12 +197,12 @@
      *  طلبات القراءة (GET) تُسابَق: إن تأخر الرابط الأول 2.5 ثانية يبدأ التالي بالتوازي ويفوز الأسرع؛ وتُعاد عند فشل عابر.
      *  طلبات الكتابة تُجرَّب بالتتابع فقط كي لا تتكرر. */
     async fetchApi(path, init, ms, only) {
-      const list = only ? [only] : this.bases(); init = init || {};
+      const list = only ? [only] : this.bases(); init = init || {}; const big = !!init.big; if (big) { init = Object.assign({}, init); delete init.big; } // big: تنزيل كبير، لا مسابقة بين الروابط كي لا يتنافسا على عرض النطاق الضعيف
       const idem = ['GET', 'HEAD'].includes(String(init.method || 'GET').toUpperCase()), tmo = Math.round((ms || 8000) * this.slow());
       const one = async (base, ac) => { const t = setTimeout(() => ac.abort(), tmo); try { return { r: await fetch(base + path, Object.assign({}, init, { signal: ac.signal, cache: 'no-store' })), base }; } finally { clearTimeout(t); } };
       const round = async () => {
       let res = null;
-      if (idem && list.length > 1) {
+      if (idem && list.length > 1 && !big) {
         res = await new Promise((resolve) => {
           let done = false, fails = 0, fallback = null; const acs = list.map(() => new AbortController()), began = new Set(), timers = [];
           const fin = (v, w) => { if (done) return; done = true; timers.forEach(clearTimeout); acs.forEach((a, k) => { if (k !== w) a.abort(); }); resolve(v); };

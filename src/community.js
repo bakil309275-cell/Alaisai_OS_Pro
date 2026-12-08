@@ -136,7 +136,7 @@
         const V = window.Vid, meta = { mode: el.dataset.mode, size, type: el.dataset.type, name: el.dataset.name };
         let src = this.vcache.get(id), cached = false;
         if (!src && V) { const cu = await V.blobUrl(id, meta, false); if (cu) { src = cu; cached = true; } }   // محفوظ على الجهاز: يبدأ فوراً ويعمل دون إنترنت
-        if (!src) { if (el.dataset.mode === 'r2' && this.base()) src = this.base() + '/v1/files/' + id; else { const bl = await this.fetchFile(id, { mode: 'd1', chunks: Math.ceil(size / 262144), type: el.dataset.type }); src = URL.createObjectURL(bl); if (V) V.put(id, bl, meta); } this.vcache.set(id, src); }
+        if (!src) { if (el.dataset.mode === 'r2' && this.base()) src = this.base() + '/v1/files/' + id; else { const bl = await this.fetchFile(id, { mode: 'd1', chunks: Math.ceil(size / 262144), type: el.dataset.type, onProgress: (a, b) => { if (lab) lab.textContent = '⏳ ' + Math.round(a * 100 / b) + '%'; } }); src = URL.createObjectURL(bl); if (V) V.put(id, bl, meta); } this.vcache.set(id, src); }
         if (!el.isConnected) return;
         const v = document.createElement('video'); v.className = 'comm-vid'; v.playsInline = true; v.loop = true; v.controls = !auto; v.preload = 'auto'; v.src = src; v.dataset.id = id; v.setAttribute('aria-label', el.dataset.name || 'فيديو'); v.style.aspectRatio = el.style.aspectRatio;
         const w = V ? V.wrap(v, el, auto) : v;
@@ -170,7 +170,15 @@
     async fetchFile(id, meta) {
       const parts = [];
       if (meta.mode === 'r2') { const x = await Control.fetchApi('/v1/files/' + id, {}, 120000); if (!x || !x.r.ok) throw new Error('تعذّر التحميل'); return x.r.blob(); }
-      for (let n = 0; n < meta.chunks; n++) { let ok = null; for (let t = 0; t < 3 && !ok; t++) { const x = await Control.fetchApi('/v1/files/' + id + '/' + n, {}, 30000); if (x && x.r.ok) ok = await x.r.arrayBuffer(); } if (!ok) throw new Error('تعذّر التحميل'); parts.push(ok); }
+      // الأجزاء المنزَّلة تبقى في الذاكرة بين المحاولات فلا يضيع ما اكتمل على الشبكات الضعيفة، والمهلة تتّسع مع البطء
+      this._fp = this._fp || new Map(); const got = this._fp.get(id) || []; this._fp.set(id, got);
+      for (let n = got.length; n < meta.chunks; n++) {
+        let ok = null;
+        for (let t = 0; t < 3 && !ok; t++) { const x = await Control.fetchApi('/v1/files/' + id + '/' + n, { big: true }, 60000, null); if (x && x.r.ok) ok = await x.r.arrayBuffer(); }
+        if (!ok) throw new Error('تعذّر التحميل');
+        got.push(ok); if (meta.onProgress) meta.onProgress(got.length, meta.chunks);
+      }
+      parts.push(...got); this._fp.delete(id);
       return new Blob(parts, { type: meta.type });
     },
     async fileMeta(id) { const x = await Control.fetchApi('/v1/files/' + id + '?meta=1', {}, 15000); if (!x || !x.r.ok) return null; return x.r.json().catch(() => null); },
