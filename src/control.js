@@ -4,7 +4,7 @@
  * الأسرار (رمز GitHub، مفتاح توقيع الاشتراكات) تُحفظ مشفّرة بمفتاح الجهاز وخارج النسخ الاحتياطية. */
 (function () {
   const E = UI.esc, Sec = window.Sec;
-  const CH_URL = 'control/channel.json', K_CH = 'channel', K_CTRL = 'ctrl', K_DRAFT = 'chdraft', K_OWN = 'ownerkey', K_TOK = 'ctrlsec', K_APIK = 'ctrlapi', K_PROV = 'provcfg';
+  const CH_URL = 'control/channel.json', CH_MIRRORS = ['https://cdn.jsdelivr.net/gh/bakil309275-cell/Alaisai_OS_Pro@main/control/channel.json', 'https://raw.githubusercontent.com/bakil309275-cell/Alaisai_OS_Pro/main/control/channel.json'], K_CH = 'channel', K_CTRL = 'ctrl', K_DRAFT = 'chdraft', K_OWN = 'ownerkey', K_TOK = 'ctrlsec', K_APIK = 'ctrlapi', K_PROV = 'provcfg';
   const RX = [['like', '👍', 'أعجبني'], ['love', '❤️', 'أحببته'], ['clap', '👏', 'تصفيق'], ['wow', '😮', 'مدهش'], ['pray', '🙏', 'شكراً']];
   const DAY = 864e5, b64u = (u8) => Sec.b64(u8).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const unb64u = (s) => Sec.unb64(String(s).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(s).length + 3) % 4));
@@ -42,8 +42,17 @@
     async saveSt() { try { await Store.set(K_CTRL, this.st); } catch (_) { /* لا شيء */ } },
     async fetch(first) {
       try {
-        const r = await fetch(CH_URL + '?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return;
-        const j = await r.json(); if (!j || j.format !== 'alaisai-channel' || !Array.isArray(j.items)) return;
+        // القناة هي طريق وصول الروابط البديلة؛ إن حُجب الموقع نجرّب مرايا ثابتة (jsDelivr ثم raw) ونسجّل مصدر آخر نجاح للتشخيص
+        const t = Date.now(); let j = null;
+        for (const [k, u] of [['site', CH_URL + '?t=' + t]].concat(CH_MIRRORS.map((m, i) => ['mirror' + (i + 1), m + '?t=' + t]))) {
+          try {
+            const ac = new AbortController(), tm = setTimeout(() => ac.abort(), Math.round(7000 * this.slow()));
+            let r; try { r = await fetch(u, { cache: 'no-store', signal: ac.signal }); } finally { clearTimeout(tm); }
+            if (!r.ok) continue; const x = await r.json();
+            if (x && x.format === 'alaisai-channel' && Array.isArray(x.items)) { j = x; this.chSrc = { via: k, at: Date.now() }; break; }
+          } catch (_) { /* نجرّب التالي */ }
+        }
+        if (!j) { this.chSrc = Object.assign({}, this.chSrc, { fail: Date.now() }); return; }
         if (this.ch && (this.ch.seq || 0) > (j.seq || 0)) return; // لا نرجع لنسخة أقدم
         const before = new Set(((this.ch && this.ch.items) || []).map((i) => i.id));
         this.ch = j; await Store.set(K_CH, j); this.badge();

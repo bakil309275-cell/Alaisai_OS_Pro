@@ -930,10 +930,14 @@
         const r = await Control.diagnose();
         const labelOf = (u) => (u.endsWith('/relay') ? 'البوابة المدمجة (/relay)' : u.replace(/^https?:\/\//, ''));
         const okOne = r.find((x) => x.ok);
-        const msg = r.length
+        const cs = Control.chSrc || {}, ch = Control.ch
+          ? '\n\nالقناة: رقم ' + (Control.ch.seq || 0) + ' • روابط بديلة منشورة: ' + ((Control.ch.apis || []).length) + (cs.via ? ' • آخر جلب عبر ' + (cs.via === 'site' ? 'الموقع' : 'مرآة ' + cs.via) : ' • لم تُجلب بعد (النسخة المحفوظة)') + (cs.fail && (!cs.at || cs.fail > cs.at) ? ' • آخر محاولة جلب فشلت' : '')
+          : '\n\nالقناة: غير محمّلة';
+        const msg0 = r.length
           ? r.map((x) => (x.ok ? '🟢 ' : '🔴 ') + labelOf(x.base) + (x.ok ? ' (' + x.ms + ' م.ث)' : ' — محجوب أو لا يستجيب')).join('\n')
             + (okOne ? '\n\n✅ تم التبديل تلقائياً إلى أسرع مسار متاح دون حاجة لـ VPN.' : '\n\nلا استجابة من المسارات الحالية. إن كنت تستخدم النسخة الساكنة في شبكة تحجب workers.dev يمكنك إضافة رابط بديل (نطاق خاص أو خادم ترحيل) بالضغط على «إضافة رابط بديل».')
           : (Control.ch ? 'لم يضبط المالك رابط الخادم في القناة.' : 'تعذّر تحميل إعدادات القناة (control/channel.json).');
+        const msg = msg0 + ch;
         const addMirror = await UI.dialog({
           title: '🚀 تشخيص الاتصال والعمل بدون VPN',
           message: msg,
