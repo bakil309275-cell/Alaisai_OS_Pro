@@ -6,7 +6,7 @@ const CACHE = `alaisai-${VERSION}-${BUILD}`;
 
 // تثبيت APK أحدث فوق قديم: كاش OTA يبقى في بيانات التطبيق ويُخدَم قبل الملفات المضمَّنة الأحدث (فيبدو التطبيق راجعاً للخلف).
 // ملف sw.js نفسه لا يُحدَّث عبر OTA، فإصداره هو إصدار الحزمة المضمَّنة: إن كان كاش OTA أقدم منه نحذفه.
-const verPart = (v) => String(v || '0').split('.').map((n) => parseInt(n, 10) || 0);
+const verPart = (v) => String(v || '0').split('.').map((n) => Number.parseInt(n, 10) || 0);
 function verLess(a, b) { const x = verPart(a), y = verPart(b); for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d < 0; } return false; }
 async function dropStaleOta() {
   try {
