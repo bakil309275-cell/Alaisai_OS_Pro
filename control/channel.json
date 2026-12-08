@@ -1,8 +1,8 @@
 {
  "format": "alaisai-channel",
  "version": 1,
- "seq": 3,
- "updated": 1796689424767,
+ "seq": 4,
+ "updated": 1796697319088,
  "api": "https://alaisai-pro-api.bakil309275.workers.dev",
  "contact": {
   "whatsapp": "",
@@ -31,5 +31,8 @@
    "expires": 1797281005484,
    "pin": true
   }
+ ],
+ "apis": [
+  "https://alaisai-relay-vercel-v2.vercel.app"
  ]
 }
