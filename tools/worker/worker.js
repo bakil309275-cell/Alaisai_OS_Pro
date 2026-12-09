@@ -1562,7 +1562,7 @@ export default {
       if (p === '/v1/health') {
         if (u.searchParams.get('deep') !== '1') return J({ ok: true, t: now });
         // فحص عميق (اختياري): يجرّب قاعدة البيانات ويصنّف العطل دون كشف نص الخطأ
-        try { await ensure(env); await one(env, 'SELECT COUNT(*) n FROM posts'); return J({ ok: true, db: true, t: now }); } catch (e) { return J({ ok: true, db: false, k: errKind(e), t: now }); }
+        try { await ensure(env); await one(env, 'SELECT COUNT(*) n FROM posts'); return J({ ok: true, db: true, t: now }); } catch (e) { return J({ ok: true, db: false, k: errKind(e), t: now, ...(owner(req, env) ? { msg: String((e && e.message) || e).replace(/\s+/g, ' ').slice(0, 200) } : {}) }); }
       }
       if (!env.DB) return J({ error: 'قاعدة البيانات DB غير مربوطة' }, 500);
       await ensure(env);

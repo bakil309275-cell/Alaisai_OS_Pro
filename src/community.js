@@ -938,7 +938,7 @@
         const r = await Control.diagnose();
         const labelOf = (u) => (u.endsWith('/relay') ? 'البوابة المدمجة (/relay)' : u.replace(/^https?:\/\//, ''));
         const okOne = r.find((x) => x.ok);
-        let dbn = ''; if (okOne) { const dx = await Control.fetchApi('/v1/health?deep=1', {}, 8000, okOne.base); const dj = dx && dx.r.ok ? await dx.r.json().catch(() => null) : null; if (dj && dj.db === true) dbn = '\n\n🗄 قاعدة البيانات: تعمل'; else if (dj && dj.db === false) dbn = '\n\n🗄 قاعدة البيانات: عطل (' + (dj.k || '؟') + ')'; }
+        let dbn = ''; if (okOne) { const dx = await Control.fetchApi('/v1/health?deep=1', this.owner ? { headers: { Authorization: 'Bearer ' + this.owner } } : {}, 8000, okOne.base); const dj = dx && dx.r.ok ? await dx.r.json().catch(() => null) : null; if (dj && dj.db === true) dbn = '\n\n🗄 قاعدة البيانات: تعمل'; else if (dj && dj.db === false) dbn = '\n\n🗄 قاعدة البيانات: عطل (' + (dj.k || '؟') + ')' + (dj.msg ? '\n' + dj.msg : ''); }
         const cs = Control.chSrc || {}, ch = dbn + (Control.ch
           ? '\n\nالقناة: رقم ' + (Control.ch.seq || 0) + ' • روابط بديلة منشورة: ' + ((Control.ch.apis || []).length) + (cs.via ? ' • آخر جلب عبر ' + (cs.via === 'site' ? 'الموقع' : 'مرآة ' + cs.via) : ' • لم تُجلب بعد (النسخة المحفوظة)') + (cs.fail && (!cs.at || cs.fail > cs.at) ? ' • آخر محاولة جلب فشلت' : '')
           : '\n\nالقناة: غير محمّلة');
