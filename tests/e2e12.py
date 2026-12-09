@@ -17,7 +17,7 @@ try:
     page.goto(BASE); page.wait_for_selector('#comm-btn')
     kp=page.evaluate("""async()=>{const k=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
       const pub=await crypto.subtle.exportKey('jwk',k.publicKey);delete pub.key_ops;delete pub.ext;return {pub,priv:await crypto.subtle.exportKey('jwk',k.privateKey)}}""")
-    ch={'format':'alaisai-channel','version':1,'seq':5,'updated':1,'contact':{'whatsapp':'967777000111','telegram':'','email':'','facebook':'','note':''},'pub':kp['pub'],'revoked':[],'retain':{'archiveDays':60,'deleteDays':240},
+    ch={'format':'alaisai-channel','version':1,'seq':99999,'updated':1,'contact':{'whatsapp':'967777000111','telegram':'','email':'','facebook':'','note':''},'pub':kp['pub'],'revoked':[],'retain':{'archiveDays':60,'deleteDays':240},
         'addons':{'*':{'state':'on','msg':'','account':False,'sub':True}},'items':[],'api':API,'plans':[{'id':'week','label':'أسبوع','days':7}],'pay':[{'name':'بنك','details':'123456'}],'channels':[{'name':'صفحتي','url':'https://example.com/page'}]}
     ctx.route('**/control/channel.json*', lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps(ch)))
     page.reload(); page.wait_for_selector('#comm-btn'); page.wait_for_timeout(800)
