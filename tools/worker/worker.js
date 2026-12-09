@@ -1533,7 +1533,8 @@ const q = (env, sql, ...a) => env.DB.prepare(sql).bind(...a);
 const rows = async (env, sql, ...a) => (await q(env, sql, ...a).all()).results || [];
 const one = (env, sql, ...a) => q(env, sql, ...a).first();
 async function ensure(env) {
-  if (!ready) ready = (async () => {
+  // عند فشل التهيئة (عطل عابر في D1) نُسقط الوعد المخزَّن، وإلا بقيت هذه النسخة من الـWorker تُرجع 500 لكل طلب حتى تُعاد تهيئتها
+  if (!ready) { const pr = ready = (async () => {
     for (const s of [
       'CREATE TABLE IF NOT EXISTS devices (did TEXT PRIMARY KEY, first INTEGER, last INTEGER, ver TEXT)',
       'CREATE TABLE IF NOT EXISTS reactions (item TEXT, kind TEXT, did TEXT, ts INTEGER, PRIMARY KEY (item, kind, did))',
@@ -1541,7 +1542,7 @@ async function ensure(env) {
       'CREATE TABLE IF NOT EXISTS inbox (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, did TEXT, kind TEXT, name TEXT, phone TEXT, subject TEXT, text TEXT, addon TEXT)',
     ].concat(TABLES)) await q(env, s).run();
     for (const s of MIGRATE) { try { await q(env, s).run(); } catch (_) { /* العمود موجود */ } }
-  })();
+  })(); pr.catch(() => { if (ready === pr) ready = null; }); }
   return ready;
 }
 function same(a, b) { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }

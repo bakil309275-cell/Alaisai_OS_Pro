@@ -551,4 +551,12 @@ await t('التحقق متعدد الوسائل + مزودو المالك الد
     assert.equal(lgNew.s, 200); assert.ok(lgNew.j.token);
   } finally { globalThis.fetch = realFetch; }
 });
+await t('عطل عابر أثناء تهيئة D1 لا يُبقي الـWorker معطّلاً: الطلب التالي ينجح', async () => {
+  const W2 = (await import('./worker.js?fresh=' + Date.now())).default; let fail = 1;
+  const flaky = { prepare: (s) => { if (fail > 0) { fail--; throw new Error('D1_ERROR: internal error; reference = x'); } return DB.prepare(s); } };
+  const e2 = { DB: flaky, OWNER_KEY: 'k'.repeat(24) };
+  const r1 = await W2.fetch(new Request('http://localhost/v1/posts'), e2); assert.equal(r1.status, 500, 'أول طلب يفشل بسبب العطل العابر');
+  const j1 = await r1.json(); assert.equal(j1.k, 'other');
+  const r2 = await W2.fetch(new Request('http://localhost/v1/posts'), e2); assert.equal(r2.status, 200, 'بعد زوال العطل يعمل دون إعادة نشر');
+});
 console.log(`\n${n} اختبار ناجح`); process.exit(bad ? 1 : 0);
