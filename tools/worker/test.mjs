@@ -64,6 +64,8 @@ await t('المنصة: تعليقات وحذف المؤلف فقط وبلاغا�
   assert.equal((await call('/v1/posts?limit=1')).j.posts.length, 1, 'limit=1 يعيد منشوراً واحداً');
   assert.ok((await call('/v1/posts?limit=abc')).j.posts.length >= 1, 'limit غير صالح يعود للافتراضي');
   assert.ok((await call('/v1/posts?limit=-5')).j.posts.length >= 1, 'limit سالب يعود للافتراضي/الحد الأدنى');
+  let hh = await call('/v1/health'); assert.equal(hh.j.ok, true); assert.equal(hh.j.db, undefined, 'الفحص الخفيف لا يلمس القاعدة');
+  hh = await call('/v1/health?deep=1'); assert.equal(hh.s, 200); assert.equal(hh.j.db, true, 'الفحص العميق يجرّب القاعدة');
   const id = (await call('/v1/posts')).j.posts[0].id;
   assert.equal((await call('/v1/posts/' + id + '/comments', { method: 'POST', auth: TB, body: { text: 'رائع' } })).s, 200);
   assert.equal((await call('/v1/posts/' + id + '/comments')).j.comments[0].author.name, 'سعيد');

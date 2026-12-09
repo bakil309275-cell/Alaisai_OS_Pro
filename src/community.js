@@ -82,7 +82,7 @@
         const sn = !more && !this.q.trim() && window.Vid ? await Vid.snapGet(this.snapKey()) : null;
         if (sn) { this.conn = 'ok'; this.feed = sn.posts; this.more = false; this.snapTs = sn.ts; this.nav(); return this.render(); }
         // تذبذب الشبكة: نعيد المحاولة تلقائياً مرتين بتدرّج قبل إظهار الخطأ (والمستخدم يرى «جارٍ الاتصال»)
-        this.errNote = r && r._s ? 'ردّ الخادم ' + r._s + (r.error ? ': ' + r.error : '') : 'لا استجابة من الخادم';
+        this.errNote = r && r._s ? 'ردّ الخادم ' + r._s + (r.error ? ': ' + r.error : '') + (r.k ? ' / ' + ({ quota: 'حدّ الاستخدام اليومي للقاعدة', table: 'جدول ناقص', column: 'عمود ناقص', busy: 'القاعدة مشغولة', bind: 'خطأ ربط', other: 'خطأ في القاعدة' }[r.k] || r.k) : '') : 'لا استجابة من الخادم';
         if (!more && this.sheet && (this._ar || 0) < 2) {
           this._ar = (this._ar || 0) + 1; this.conn = 'load'; this.nav(); this.render(); clearTimeout(this._art);
           this._art = setTimeout(() => { if (this.sheet && this.view === 'feed') this.load(); }, 2000 * this._ar);
@@ -938,9 +938,10 @@
         const r = await Control.diagnose();
         const labelOf = (u) => (u.endsWith('/relay') ? 'البوابة المدمجة (/relay)' : u.replace(/^https?:\/\//, ''));
         const okOne = r.find((x) => x.ok);
-        const cs = Control.chSrc || {}, ch = Control.ch
+        let dbn = ''; if (okOne) { const dx = await Control.fetchApi('/v1/health?deep=1', {}, 8000, okOne.base); const dj = dx && dx.r.ok ? await dx.r.json().catch(() => null) : null; if (dj && dj.db === true) dbn = '\n\n🗄 قاعدة البيانات: تعمل'; else if (dj && dj.db === false) dbn = '\n\n🗄 قاعدة البيانات: عطل (' + (dj.k || '؟') + ')'; }
+        const cs = Control.chSrc || {}, ch = dbn + (Control.ch
           ? '\n\nالقناة: رقم ' + (Control.ch.seq || 0) + ' • روابط بديلة منشورة: ' + ((Control.ch.apis || []).length) + (cs.via ? ' • آخر جلب عبر ' + (cs.via === 'site' ? 'الموقع' : 'مرآة ' + cs.via) : ' • لم تُجلب بعد (النسخة المحفوظة)') + (cs.fail && (!cs.at || cs.fail > cs.at) ? ' • آخر محاولة جلب فشلت' : '')
-          : '\n\nالقناة: غير محمّلة';
+          : '\n\nالقناة: غير محمّلة');
         const msg0 = r.length
           ? r.map((x) => (x.ok ? '🟢 ' : '🔴 ') + labelOf(x.base) + (x.ok ? ' (' + x.ms + ' م.ث)' : ' — محجوب أو لا يستجيب')).join('\n')
             + (okOne ? '\n\n✅ تم التبديل تلقائياً إلى أسرع مسار متاح دون حاجة لـ VPN.' : '\n\nلا استجابة من المسارات الحالية. إن كنت تستخدم النسخة الساكنة في شبكة تحجب workers.dev يمكنك إضافة رابط بديل (نطاق خاص أو خادم ترحيل) بالضغط على «إضافة رابط بديل».')

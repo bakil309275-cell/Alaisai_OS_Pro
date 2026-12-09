@@ -1524,6 +1524,8 @@ const KINDS = ['like', 'love', 'clap', 'wow', 'pray'];
 const MSG_KINDS = ['inq', 'req', 'sub', 'post', 'bug', 'oth'];
 const DID = /^[A-Za-z0-9_-]{16,64}$/, ITEM = /^[\w-]{1,40}$/;
 const H = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS', 'access-control-allow-headers': 'content-type,authorization', 'access-control-max-age': '86400' };
+/** تصنيف عطل قاعدة البيانات لتشخيص آمن (لا نعيد نص الخطأ للعميل): حدّ الاستخدام، جدول/عمود ناقص، انشغال، أو غير ذلك */
+const errKind = (e) => { const m = String((e && e.message) || e || '').toLowerCase(); return /limit|quota|exceed|too many|rate/.test(m) ? 'quota' : /no such table/.test(m) ? 'table' : /no such column|has no column/.test(m) ? 'column' : /busy|locked|overloaded|timeout|timed out|network/.test(m) ? 'busy' : /datatype|mismatch|bind/.test(m) ? 'bind' : 'other'; };
 const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...H, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
 let ready = null;
@@ -1557,7 +1559,11 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: H });
     const u = new URL(req.url), p = trimEnd(u.pathname, '/'), now = Date.now();
     try {
-      if (p === '/v1/health') return J({ ok: true, t: now });
+      if (p === '/v1/health') {
+        if (u.searchParams.get('deep') !== '1') return J({ ok: true, t: now });
+        // فحص عميق (اختياري): يجرّب قاعدة البيانات ويصنّف العطل دون كشف نص الخطأ
+        try { await ensure(env); await one(env, 'SELECT COUNT(*) n FROM posts'); return J({ ok: true, db: true, t: now }); } catch (e) { return J({ ok: true, db: false, k: errKind(e), t: now }); }
+      }
       if (!env.DB) return J({ error: 'قاعدة البيانات DB غير مربوطة' }, 500);
       await ensure(env);
       if (p.indexOf('/v1/') === 0) { // الحارس: عناوين محظورة مؤقتاً + مسارات الفحص الاستكشافي
@@ -1613,6 +1619,6 @@ export default {
         }
       }
       return J({ error: 'not found' }, 404);
-    } catch (e) { return J({ error: 'server' }, 500); }
+    } catch (e) { console.error('worker error', e && e.message); return J({ error: 'server', k: errKind(e) }, 500); }
   },
 };
