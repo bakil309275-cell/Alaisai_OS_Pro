@@ -274,7 +274,7 @@
     grpList() {
       const h = document.getElementById('comm-grp'); if (!h) return;
       h.innerHTML = `<div class="ctl-card"><strong>🔒 المجموعات الخاصة (${this.groups.length})</strong>${this.invites.length ? '<h4>دعوات</h4>' + this.invites.map((g) => `<div class="admin-row"><span class="grow">🔒 ${E(g.name)}</span><button class="btn btn-sm btn-primary" data-c="gop" data-op="accept" data-id="${g.id}">قبول</button><button class="btn btn-sm" data-c="gop" data-op="decline" data-id="${g.id}">رفض</button></div>`).join('') : ''}`
-        + (this.groups.length ? this.groups.map((g) => `<div class="admin-row"><span class="grow comm-lnk" data-c="scope" data-k="group:${g.id}">🔒 ${E(g.name)}${this.gnew[g.id] ? ` <span class="badge">🆕 ${this.gnew[g.id]}</span>` : ''} <small class="muted">${g.members} عضو${g.role === 'o' ? ' • مالك' : ''}</small></span><button class="btn btn-sm" data-c="grp" data-id="${g.id}">⚙️</button></div>`).join('') : '<p class="muted sm">أنشئ مجموعة مغلقة لأصدقائك أو فريقك أو عملائك، لا يراها غيرهم.</p>')
+        + (this.groups.length ? this.groups.map((g) => `<div class="admin-row"><span class="grow comm-lnk" data-c="scope" data-k="group:${g.id}">🔒 ${E(g.name)}${this.gnew[g.id] ? ` <span class="badge">🆕 ${this.gnew[g.id]}</span>` : ''} <small class="muted">${g.members} عضو${g.role === 'o' ? ' • مالك' : ''}</small></span><button class="btn btn-sm" aria-label="إعدادات المجموعة" title="إعدادات المجموعة" data-c="grp" data-id="${g.id}">⚙️</button></div>`).join('') : '<p class="muted sm">أنشئ مجموعة مغلقة لأصدقائك أو فريقك أو عملائك، لا يراها غيرهم.</p>')
         + '<div class="comm-bar"><button class="btn btn-primary btn-sm" data-c="gnew">➕ مجموعة جديدة</button></div></div>';
     },
     av(a, big) {
