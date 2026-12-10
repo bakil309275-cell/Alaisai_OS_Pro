@@ -16,6 +16,8 @@ jobs:
         run: node tools/build-catalog.mjs
       - name: اختبارات الوحدة
         run: node tests/run.mjs
+      - name: فحص حقن HTML
+        run: node tools/xss-lint.mjs
       - name: Worker tests
         run: node tools/worker/test.mjs
       - name: متصفح (Playwright)

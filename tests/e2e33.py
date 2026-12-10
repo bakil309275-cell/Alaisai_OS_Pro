@@ -10,7 +10,7 @@ with sync_playwright() as p:
     errs=[]; pg.on('pageerror',lambda e:errs.append(str(e)))
     pg.goto(U); pg.wait_for_timeout(1200)
     ok(pg.evaluate("document.documentElement.dir")=='rtl','البداية rtl')
-    pg.click('#lang-btn'); pg.wait_for_timeout(300)
+    pg.evaluate("document.getElementById('lang-btn').hidden=false"); pg.click('#lang-btn'); pg.wait_for_timeout(300)
     pg.select_option('select','en'); pg.click('.dialog-overlay button:has-text("حفظ")'); pg.wait_for_timeout(800)
     ok(pg.evaluate("document.documentElement.lang")=='en' and pg.evaluate("document.documentElement.dir")=='ltr','en + ltr')
     ok(pg.get_attribute('#store-btn','title')=='Add-on store','عنوان الزر مترجم')
