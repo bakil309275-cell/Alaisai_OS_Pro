@@ -70,7 +70,7 @@
         ClaudeAI.open();
       });
       document.getElementById('hub-btn').addEventListener('click', () => Cloud.open());
-      document.getElementById('share-btn').addEventListener('click', () => Share.open());
+      document.getElementById('share-btn').addEventListener('click', () => Promise.all([UI.loadScript('src/qr.js'), UI.loadScript('src/share.js')]).then(() => Share.open()).catch(() => UI.toast('تعذّر فتح المشاركة، تحقق من الاتصال', 'error')));
       document.getElementById('sync-badge').addEventListener('click', () => Sync.open());
       document.getElementById('install-btn').addEventListener('click', () => this.install());
       document.getElementById('app-search').addEventListener('input', (e) => { this.query = e.target.value; this.renderDesktop(); });

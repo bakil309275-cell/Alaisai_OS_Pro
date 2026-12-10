@@ -50,6 +50,7 @@ with sync_playwright() as p:
     d=pathlib.Path('/tmp/up_t/proj'); (d/'src').mkdir(parents=True,exist_ok=True); (d/'.git').mkdir(exist_ok=True)
     (d/'a.txt').write_text('a'); (d/'src'/'b.js').write_text('b'); (d/'.git'/'x').write_text('x'); (d/'.DS_Store').write_text('x')
     page.goto(BASE); page.wait_for_selector('.app-card')
+    page.evaluate("() => UI.loadScript('src/uploader.js')")  # يُحمَّل كسولاً عند أول استخدام (2.21.18)
     page.evaluate("setTimeout(()=>{window.__r=undefined;Uploader.choose().then(r=>window.__r=r)},0)"); page.wait_for_selector('.up-dlg')
     check('زر واحد لملفات ومجلد', page.locator('.up-btns [data-u=files]').count()==1 and page.locator('.up-btns [data-u=dir]').count()==1)
     page.set_input_files('#up-d', str(d)); page.wait_for_timeout(200)

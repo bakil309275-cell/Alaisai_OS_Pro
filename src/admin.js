@@ -97,7 +97,7 @@
       else if (this.tab === 'control') Control.panel(v);
       else if (this.tab === 'gitflash') { await UI.loadScript('src/gitflash.js'); GitFlash.panel(v); }
       else if (this.tab === 'owner') this.renderOwner(v);
-      else if (this.tab === 'storage') Explorer.mount(v);
+      else if (this.tab === 'storage') { await Promise.all([UI.loadScript('src/explorer.js'), UI.loadScript('src/uploader.js')]); Explorer.mount(v); }
     },
 
     // ---------- التطبيقات ----------

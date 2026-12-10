@@ -296,7 +296,7 @@ ${L('🆕 الجديد', c.nw)}${L('✏️ المختلف', c.ch)}${L('➖ ال�
         else if (g === 'seldel') this.removeMany();
         else if (g === 'tg') { this.st.open.has(p) ? this.st.open.delete(p) : this.st.open.add(p); this.drawTree(); }
         else if (!ready()) return;
-        else if (g === 'add') { const ch = await Uploader.choose({ title: '➕ إضافة إلى المستودع' }); if (!ch) return; if (ch.create) return this.create('', ch.create === 'dir'); this.upload(ch.files); }
+        else if (g === 'add') { if (!window.Uploader) await UI.loadScript('src/uploader.js'); const ch = await Uploader.choose({ title: '➕ إضافة إلى المستودع' }); if (!ch) return; if (ch.create) return this.create('', ch.create === 'dir'); this.upload(ch.files); }
         else if (g === 'pushproj') { if (zipUrl) this.pushProject(zipUrl); }
         else if (g === 'rf') this.loadTree();
         else if (g === 'vf') this.verify();

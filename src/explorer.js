@@ -130,7 +130,7 @@
       return { items, skipped };
     },
     async upload(folder, dir) {
-      const ch = await Uploader.choose({ title: '➕ إضافة إلى ' + (dir || 'المجلد الحالي') });
+      if (!window.Uploader) await UI.loadScript('src/uploader.js'); const ch = await Uploader.choose({ title: '➕ إضافة إلى ' + (dir || 'المجلد الحالي') });
       if (!ch) return;
       if (ch.create) return this.act(ch.create === 'dir' ? 'newdir' : 'newfile', {});
       const list = ch.files; if (!list.length) return;
