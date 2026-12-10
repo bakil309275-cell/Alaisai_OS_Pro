@@ -12,6 +12,7 @@
     },
 
     async init() {
+      if (window.I18n) I18n.init();
       try { const C = window.Capacitor; if (C && (C.isNativePlatform ? C.isNativePlatform() : true)) document.documentElement.classList.add('is-native'); } catch (_) { /* لا شيء */ }
       if (window.Nav) Nav.init(); // زر الرجوع التدريجي + سؤال الخروج عند سطح المكتب
       window.addEventListener('error', (e) => this.logError(e.message));
@@ -50,6 +51,7 @@
       document.getElementById('admin-gate').addEventListener('click', () => Admin.open());
       document.getElementById('close-stage').addEventListener('click', () => this.closeStage());
       document.getElementById('addon-comm').addEventListener('click', () => { const a = this.curAddon; if (a) UI.loadScript('src/community.js').then(() => Community.open({ scope: 'addon:' + a.id, name: a.name })).catch(() => UI.toast('تعذّر فتح مجتمع الإضافة', 'error')); });
+      document.getElementById('lang-btn').addEventListener('click', () => window.I18n && I18n.pick());
       document.getElementById('theme-toggle').addEventListener('click', () => {
         const order = ['auto', 'dark', 'light'], cur = Store.db.settings.theme;
         const next = order[(order.indexOf(cur) + 1) % 3];

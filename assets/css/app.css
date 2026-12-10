@@ -278,7 +278,7 @@ html,body{overflow-x:hidden}
   .brand{flex:0 0 auto}
   #digital-clock{display:none}
   .bar-actions{flex:1 1 auto;min-width:0;justify-content:space-between}
-  .bar-actions .icon-btn{flex:0 1 40px;min-width:34px;padding:6px 0;font-size:clamp(.95rem,4.6vw,1.25rem)}
+  .bar-actions .icon-btn{flex:0 1 40px;min-width:28px;padding:6px 0;font-size:clamp(.95rem,4.6vw,1.25rem)}
 }
 
 /*!/critical*/

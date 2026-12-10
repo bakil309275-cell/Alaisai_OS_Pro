@@ -1,6 +1,6 @@
 /* Alaisai OS - Service Worker
  * غيّر VERSION عند كل إصدار ليصل التحديث للمستخدمين. */
-const VERSION = '2.21.14';
+const VERSION = '2.21.15';
 const BUILD = 'dev'; // يستبدله سير العمل برمز الإيداع عند النشر ليصل التحديث للجميع
 const CACHE = `alaisai-${VERSION}-${BUILD}`;
 
@@ -38,6 +38,8 @@ const CORE = [
   './src/sync.js',
   './src/control.js',
   './src/community.js',
+  './src/i18n.js',
+  './src/lang/en.js',
   './src/vplayer.js',
   './src/chat.js',
   './src/unzip.js',
