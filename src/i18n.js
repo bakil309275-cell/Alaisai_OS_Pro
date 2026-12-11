@@ -16,7 +16,7 @@
   const ATTRS = ['title', 'aria-label', 'placeholder', 'alt'];
   const store = { get: () => { try { return localStorage.getItem(KEY); } catch (_) { return null; } }, set: (v) => { try { localStorage.setItem(KEY, v); } catch (_) { /* التخزين غير متاح */ } } };
   const I18n = window.I18n = {
-    lang: SRC, META, AVAILABLE, dict: {}, pats: [], _obs: null, _orig: new WeakMap(),
+    lang: SRC, META, AVAILABLE, dict: {}, pats: {}, _obs: null, _orig: new WeakMap(),
     /** تسجيل ملف لغة: كائن {نص عربي: ترجمة}؛ المفاتيح ذات {n} تتحوّل إلى قوالب */
     register(code, entries) {
       const d = this.dict[code] = this.dict[code] || {}, p = this.pats[code] = this.pats[code] || [];

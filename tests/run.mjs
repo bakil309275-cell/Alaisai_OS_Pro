@@ -214,4 +214,15 @@ await t('التراجع الآمن: علم الإقلاع المتبقّي يح�
   st = {}; r = await run(st); assert.equal(r.deleted.length, 0); assert.equal(r.reloads, 0); assert.ok(!('ota_boot' in st));
 });
 
+await t('ملفات اللغة: لا مفاتيح مكررة ولا قيم فارغة (تكرار المفتاح عيب اعتمادية عند Sonar)', async () => {
+  for (const f of fs.readdirSync('src/lang').filter((x) => x.endsWith('.js'))) {
+    const src = fs.readFileSync('src/lang/' + f, 'utf8'), seen = new Set(), dup = [];
+    for (const m of src.matchAll(/'((?:[^'\\]|\\.)*)'\s*:\s*'((?:[^'\\]|\\.)*)'/g)) { if (seen.has(m[1])) dup.push(m[1]); seen.add(m[1]); assert.ok(m[2].trim(), f + ': ترجمة فارغة لـ ' + m[1]); }
+    assert.deepEqual(dup, [], f + ': مفاتيح مكررة');
+  }
+  const reg = {}; const c2 = { I18n: { register: (code, d) => { reg[code] = d; } } };
+  for (const f of fs.readdirSync('src/lang').filter((x) => x.endsWith('.js'))) vm.runInNewContext(fs.readFileSync('src/lang/' + f, 'utf8'), c2); // NOSONAR اختبار: ملفات لغة من المشروع
+  assert.ok(Object.keys(reg.en).length > 100);
+});
+
 console.log(`\n${n} اختبار ناجح`);
