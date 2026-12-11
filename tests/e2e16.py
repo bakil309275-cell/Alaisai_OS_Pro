@@ -1,6 +1,6 @@
 # 2.13: رفع أي ملف/فيديو (D1 قطعاً + R2)، حذف الحساب، صلاحيات المالك، حماية إضافات المالك
 # python3 tests/e2e16.py (خادم الموقع 8765؛ يشغّل خادمي Worker محليين 8788 (D1) و8789 (R2))
-import sys, os, json, subprocess, time
+import sys, os, json, subprocess, time, re
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from playwright.sync_api import sync_playwright
 from seed import seeded
@@ -18,6 +18,7 @@ def chan(api):
     return json.dumps({'format':'alaisai-channel','version':1,'seq':5,'updated':1,'contact':{},'pub':None,'revoked':[],'retain':{'archiveDays':60,'deleteDays':240},'addons':{},'items':[],'api':api,'plans':[],'pay':[],'channels':[]})
 def opensheet(br, api, ident):
     ctx=br.new_context(viewport={'width':390,'height':800},service_workers='block',accept_downloads=True); page=ctx.new_page()
+    ctx.route(re.compile(r'^https?://(?!localhost|127\.0\.0\.1)'), lambda r: r.abort())  # عزل: لا اتصال بالإنتاج الحقيقي حتى في بيئة فيها شبكة (CI)
     ctx.route('**/control/channel.json*', lambda r: r.fulfill(status=200, content_type='application/json', body=chan(api)))
     page.goto(BASE); page.wait_for_selector('#comm-btn'); page.wait_for_timeout(800); page.click('#comm-btn'); page.wait_for_selector('.comm-sheet'); page.click('.comm-tab[data-v=me]'); page.click('[data-c=regtoggle]')
     page.fill('input[name=name]','مصور'); page.fill('input[name=ident]',ident); page.fill('input[name=password]','secret-pass-1'); page.click('.comm-form button[type=submit]'); page.wait_for_selector('.comm-fbar')

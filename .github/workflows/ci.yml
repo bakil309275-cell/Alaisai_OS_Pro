@@ -26,8 +26,11 @@ jobs:
           python -m http.server 8765 &
           sleep 2
           # كل اختبارات المتصفح عدا e2e19 وe2e24 (تعتمد على بلوغ خوادم خارجية حيّة فتتذبذب)
+          # لا نتوقف عند أول فشل: نجمع كل الفاشلة ونُخرجها في الخاتمة ليظهر الحال كاملاً من تشغيل واحد
+          failed=""
           for t in tests/e2e.py tests/e2e[0-9]*.py; do
             case "$t" in *e2e19.py|*e2e24.py) continue ;; esac
-            echo "== $t"; python "$t" || exit 1
+            echo "== $t"; python "$t" || failed="$failed $t"
           done
+          if [ -n "$failed" ]; then echo "::error::اختبارات فاشلة:$failed"; exit 1; fi
           python tests/audit.py
