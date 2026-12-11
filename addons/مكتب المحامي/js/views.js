@@ -10,10 +10,10 @@ function hRow(h, c, opt = {}) {
   return `<button class="row hr" data-act="case" data-id="${c.id}"><span class="when"><b>${E(opt.date ? fShort(h.date) : (h.time || '--:--'))}</b>${opt.date ? `<small>${E(h.time || '')}</small>` : ''}</span><span class="main"><strong>${E(caseLabel(c))}</strong><small>${E([c.court, who(c), h.note].filter(Boolean).join('  ·  '))}</small></span>${opt.late ? `<span class="tag warn">سجّل النتيجة</span>` : `<span class="tag">${E(rel(h.date))}</span>`}</button>`;
 }
 function vToday() {
-  const t = today(), act = DB.cases.filter(open);
+  const t = today(), act = DB.cases.filter((x) => open(x));
   const up = allHearings().filter((x) => open(x.c) && x.h.date >= t && !x.h.result).sort((a, b) => (a.h.date + (a.h.time || '')).localeCompare(b.h.date + (b.h.time || '')));
   const late = allHearings().filter((x) => open(x.c) && x.h.date < t && !x.h.result).sort((a, b) => b.h.date.localeCompare(a.h.date));
-  const tasks = DB.cases.filter(open).flatMap((c) => c.tasks.filter((k) => !k.done && k.due && diff(k.due, t) <= 7).map((k) => ({ k, c }))).sort((a, b) => a.k.due.localeCompare(b.k.due));
+  const tasks = DB.cases.filter((x) => open(x)).flatMap((c) => c.tasks.filter((k) => !k.done && k.due && diff(k.due, t) <= 7).map((k) => ({ k, c }))).sort((a, b) => a.k.due.localeCompare(b.k.due));
   const owed = act.filter((c) => balance(c) > 0).sort((a, b) => balance(b) - balance(a));
   const first = up[0], wk = up.filter((x) => diff(x.h.date, t) <= 6).length;
   let h = `<section class="hello"><div><h1>${E(fDay(t))}</h1><p>${E(fDate(t))}</p></div><div class="figs"><span><b>${act.length}</b> قضية جارية</span><span><b>${wk}</b> جلسة هذا الأسبوع</span><span><b>${fNum(owed.reduce((a, c) => a + balance(c), 0))}</b> ${E(DB.s.cur)} متبقي</span></div></section>`;
@@ -101,7 +101,7 @@ function vClients() {
 const clientFields = [{ n: 'name', l: 'الاسم الكامل', req: 1 }, { n: 'phone', l: 'الهاتف', t: 'tel', half: 1 }, { n: 'idno', l: 'رقم الهوية', half: 1 }, { n: 'addr', l: 'العنوان' }, { n: 'note', l: 'ملاحظات', t: 'textarea' }];
 function vClient() {
   const c = client(S.clientId); if (!c) { S.clientId = null; return vClients(); }
-  const cs = DB.cases.filter((x) => x.clientId === c.id), owe = cs.filter(open).reduce((a, x) => a + balance(x), 0);
+  const cs = DB.cases.filter((x) => x.clientId === c.id), owe = cs.filter((x) => open(x)).reduce((a, x) => a + balance(x), 0);
   const tel = (c.phone || '').replace(/[^\d+]/g, '');
   return `<div class="case-h"><button class="back" data-act="back" aria-label="رجوع">${ic('back')}</button><div class="case-t"><span class="st">موكّل</span><h1>${E(c.name)}</h1></div><div class="case-a"><button class="btn quiet small" data-act="editClient">${ic('edit')}تعديل</button></div></div>` +
     `<dl class="facts">${[['الهاتف', c.phone ? `<a dir="ltr" href="tel:${E(tel)}">${E(c.phone)}</a>` : ''], ['الهوية', E(c.idno)], ['العنوان', E(c.addr)], ['المتبقي عليه', owe ? E(money(owe)) : '']].filter((r) => r[1]).map(([k, val]) => `<div><dt>${E(k)}</dt><dd>${val}</dd></div>`).join('')}</dl>` +

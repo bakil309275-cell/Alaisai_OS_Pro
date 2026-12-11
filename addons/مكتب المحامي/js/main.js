@@ -74,7 +74,7 @@ const A = {
   doc: (d) => { const k = byId(cur().docs, d.id); k.have = !k.have; persist(); render(); },
   addHearing: () => form('جلسة جديدة', hearingFields, { date: today() }, saveHearing(null)),
   editHearing: (d) => { const h = byId(cur().hearings, d.id); form('الجلسة', hearingFields.slice(0, 4).concat(hearingFields[4]), h, saveHearing(h), { del: 1, delLabel: 'حذف الجلسة', delMsg: 'حذف هذه الجلسة؟', onDel: () => { const c = cur(); c.hearings = c.hearings.filter((x) => x !== h); persist(); render(); } }); },
-  calHearing: () => { if (!DB.cases.length) return toast('أضف قضية أولاً'); form('جلسة جديدة', [{ n: 'cid', l: 'القضية', t: 'select', o: DB.cases.filter(open).map((c) => [c.id, caseLabel(c)]) }, ...hearingFields], { date: S.day }, (o) => { S.caseId = o.cid; saveHearing(null)(o); S.caseId = null; render(); }); },
+  calHearing: () => { if (!DB.cases.length) return toast('أضف قضية أولاً'); form('جلسة جديدة', [{ n: 'cid', l: 'القضية', t: 'select', o: DB.cases.filter((x) => open(x)).map((c) => [c.id, caseLabel(c)]) }, ...hearingFields], { date: S.day }, (o) => { S.caseId = o.cid; saveHearing(null)(o); S.caseId = null; render(); }); },
   addTask: () => simpleItem('tasks', 'مهمة', [{ n: 'text', l: 'المهمة', req: 1 }, { n: 'due', l: 'موعدها', t: 'date' }], null, { done: false }),
   editTask: (d) => simpleItem('tasks', 'مهمة', [{ n: 'text', l: 'المهمة', req: 1 }, { n: 'due', l: 'موعدها', t: 'date' }], d.id),
   addDoc: () => simpleItem('docs', 'مستند', [{ n: 'name', l: 'اسم المستند', req: 1, ph: 'مثال: صورة الهوية' }], null, {}),
