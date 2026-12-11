@@ -35,6 +35,7 @@ const MIGRATE = [
   "ALTER TABLE posts ADD COLUMN scopes TEXT DEFAULT ',platform,'",
   'ALTER TABLE files ADD COLUMN scan INTEGER DEFAULT 0',
   'ALTER TABLE users ADD COLUMN ver INTEGER DEFAULT 1',
+  'ALTER TABLE users ADD COLUMN tv INTEGER DEFAULT 0',
   'CREATE TABLE IF NOT EXISTS emailv (uid INTEGER PRIMARY KEY, code TEXT, ts INTEGER, tries INTEGER DEFAULT 0, sent INTEGER DEFAULT 0, day INTEGER DEFAULT 0)',
   "ALTER TABLE dchal ADD COLUMN plain TEXT DEFAULT ''", "ALTER TABLE dchal ADD COLUMN method TEXT DEFAULT ''", 'ALTER TABLE dchal ADD COLUMN owner_req INTEGER DEFAULT 0', 'ALTER TABLE dchal ADD COLUMN expires INTEGER DEFAULT 0',
 ];
@@ -59,6 +60,12 @@ const TABLES = [
   'CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, uid INTEGER, name TEXT, type TEXT, size INTEGER, chunks INTEGER, mode TEXT, done INTEGER DEFAULT 0, post INTEGER DEFAULT 0, ts INTEGER)',
   'CREATE TABLE IF NOT EXISTS fchunks (fid TEXT, n INTEGER, data TEXT, PRIMARY KEY (fid, n))',
   'CREATE TABLE IF NOT EXISTS follows (a INTEGER, b INTEGER, ts INTEGER, PRIMARY KEY (a, b))',
+  // فهارس للاستعلامات التي لا تبدأ بمفتاح الجدول الأساسي (كانت تمسح الجدول كاملاً)؛ كلها على جداول نادرة الكتابة فلا تضاعف كتابات المحادثة
+  'CREATE INDEX IF NOT EXISTS files_post ON files (post)',
+  'CREATE INDEX IF NOT EXISTS files_uid ON files (uid, ts)',
+  'CREATE INDEX IF NOT EXISTS gmem_uid ON gmem (uid)',
+  'CREATE INDEX IF NOT EXISTS follows_b ON follows (b)',
+  'CREATE INDEX IF NOT EXISTS posts_uid ON posts (uid, ts)',
   'CREATE TABLE IF NOT EXISTS friends (a INTEGER, b INTEGER, st TEXT, ts INTEGER, PRIMARY KEY (a, b))',
   'CREATE TABLE IF NOT EXISTS pres (uid INTEGER PRIMARY KEY, ts INTEGER, hide INTEGER DEFAULT 0, tt INTEGER DEFAULT 0, tk INTEGER DEFAULT 0, tts INTEGER DEFAULT 0)',
   'CREATE TABLE IF NOT EXISTS dm (id INTEGER PRIMARY KEY AUTOINCREMENT, frm INTEGER, too INTEGER, text TEXT, fid TEXT, dur INTEGER DEFAULT 0, ts INTEGER, rd INTEGER DEFAULT 0)',
@@ -74,16 +81,19 @@ async function hashPw(pw, salt) {
   return b64(new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unb64(salt), iterations: 100000 }, k, 256)));
 }
 const secret = (env) => env.TOKEN_SECRET || env.OWNER_KEY || '';
-async function mint(env, uid) { const p = uid + '.' + (Date.now() + 30 * 864e5); return p + '.' + await hmac(secret(env), p); }
+// إصدار الرمز tv: عند 0 يبقى التوقيع كما كان (توافق مع الرموز القائمة)؛ عند رفعه (تغيير كلمة المرور/استعادة/استيلاء مرفوض) يتغيّر مفتاح التوقيع فتسقط كل الجلسات السابقة
+const sigText = (uid, exp, tv) => uid + '.' + exp + (+tv > 0 ? '.' + tv : '');
+async function mint(env, uid) { const exp = Date.now() + 30 * 864e5, row = await one(env, 'SELECT tv FROM users WHERE id = ?', uid); return uid + '.' + exp + '.' + await hmac(secret(env), sigText(uid, exp, row && row.tv)); }
 async function who(req, env, c) {
   const m = /^Bearer ([\d]+\.[\d]+\.[\w-]+)$/.exec(req.headers.get('authorization') || ''); if (!m || secret(env).length < 16) return null;
-  const [uid, exp, sig] = m[1].split('.'); if (+exp < Date.now() || !c.same(sig, await hmac(secret(env), uid + '.' + exp))) return null;
-  const u = await c.one(env, 'SELECT ' + ME + ' FROM users WHERE id = ?', +uid); return u && !u.banned && !(u.frozen > Date.now()) ? u : null;
+  const [uid, exp, sig] = m[1].split('.'); if (+exp < Date.now()) return null;
+  const u = await c.one(env, 'SELECT ' + ME + ' FROM users WHERE id = ?', +uid);
+  if (!u || u.banned || u.frozen > Date.now() || !c.same(sig, await hmac(secret(env), sigText(uid, exp, u.tv)))) return null; return u;
 }
 const pub = (u) => ({ id: u.id, name: u.name, av: u.avts || 0 });
 const links = (v) => { let a = v; if (typeof a === 'string') { try { a = JSON.parse(a); } catch (_) { a = []; } } const o = []; for (const x of Array.isArray(a) ? a.slice(0, 8) : []) if (x && typeof x.n === 'string' && HTTPS.test(x.u || '')) o.push({ n: x.n.trim().slice(0, 30), u: x.u }); return o; };
 const mine = (u) => ({ ...pub(u), bio: u.bio || '', email: u.email || '', phone: u.phone || '', showc: !!u.showc, ver: u.ver === 0 ? 0 : 1, kind: u.kind || 'person', links: links(u.links) });
-const ME = 'id, name, banned, frozen, ident, bio, email, phone, avts, links, kind, showc, ver';
+const ME = 'id, name, banned, frozen, ident, bio, email, phone, avts, links, kind, showc, ver, tv';
 const scopesOf = (v) => { const a = Array.isArray(v) ? v.filter((x) => typeof x === 'string' && SCOPE.test(x)) : []; const g = a.find((x) => x.startsWith('group:')); return g ? [g] : [...new Set(a.length ? a : ['platform'])].slice(0, 6); }; // منشور المجموعة الخاصة لا يُنشر معه في غيرها
 const member = async (env, gid, uid) => !!(uid && await one(env, "SELECT 1 x FROM gmem WHERE gid = ? AND uid = ? AND st = 'm'", gid, uid));
 const postGate = async (env, id, me) => { const r = await one(env, 'SELECT scopes FROM posts WHERE id = ? AND hidden = 0', id); if (!r) return 404; const g = /,group:(\d+),/.exec(r.scopes || ''); return !g || await member(env, +g[1], me && me.id) ? 0 : 403; };
@@ -881,7 +891,8 @@ async function platform(req, env, p, u, c) {
       await q(env, "UPDATE cflags SET st = 'done' WHERE ref = ? AND kind = 'newdevice'", ch.id).run();
       return J({ ok: true, token: await mint(env, u0.id), user: mine(u0) });
     }
-    let r = await one(env, 'SELECT ' + ME + ', gsub FROM users WHERE gsub = ? OR lower(email) = ? OR ident = ?', g.sub, g.email, g.email);
+    // الدمج التلقائي فقط: بنفس gsub، أو حساب معرّفه هو هذا البريد وقد وُثّق (ver ≠ 0). بريد في حقل حساب اسم مستخدم أو حساب غير موثَّق ادّعاء لا يثبت الملكية (منع الاستيلاء المسبق)
+    let r = await one(env, 'SELECT ' + ME + ', gsub FROM users WHERE gsub = ? OR (ident = ? AND COALESCE(ver, 1) <> 0)', g.sub, g.email);
     if (!r) {
       if ((await one(env, 'SELECT COUNT(*) n FROM users WHERE ts > ?', now - 3600000)).n >= 60) return J({ error: 'rate' }, 429);
       let ident = g.email;
@@ -968,7 +979,7 @@ async function platform(req, env, p, u, c) {
       }
     }
     const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
-    await q(env, 'UPDATE users SET salt = ?, hash = ? WHERE id = ?', salt, await hashPw(pw, salt), pr.uid).run();
+    await q(env, 'UPDATE users SET salt = ?, hash = ?, tv = COALESCE(tv, 0) + 1 WHERE id = ?', salt, await hashPw(pw, salt), pr.uid).run();
     await q(env, "UPDATE pwreset SET st = 'done', plain = '' WHERE id = ?", pr.id).run();
     await q(env, "UPDATE cflags SET st = 'done' WHERE ref = ? AND kind = 'pwreset'", pr.id).run();
     if (DID.test(pr.did)) await q(env, 'INSERT OR REPLACE INTO udev (uid, did, label, ok, ts, last) VALUES (?,?,?,1,?,?)', pr.uid, pr.did, pr.label, now, now).run();
@@ -1181,12 +1192,15 @@ async function platform(req, env, p, u, c) {
   if (p === '/v1/dm' && m === 'GET') {
     const me = await who(req, env, c); if (!me) return J({ error: 'سجّل الدخول أولاً' }, 401); const sp = u.searchParams, id = +sp.get('with') || 0;
     if (!id || !(await isFriend(me.id, id))) return J({ error: 'المحادثة للأصدقاء فقط' }, 403);
-    const ty = Math.min(2, Math.max(0, +sp.get('typing') || 0)); await beat(me.id); await q(env, 'UPDATE pres SET tt = ?, tk = ?, tts = ? WHERE uid = ?', ty ? id : 0, ty, ty ? now : 0, me.id).run();
+    const ty = Math.min(2, Math.max(0, +sp.get('typing') || 0));
+    // الاستطلاع كل ~2ث: نكتب الحضور فقط عند الحاجة (كتابة واحدة بدل اثنتين، وبلا كتابة إن لم يتغير شيء وآخر تحديث < 20ث؛ نافذة الاتصال المعتمدة 70ث) لحماية حصة كتابات D1
+    const mp = await one(env, 'SELECT ts, hide, tt, tk FROM pres WHERE uid = ?', me.id);
+    if (ty || !mp || now - mp.ts > 20000 || mp.tt || mp.tk) await q(env, 'INSERT INTO pres (uid, ts, tt, tk, tts) VALUES (?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET ts = excluded.ts, tt = excluded.tt, tk = excluded.tk, tts = excluded.tts', me.id, now, ty ? id : 0, ty, ty ? now : 0).run();
     const after = Math.max(0, +sp.get('after') || 0), pair = '((frm = ? AND too = ?) OR (frm = ? AND too = ?))';
     const r = after ? await rows(env, 'SELECT * FROM dm WHERE id > ? AND ' + pair + ' ORDER BY id LIMIT 100', after, me.id, id, id, me.id)
       : await rows(env, 'SELECT * FROM (SELECT * FROM dm WHERE ' + pair + ' ORDER BY id DESC LIMIT 50) ORDER BY id', me.id, id, id, me.id);
     await q(env, 'UPDATE dm SET rd = 1 WHERE too = ? AND frm = ? AND rd = 0', me.id, id).run();
-    const pr = await one(env, 'SELECT ts, hide, tt, tk, tts FROM pres WHERE uid = ?', id), my = await one(env, 'SELECT hide FROM pres WHERE uid = ?', me.id), vis = pr && !pr.hide && !(my && my.hide);
+    const pr = await one(env, 'SELECT ts, hide, tt, tk, tts FROM pres WHERE uid = ?', id), vis = pr && !pr.hide && !(mp && mp.hide);
     const msgs = []; for (const x of r) { let f = null; if (x.fid) { const fr = await one(env, 'SELECT id, type, size, mode FROM files WHERE id = ? AND done = 1', x.fid); if (fr) f = { id: fr.id, type: fr.type, size: fr.size, mode: fr.mode, dur: x.dur || 0 }; } msgs.push({ id: x.id, from: x.frm, text: x.text || '', ts: x.ts, f }); }
     const rd = await one(env, 'SELECT MAX(id) m FROM dm WHERE frm = ? AND too = ? AND rd = 1', me.id, id);
     return J({ msgs, online: !!(vis && pr.ts > now - 70000), seen: vis ? pr.ts : 0, typing: vis && pr.tt === me.id && pr.tts > now - 6000 ? pr.tk : 0, readUpTo: (rd && rd.m) || 0 });
@@ -1285,7 +1299,9 @@ async function platform(req, env, p, u, c) {
   }
   if (mm && m === 'GET') {
     const f = await one(env, 'SELECT * FROM files WHERE id = ? AND done = 1', mm[1]); if (!f) return J({ error: 'not found' }, 404);
-    const safe = SAFE_VIEW.test(f.type), fn = encodeURIComponent(f.name), base = { ...H, 'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'", 'cache-control': 'public, max-age=86400', 'access-control-expose-headers': 'content-range,accept-ranges,content-length,content-disposition' };
+    // الملف يُخزَّن علناً في الـCDN فقط إن كان مرفق منشور عام؛ مرفقات المجموعات الخاصة والرسائل المباشرة (post = -1) والمسودات (0) تُقدَّم بـprivate فلا تعلق في كاش مشترك (المعرّف عشوائي 128 بتاً، والوصول به كرابط سرّي)
+    let shared = f.post > 0; if (shared) { const pr = await one(env, 'SELECT scopes FROM posts WHERE id = ?', f.post); shared = !!pr && !/,group:\d+,/.test(pr.scopes || ''); }
+    const safe = SAFE_VIEW.test(f.type), fn = encodeURIComponent(f.name), base = { ...H, 'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'", 'cache-control': shared ? 'public, max-age=86400' : 'private, max-age=3600', 'access-control-expose-headers': 'content-range,accept-ranges,content-length,content-disposition' };
     if (mm[2] === undefined && u.searchParams.get('meta')) return J({ id: f.id, name: f.name, type: f.type, size: f.size, chunks: f.chunks, mode: f.mode });
     if (f.mode === 'd1') {
       if (mm[2] === undefined) return J({ id: f.id, name: f.name, type: f.type, size: f.size, chunks: f.chunks, mode: 'd1' });

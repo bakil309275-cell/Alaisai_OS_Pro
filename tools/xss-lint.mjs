@@ -1,7 +1,7 @@
 // فاحص حقن HTML: يمنع إدخال نص قد يكتبه مستخدم داخل innerHTML دون تهريب (E() أو UI.esc()).
 // تقريبي بقصد: يفحص عبارات innerHTML/insertAdjacentHTML ويُبلغ عن ${…} يحوي خاصية نصية حرة غير مهرَّبة.
 import { readdirSync, readFileSync } from 'node:fs';
-const FREE = /\.(name|title|text|body|note|msg|message|descr|desc|bio|url|email|phone|ident|comment|caption|label|path|owner|repo|branch|token|from|file|reason|handle)\b/;
+const FREE = /\.(name|title|text|body|note|msg|message|descr|desc|bio|url|email|phone|ident|comment|caption|label|path|owner|repo|branch|token|from|file|reason|handle|error|errNote|err)\b/;
 const SAFE = /\bE\(|\besc\(|\bUI\.esc\(|\.length\b|\bNumber\(|parseInt|\+\w|Math\.|\bsize\(/;
 let bad = 0;
 for (const f of readdirSync('src').filter((x) => x.endsWith('.js'))) {

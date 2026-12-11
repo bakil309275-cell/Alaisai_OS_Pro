@@ -203,6 +203,7 @@ await t('رفع ملف كبير على D1 قطعاً ثم نشره وتنزيل�
   const pr = await call('/v1/posts', { method: 'POST', auth: U.t, body: { text: 'فيديو', media: [Object.assign({ poster: pst, ar: 0.563 }, att)], scopes: ['platform'] } }); assert.equal(pr.s, 200);
   const feed = (await call('/v1/posts?author=' + U.id)).j.posts[0]; assert.equal(feed.media[0].t, 'file'); assert.equal(feed.media[0].name, 'عرض المنتجات.mp4'); assert.equal(feed.media[0].size, 600000); assert.equal(feed.media[0].poster, pst); assert.equal(feed.media[0].ar, 0.563);
   const meta = await call('/v1/files/' + init.j.id + '?meta=1'); assert.equal(meta.j.chunks, 3);
+  assert.equal((await raw('/v1/files/' + init.j.id + '/0')).headers.get('cache-control'), 'public, max-age=86400', 'مرفق منشور عام يبقى قابلاً للتخزين في CDN');
   const parts = []; for (let n = 0; n < 3; n++) parts.push(Buffer.from(await (await raw('/v1/files/' + init.j.id + '/' + n)).arrayBuffer()));
   assert.ok(Buffer.concat(parts).equals(Buffer.from(data)), 'المحتوى مطابق');
   assert.equal((await call('/v1/files/' + init.j.id, { method: 'DELETE', auth: U.t })).s, 404, 'المرتبط بمنشور لا يُحذف منفرداً');
@@ -388,6 +389,13 @@ await t('الأصدقاء: متصل الآن، يكتب الآن، محادثة 
   await call('/v1/dm?with=' + A.id + '&typing=1', { auth: B.t }); r = await call('/v1/dm?with=' + B.id, { auth: A.t }); assert.equal(r.j.typing, 1, 'يكتب الآن');
   await call('/v1/dm?with=' + A.id + '&typing=2', { auth: B.t }); r = await call('/v1/dm?with=' + B.id, { auth: A.t }); assert.equal(r.j.typing, 2, 'يسجّل مقطعاً');
   await call('/v1/dm?with=' + A.id, { auth: B.t }); r = await call('/v1/dm?with=' + B.id, { auth: A.t }); assert.equal(r.j.typing, 0, 'توقف الكتابة');
+  // حماية كتابات D1: استطلاع المحادثة المتكرر بلا تغيير لا يكتب الحضور (الحضور يُحدَّث كل ≥ 20ث أو عند تغيّر حالة الكتابة)
+  const presTs = async () => (await DB.prepare('SELECT ts FROM pres WHERE uid = ?').bind(B.id).first()).ts;
+  await call('/v1/dm?with=' + A.id, { auth: B.t }); const p1 = await presTs();
+  await new Promise((rs) => setTimeout(rs, 15)); await call('/v1/dm?with=' + A.id, { auth: B.t }); await call('/v1/dm?with=' + A.id, { auth: B.t });
+  assert.equal(await presTs(), p1, 'استطلاعات متتالية بلا تغيير لا تكتب الحضور');
+  await call('/v1/dm?with=' + A.id + '&typing=1', { auth: B.t }); assert.ok((await presTs()) > p1, 'بدء الكتابة يُحدّث الحضور');
+  await call('/v1/dm?with=' + A.id, { auth: B.t });
   // مقطع صوتي
   const data = new Uint8Array(300).map((_, i) => i % 200), init = await call('/v1/files', { method: 'POST', auth: A.t, body: { name: 'voice.webm', type: 'audio/webm', size: data.length } }); assert.equal(init.s, 200);
   await raw('/v1/files/' + init.j.id + '/0', { method: 'POST', auth: A.t, body: data }); await call('/v1/files/' + init.j.id + '/done', { method: 'POST', auth: A.t, body: {} });
@@ -395,6 +403,7 @@ await t('الأصدقاء: متصل الآن، يكتب الآن، محادثة 
   const v = await call('/v1/dm', { method: 'POST', auth: A.t, body: { to: B.id, fid: init.j.id, dur: 7 } }); assert.equal(v.s, 200);
   r = await call('/v1/dm?with=' + A.id, { auth: B.t }); const vm = r.j.msgs.find((x) => x.f); assert.ok(vm && vm.f.type === 'audio/webm' && vm.f.dur === 7, 'مقطع صوتي بمدته');
   assert.equal((await call('/v1/files/' + init.j.id + '/0')).s, 200, 'المقطع قابل للتنزيل');
+  const vh = await raw('/v1/files/' + init.j.id + '/0'); assert.equal(vh.headers.get('cache-control'), 'private, max-age=3600', 'مقطع الرسائل المباشرة لا يُخزَّن في كاش عام');
   // خصوصية: من يخفي حالته لا يظهر ولا يرى غيره
   await call('/v1/pulse', { method: 'POST', auth: B.t, body: { hide: true } }); r = await call('/v1/pulse', { method: 'POST', auth: A.t, body: {} }); assert.deepEqual(r.j.online, [], 'المخفي لا يظهر');
   r = await call('/v1/pulse', { method: 'POST', auth: B.t, body: {} }); assert.deepEqual(r.j.online, [], 'ومن يخفي لا يرى الآخرين'); assert.equal(r.j.hide, true);
@@ -549,6 +558,25 @@ await t('التحقق متعدد الوسائل + مزودو المالك الد
     assert.equal(fpDone.s, 200); assert.ok(fpDone.j.token);
     const lgNew = await g('/v1/auth/login', { method: 'POST', body: { ident: 'tariq@x.com', password: 'new-secret-pass-2', did: D1 } });
     assert.equal(lgNew.s, 200); assert.ok(lgNew.j.token);
+
+    // استعادة كلمة المرور تُسقط الجلسات السابقة (إبطال الرموز عبر tv) وتبقى الجلسة الجديدة صالحة
+    assert.equal((await g('/v1/me', { auth: fin.j.token })).s, 401, 'الرمز القديم يجب أن يسقط بعد الاستعادة');
+    assert.equal((await g('/v1/me', { auth: fpDone.j.token })).s, 200); assert.equal((await g('/v1/me', { auth: lgNew.j.token })).s, 200);
+
+    // منع الاستيلاء المسبق: دخول Google لا يُدمَج بحساب غير موثَّق ولا بحساب اسم مستخدم يدّعي بريداً
+    const goog = { 'victim@g.test': 'sub-victim-1', 'victim2@g.test': 'sub-victim-2' }, prevFetch = globalThis.fetch;
+    globalThis.fetch = async (u, o) => { const m2 = /id_token=(.+)$/.exec(String(u)); if (String(u).includes('oauth2.googleapis.com') && m2) { const em = decodeURIComponent(m2[1]).split(':')[0]; return new Response(JSON.stringify({ sub: goog[em], email: em, email_verified: 'true', aud: '123-abc.apps.googleusercontent.com', name: 'Victim' }), { status: 200 }); } return prevFetch(u, o); };
+    try {
+      const sq1 = await g('/v1/auth/register', { method: 'POST', body: { ident: 'squatter1', name: 'Squat One', password: 'squat-pass-1234', email: 'victim@g.test', did: D3 } });
+      assert.equal(sq1.s, 200, JSON.stringify(sq1.j));
+      const sq2 = await g('/v1/auth/register', { method: 'POST', body: { ident: 'victim2@g.test', name: 'Squat Two', password: 'squat-pass-5678', did: D3 } });
+      assert.equal(sq2.s, 200, JSON.stringify(sq2.j)); assert.equal(sq2.j.user.ver, 0);
+      const D4 = 'dev-mv4-4444444444444444';
+      for (const [em, sq] of [['victim@g.test', sq1], ['victim2@g.test', sq2]]) {
+        const gl = await g('/v1/auth/google', { method: 'POST', body: { idToken: em + ':' + 'x'.repeat(30), did: D4 } });
+        assert.equal(gl.s, 200, JSON.stringify(gl.j)); assert.notEqual(gl.j.user.id, sq.j.user.id, 'يجب ألا يُدمَج مع حساب المهاجم: ' + em);
+      }
+    } finally { globalThis.fetch = prevFetch; }
   } finally { globalThis.fetch = realFetch; }
 });
 await t('عطل عابر أثناء تهيئة D1 لا يُبقي الـWorker معطّلاً: الطلب التالي ينجح', async () => {
