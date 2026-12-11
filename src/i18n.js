@@ -43,8 +43,9 @@
       return null;
     },
     _tx(txt) { // يحفظ المسافات الطرفية ويترجم الجوهر
-      const lead = txt.match(/^\s*/)[0], trail = txt.match(/\s*$/)[0], core = txt.trim();
-      if (!core) return null; const r = this._lookup(core); return r == null ? null : lead + r + trail;
+      const core = txt.trim(); // بلا تعابير نمطية (\s*$ بطيئة الأداء خطّياً-فائقاً)
+      if (!core) return null; const r = this._lookup(core); if (r == null) return null;
+      const at = txt.indexOf(core); return txt.slice(0, at) + r + txt.slice(at + core.length);
     },
     /** ترجمة شجرة عنصر (النصوص + السمات)، مع حفظ الأصل لاستعادته عند العودة للعربية */
     apply(root) {
