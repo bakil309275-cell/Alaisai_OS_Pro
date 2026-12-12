@@ -210,7 +210,7 @@
             if (done || i >= list.length || began.has(i)) return;
             began.add(i);
             one(list[i], acs[i]).then((v) => {
-              if (v && v.r && v.r.status >= 502 && v.r.status <= 504) {
+              if (v && v.r && v.r.status >= 500 && v.r.status <= 504) { // 500 أيضاً: عطل D1 عابر يستحق المحاولة على الرابط التالي
                 fallback = fallback || v; fails++;
                 if (fails === list.length) fin(fallback, i); else go(i + 1);
                 return;
@@ -229,7 +229,8 @@
           for (let tr = 0; tr < (idem ? 2 : 1) && !res; tr++) {
             try {
               const cand = await one(list[k], new AbortController());
-              if (cand && cand.r && cand.r.status >= 502 && cand.r.status <= 504 && k < list.length - 1) continue;
+              if (cand && cand.r && cand.r.status >= 500 && cand.r.status <= 504 && k < list.length - 1) continue;
+              if (cand && cand.r && cand.r.status === 500 && idem && tr === 0) { await new Promise((r) => setTimeout(r, 500)); continue; } // قراءة أصابها عطل عابر: محاولة ثانية على الرابط نفسه
               res = cand;
             } catch (e) { if (tr === 0 && idem && !(e && e.name === 'AbortError')) await new Promise((r) => setTimeout(r, 700)); else tr = 9; }
           }

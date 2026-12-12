@@ -600,4 +600,15 @@ await t('قائمة المنشورات: استعلامات مجمَّعة (لا 
   assert.ok(res.length >= 7, 'كل المنشورات حاضرة'); assert.equal(res.find((x) => x.id === target).comments, 2, 'المخفي لا يُحسب');
   assert.ok(res.every((x) => x.author && x.author.name), 'كل منشور له مؤلف'); assert.ok(new Set(res.map((x) => x.author.name)).size >= 2);
 });
+await t('عطل D1 عابر واحد في قراءة أو upsert الجهاز يُعاد تلقائياً فلا يصل 500 للمستخدم؛ وخطأ المخطط لا يُعاد', async () => {
+  const real = env.DB; let boom = 0, seen = 0;
+  const flakyOnce = (re) => ({ prepare: (s) => { if (boom > 0 && re.test(s)) { boom--; seen++; throw new Error('D1_ERROR: internal error; reference = y'); } return real.prepare(s); } });
+  try {
+    env.DB = flakyOnce(/FROM posts WHERE/); boom = 1; const r1 = await call('/v1/posts?limit=3'); assert.equal(r1.s, 200, 'القراءة نجحت بعد إعادة'); assert.equal(seen, 1);
+    env.DB = flakyOnce(/INSERT INTO devices/); boom = 1; seen = 0; const r2 = await call('/v1/hello', { method: 'POST', body: { did: 'retry-device-0000000', ver: 't' } }); assert.equal(r2.s, 200, 'upsert الجهاز نجح بعد إعادة'); assert.equal(seen, 1);
+    env.DB = flakyOnce(/FROM posts WHERE/); boom = 2; seen = 0; const r3 = await call('/v1/posts?limit=3'); assert.equal(r3.s, 500, 'عطل مستمر يبقى 500 (إعادة واحدة فقط)'); assert.equal(seen, 2);
+    let n2 = 0; env.DB = { prepare: (s) => { if (/FROM posts WHERE/.test(s)) { n2++; throw new Error('D1_ERROR: no such column: zzz'); } return real.prepare(s); } };
+    const r4 = await call('/v1/posts?limit=3'); assert.equal(r4.s, 500); assert.equal(n2, 1, 'خطأ المخطط لا يُعاد');
+  } finally { env.DB = real; }
+});
 console.log(`\n${n} اختبار ناجح`); process.exit(bad ? 1 : 0);
