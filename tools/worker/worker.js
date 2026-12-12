@@ -129,11 +129,17 @@ async function eraseUser(env, id) {
 }
 const fenc = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 const fdec = (t) => Uint8Array.from(atob(t), (ch) => ch.charCodeAt(0));
+/** يبني عرض المنشورات: استعلامان مجمَّعان (المؤلفون + عدد التعليقات) بدل استعلامين لكل منشور (الصفحة ≤ 20 منشوراً فتبقى المتغيّرات دون حدّ D1) */
 async function shape(env, c, r, uid) {
-  const out = []; for (const p of r) {
-    const au = p.official ? { id: 0, name: 'العيسائي برو' } : await c.one(env, 'SELECT id, name, avts, kind FROM users WHERE id = ?', p.uid);
-    out.push({ id: p.id, ts: p.ts, text: p.text, link: p.link, media: JSON.parse(p.media || '[]'), pin: !!p.pin, official: !!p.official, author: au ? { ...pub(au), kind: au.kind || 'person' } : { id: 0, name: 'محذوف' }, scopes: String(p.scopes || ',platform,').split(',').filter(Boolean), mine: !!uid && p.uid === uid, comments: (await c.one(env, 'SELECT COUNT(*) n FROM comments WHERE post = ? AND hidden = 0', p.id)).n });
-  } return out;
+  if (!r.length) return [];
+  const uids = [...new Set(r.filter((p) => !p.official).map((p) => p.uid))], ids = r.map((p) => p.id), mark = (n) => Array(n).fill('?').join(',');
+  const au = new Map(), cm = new Map();
+  if (uids.length) for (const x of await c.rows(env, 'SELECT id, name, avts, kind FROM users WHERE id IN (' + mark(uids.length) + ')', ...uids)) au.set(x.id, x);
+  for (const x of await c.rows(env, 'SELECT post, COUNT(*) n FROM comments WHERE hidden = 0 AND post IN (' + mark(ids.length) + ') GROUP BY post', ...ids)) cm.set(x.post, x.n);
+  return r.map((p) => {
+    const a = p.official ? { id: 0, name: 'العيسائي برو' } : au.get(p.uid);
+    return { id: p.id, ts: p.ts, text: p.text, link: p.link, media: JSON.parse(p.media || '[]'), pin: !!p.pin, official: !!p.official, author: a ? { ...pub(a), kind: a.kind || 'person' } : { id: 0, name: 'محذوف' }, scopes: String(p.scopes || ',platform,').split(',').filter(Boolean), mine: !!uid && p.uid === uid, comments: cm.get(p.id) || 0 };
+  });
 }
 
 /*claude:data*/
@@ -1542,6 +1548,8 @@ const DID = /^[A-Za-z0-9_-]{16,64}$/, ITEM = /^[\w-]{1,40}$/;
 const H = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS', 'access-control-allow-headers': 'content-type,authorization', 'access-control-max-age': '86400' };
 /** تصنيف عطل قاعدة البيانات لتشخيص آمن (لا نعيد نص الخطأ للعميل): حدّ الاستخدام، جدول/عمود ناقص، انشغال، أو غير ذلك */
 const errKind = (e) => { const m = String((e && e.message) || e || '').toLowerCase(); return /limit|quota|exceed|too many|rate/.test(m) ? 'quota' : /no such table/.test(m) ? 'table' : /no such column|has no column/.test(m) ? 'column' : /busy|locked|overloaded|timeout|timed out|network/.test(m) ? 'busy' : /datatype|mismatch|bind/.test(m) ? 'bind' : 'other'; };
+/** وصف قصير لأعطال منصة D1 فقط (تبدأ بـD1_ ولا تحوي SQL) ليُميَّز العطل العابر من غيره دون كشف أي تفاصيل داخلية */
+const errMsg = (e) => { const m = String((e && e.message) || e || '').replace(/[`'"\s]+/g, ' ').trim(); return /^D1_[A-Z_]*:/.test(m) ? m.slice(0, 70) : ''; };
 const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...H, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
 let ready = null;
@@ -1579,7 +1587,7 @@ export default {
       if (p === '/v1/health') {
         if (u.searchParams.get('deep') !== '1') return J({ ok: true, t: now });
         // فحص عميق (اختياري): يجرّب قاعدة البيانات ويصنّف العطل دون كشف نص الخطأ
-        try { await ensure(env); await one(env, 'SELECT COUNT(*) n FROM posts'); return J({ ok: true, db: true, t: now }); } catch (e) { return J({ ok: true, db: false, k: errKind(e), t: now, ...(owner(req, env) ? { msg: String((e && e.message) || e).replace(/\s+/g, ' ').slice(0, 200) } : {}) }); }
+        try { await ensure(env); await one(env, 'SELECT COUNT(*) n FROM posts'); return J({ ok: true, db: true, t: now }); } catch (e) { return J({ ok: true, db: false, k: errKind(e), ...(errMsg(e) ? { m: errMsg(e) } : {}), t: now, ...(owner(req, env) ? { msg: String((e && e.message) || e).replace(/\s+/g, ' ').slice(0, 200) } : {}) }); }
       }
       if (!env.DB) return J({ error: 'قاعدة البيانات DB غير مربوطة' }, 500);
       await ensure(env);
@@ -1636,6 +1644,6 @@ export default {
         }
       }
       return J({ error: 'not found' }, 404);
-    } catch (e) { console.error('worker error', e && e.message); return J({ error: 'server', k: errKind(e) }, 500); }
+    } catch (e) { console.error('worker error', e && e.message); return J({ error: 'server', k: errKind(e), ...(errMsg(e) ? { m: errMsg(e) } : {}) }, 500); }
   },
 };

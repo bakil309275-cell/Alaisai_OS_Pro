@@ -584,7 +584,20 @@ await t('عطل عابر أثناء تهيئة D1 لا يُبقي الـWorker �
   const flaky = { prepare: (s) => { if (fail > 0) { fail--; throw new Error('D1_ERROR: internal error; reference = x'); } return DB.prepare(s); } };
   const e2 = { DB: flaky, OWNER_KEY: 'k'.repeat(24) };
   const r1 = await W2.fetch(new Request('http://localhost/v1/posts'), e2); assert.equal(r1.status, 500, 'أول طلب يفشل بسبب العطل العابر');
-  const j1 = await r1.json(); assert.equal(j1.k, 'other');
+  const j1 = await r1.json(); assert.equal(j1.k, 'other'); assert.equal(j1.m, 'D1_ERROR: internal error; reference = x', 'يظهر وصف عطل D1 القصير');
   const r2 = await W2.fetch(new Request('http://localhost/v1/posts'), e2); assert.equal(r2.status, 200, 'بعد زوال العطل يعمل دون إعادة نشر');
+});
+await t('قائمة المنشورات: استعلامات مجمَّعة (لا N+1) مع عدّاد تعليقات ومؤلفين صحيحين', async () => {
+  const ids = []; for (let i = 0; i < 6; i++) { const r = await call('/v1/posts', { method: 'POST', auth: i % 2 ? TB : TA, body: { text: 'دفعة ' + i } }); assert.equal(r.s, 200); }
+  const list0 = (await call('/v1/posts?limit=20')).j.posts; for (const x of list0) ids.push(x.id);
+  const target = list0.find((x) => x.text === 'دفعة 3').id; // تعليقان ظاهران وواحد مخفي
+  for (const tx of ['أ', 'ب']) assert.equal((await call('/v1/posts/' + target + '/comments', { method: 'POST', auth: TA, body: { text: tx } })).s, 200);
+  const cid = (await call('/v1/posts/' + target + '/comments', { method: 'POST', auth: TA, body: { text: 'سيُخفى' } })).j; sql.prepare('UPDATE comments SET hidden = 1 WHERE post = ? AND text = ?').run(target, 'سيُخفى'); void cid;
+  let stmts = []; const real = env.DB; env.DB = { prepare: (s) => { stmts.push(s); return real.prepare(s); } };
+  let res; try { res = (await call('/v1/posts?limit=20')).j.posts; } finally { env.DB = real; }
+  const perPost = stmts.filter((x) => /FROM users WHERE id = \?/.test(x) || /FROM comments WHERE post = \? AND hidden = 0/.test(x));
+  assert.equal(perPost.length, 0, 'لا استعلام لكل منشور على حدة: ' + perPost.length);
+  assert.ok(res.length >= 7, 'كل المنشورات حاضرة'); assert.equal(res.find((x) => x.id === target).comments, 2, 'المخفي لا يُحسب');
+  assert.ok(res.every((x) => x.author && x.author.name), 'كل منشور له مؤلف'); assert.ok(new Set(res.map((x) => x.author.name)).size >= 2);
 });
 console.log(`\n${n} اختبار ناجح`); process.exit(bad ? 1 : 0);
