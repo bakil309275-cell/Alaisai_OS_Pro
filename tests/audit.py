@@ -56,7 +56,12 @@ with sync_playwright() as p:
     b=seeded(p.chromium.launch(args=['--no-sandbox'])); ctx=b.new_context(viewport={'width':412,'height':823},device_scale_factor=2,is_mobile=True,has_touch=True)
     page=ctx.new_page(); logs=[]
     page.on('console',lambda m: logs.append((m.type,m.text)) if m.type in ('error','warning') else None)
-    page.on('response',lambda r: logs.append(('error','HTTP %d %s'%(r.status,r.url[:120]))) if r.status>=500 else None)  # يُظهر عنوان الطلب الفاشل (الرسالة الأصلية لا تذكره)
+    def on5xx(r):
+        if r.status < 500: return
+        try: bd = r.text()[:150]
+        except Exception: bd = "?"
+        logs.append(('error', 'HTTP %d %s body=%s' % (r.status, r.url[:120], bd)))
+    page.on('response', on5xx)  # يُظهر عنوان الطلب الفاشل (الرسالة الأصلية لا تذكره)
     cdp=ctx.new_cdp_session(page); cdp.send('Page.enable')
     page.goto(BASE+'index.html'); page.wait_for_selector('.app-card'); page.wait_for_timeout(1500)
 
