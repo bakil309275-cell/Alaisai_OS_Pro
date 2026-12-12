@@ -56,8 +56,9 @@ try:
     ctx,page=opensheet(br,'http://localhost:8789','up2@x.com'); compose(page)
     page.set_input_files('input[name=file]', files=[{'name':'clip.mp4','mimeType':'video/mp4','buffer':b'\x00\x00\x00\x18ftypmp42'+b'0'*5000}]); page.wait_for_selector('#dialog-root button[type=submit]'); page.click('#dialog-root button[type=submit]'); page.wait_for_selector('.comm-th', timeout=20000)
     page.fill('textarea[name=text]','فيديو المنتج'); page.click('.comm-form button[type=submit]'); page.wait_for_selector('.comm-dchip'); page.click('[data-c=go][data-v=feed]'); page.wait_for_selector('video.comm-vid', timeout=10000)
-    vsrc=page.get_attribute('video.comm-vid','src') or ''; vinfo=page.evaluate("({api:Control.api(),mode:(document.querySelector('video.comm-vid')||{}).dataset&&document.querySelector('video.comm-vid').dataset.mode})")
-    check('فيديو R2 يُعرض بمشغّل مباشر', vsrc.startswith('http://localhost:8789/v1/files/')) if vsrc.startswith('http://localhost:8789/v1/files/') else check('فيديو R2 يُعرض بمشغّل مباشر [src=%s info=%s]'%(vsrc[:90],vinfo), False)
+    # مساران صحيحان: رابط R2 المباشر، أو blob: إن كان الفيديو محفوظاً على الجهاز (كاش Vid للتشغيل دون إنترنت)؛ توقيت اكتمال الحفظ يختلف بين البيئات
+    vsrc=page.get_attribute('video.comm-vid','src') or ''
+    check('فيديو R2 يُعرض بمشغّل مباشر أو من نسخته المحفوظة [src=%s]'%vsrc[:60], vsrc.startswith('http://localhost:8789/v1/files/') or vsrc.startswith('blob:'))
     check('زر حذف المنشور للمالك مخفي عن العميل', page.locator('[data-op=delpost]').count()==0)
     page.evaluate("Community.owner=%s;Community.render()"%json.dumps(OWN)); page.wait_for_selector('[data-op=delpost]')
     page.click('[data-op=delpost]'); page.wait_for_selector('.dialog-overlay'); page.click('.dialog-overlay button[type=submit], .dialog-overlay [data-ok]'); page.wait_for_timeout(1500)
