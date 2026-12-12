@@ -21,7 +21,7 @@ jobs:
         run: node tools/worker/test.mjs
       - name: متصفح (Playwright)
         run: |
-          pip install --only-binary :all: --no-deps -r tests/requirements.txt
+          pip install --require-hashes --only-binary :all: --no-deps -r tests/requirements.txt
           python -m playwright install --with-deps chromium
           sudo apt-get install -y --no-install-recommends ffmpeg
           python -m http.server 8765 &

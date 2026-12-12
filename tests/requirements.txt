@@ -1,3 +1,5 @@
-greenlet==3.5.6
-pillow==12.3.0
-playwright==1.65.3
+# حزم اختبارات المتصفح، مقفلة بالإصدار والبصمة (sha256) لسلاسل Linux x86_64 / بايثون 3.12 (بيئة CI).
+# عند تحديث إصدار: pip download --only-binary :all: --no-deps ثم pip hash للملف الناتج.
+greenlet==3.5.6 --hash=sha256:975736b002ed080d124cf81a79cb7e05cb26d6b3f5c7a7b651c0fcce70353aa1
+pillow==12.3.0 --hash=sha256:78cb2c6865a35ab8ff8b75fd122f6033b92a62c82801110e48ddd6c936a45d91
+playwright==1.65.3 --hash=sha256:e1615b0858acfc20ca2b81bfdb74a0792a5e614889f296300d222446a55a77bf
