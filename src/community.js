@@ -75,7 +75,14 @@
       const qs = []; if (!more) qs.push('limit=8'); // أول شاشة سريعة على الشبكات الضعيفة؛ «تحميل المزيد» يجلب الصفحة الكاملة
       if (more && this.feed.length) qs.push('before=' + this.feed[this.feed.length - 1].id); if (this.scope !== 'platform') qs.push('scope=' + encodeURIComponent(this.scope));
       if (this.filter === 'following' && this.st.user) qs.push('feed=following'); if (this.q.trim()) qs.push('q=' + encodeURIComponent(this.q.trim()));
-      const r = await this.call('/v1/posts' + (qs.length ? '?' + qs.join('&') : ''));
+      const skey = this.snapKey(), reqP = this.call('/v1/posts' + (qs.length ? '?' + qs.join('&') : '')); let fresh = false;
+      // عرض فوري من آخر نسخة محفوظة بينما يُجلب الجديد (تُستبدل عند وصوله): على الشبكات الضعيفة لا يرى المستخدم هيكلاً فارغاً ثوانيَ
+      if (!more && !this.q.trim() && !this.feed.length) (async () => {
+        if (!window.Vid) await UI.loadScript('src/vplayer.js').catch(() => {});
+        const sn = window.Vid ? await Vid.snapGet(skey) : null;
+        if (sn && !fresh && this.sheet && this.snapKey() === skey && this.view === 'feed' && !this.feed.length) { this.feed = sn.posts; this.nav(); this.render(); }
+      })().catch(() => {});
+      const r = await reqP; fresh = true;
       if (!r || !r.posts) {
         // دون اتصال: نعرض آخر نسخة محفوظة من هذه القائمة (إن وُجدت) بدل شاشة الخطأ
         if (!window.Vid) await UI.loadScript('src/vplayer.js').catch(() => {});
