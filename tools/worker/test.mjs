@@ -611,4 +611,10 @@ await t('عطل D1 عابر واحد في قراءة أو upsert الجهاز ي
     const r4 = await call('/v1/posts?limit=3'); assert.equal(r4.s, 500); assert.equal(n2, 1, 'خطأ المخطط لا يُعاد');
   } finally { env.DB = real; }
 });
+await t('بدء بارد: طلبات متزامنة تنجح كلها دون تخزين وعد تهيئة مشترك بين الطلبات', async () => {
+  const W3 = (await import('./worker.js?cold=' + Date.now())).default, e3 = { DB, OWNER_KEY: 'k'.repeat(24) };
+  const rs = await Promise.all([1, 2, 3, 4].map(() => W3.fetch(new Request('http://localhost/v1/posts'), e3)));
+  assert.deepEqual(rs.map((r) => r.status), [200, 200, 200, 200]);
+  assert.ok(!/ready\s*=\s*\(async/.test(fs.readFileSync(new URL('./worker.js', import.meta.url), 'utf8')), 'لا وعد تهيئة مخزَّن على مستوى الوحدة');
+});
 console.log(`\n${n} اختبار ناجح`); process.exit(bad ? 1 : 0);

@@ -1552,24 +1552,24 @@ const errKind = (e) => { const m = String((e && e.message) || e || '').toLowerCa
 const errMsg = (e) => { const m = String((e && e.message) || e || '').replace(/[`'"\s]+/g, ' ').trim(); return m && !/\b(select|insert|update|delete|create|alter|drop)\b/i.test(m) ? m.slice(0, 70) : ''; };
 const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...H, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
-let ready = null;
+let ready = false;
 const q = (env, sql, ...a) => env.DB.prepare(sql).bind(...a);
 /** عطل D1 العابر («internal error»، انقطاع اتصال داخلي…) يُعاد مرة واحدة بعد لحظة؛ أخطاء المخطط والحصة والربط حقيقية فلا تُعاد. للقراءة وللأوامر المتكررة الأمان فقط */
 const retry = async (fn) => { try { return await fn(); } catch (e) { if (/^(quota|table|column|bind)$/.test(errKind(e))) throw e; await new Promise((r) => setTimeout(r, 80)); return fn(); } };
 const rows = (env, sql, ...a) => retry(async () => (await q(env, sql, ...a).all()).results || []);
 const one = (env, sql, ...a) => retry(() => q(env, sql, ...a).first());
 async function ensure(env) {
-  // عند فشل التهيئة (عطل عابر في D1) نُسقط الوعد المخزَّن، وإلا بقيت هذه النسخة من الـWorker تُرجع 500 لكل طلب حتى تُعاد تهيئتها
-  if (!ready) { const pr = ready = (async () => {
-    for (const s of [
-      'CREATE TABLE IF NOT EXISTS devices (did TEXT PRIMARY KEY, first INTEGER, last INTEGER, ver TEXT)',
-      'CREATE TABLE IF NOT EXISTS reactions (item TEXT, kind TEXT, did TEXT, ts INTEGER, PRIMARY KEY (item, kind, did))',
-      'CREATE INDEX IF NOT EXISTS reactions_did ON reactions (did, ts)',
-      'CREATE TABLE IF NOT EXISTS inbox (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, did TEXT, kind TEXT, name TEXT, phone TEXT, subject TEXT, text TEXT, addon TEXT)',
-    ].concat(TABLES)) await q(env, s).run();
-    for (const s of MIGRATE) { try { await q(env, s).run(); } catch (_) { /* العمود موجود */ } }
-  })(); pr.catch(() => { if (ready === pr) ready = null; }); }
-  return ready;
+  // لا نخزّن وعداً معلّقاً بين الطلبات: Workers يرفض انتظار Promise أُنشئ في طلب انتهى («This promise was created by a request that has since ended») فيُرجِع 500 لكل طلب يصادف تهيئة جارية في طلب آخر.
+  // نخزّن علماً بسيطاً بعد نجاح التهيئة؛ والطلبات المتزامنة عند بدء النسخة تُنفّذ العبارات نفسها (كلها IF NOT EXISTS فلا ضرر).
+  if (ready) return;
+  for (const s of [
+    'CREATE TABLE IF NOT EXISTS devices (did TEXT PRIMARY KEY, first INTEGER, last INTEGER, ver TEXT)',
+    'CREATE TABLE IF NOT EXISTS reactions (item TEXT, kind TEXT, did TEXT, ts INTEGER, PRIMARY KEY (item, kind, did))',
+    'CREATE INDEX IF NOT EXISTS reactions_did ON reactions (did, ts)',
+    'CREATE TABLE IF NOT EXISTS inbox (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, did TEXT, kind TEXT, name TEXT, phone TEXT, subject TEXT, text TEXT, addon TEXT)',
+  ].concat(TABLES)) await q(env, s).run();
+  for (const s of MIGRATE) { try { await q(env, s).run(); } catch (_) { /* العمود موجود */ } }
+  ready = true;
 }
 function same(a, b) { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
 function owner(req, env) { const k = env.OWNER_KEY; if (!k || k.length < 16) return false; const m = /^Bearer (.+)$/.exec(req.headers.get('authorization') || ''); return !!m && same(m[1], k); }
