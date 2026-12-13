@@ -69,6 +69,11 @@ await t('sha256 يطابق Node على عدة مدخلات', () => {
 await t('تجزئة كلمة المرور والتحقق', async () => {
   const r = await Sec.hash('كلمة-قوية-9'); assert.ok(Sec.isHashRecord(r)); assert.equal(r.algo, 'pbkdf2-sha256');
   assert.ok(await Sec.verify('كلمة-قوية-9', r)); assert.ok(!await Sec.verify('خطأ', r));
+  assert.equal(r.iter, 600000, 'عدد الجولات الحالي 600 ألف (OWASP)');
+  const legacy = { algo: 'pbkdf2-sha256', iter: 210000, salt: 'ab'.repeat(16), hash: '' }; // سجل قديم بـ210 ألف يبقى قابلاً للتحقق بعدد جولاته المخزَّن
+  const { subtle } = globalThis.crypto, km = await subtle.importKey('raw', new TextEncoder().encode('قديمة-77'), 'PBKDF2', false, ['deriveBits']);
+  legacy.hash = [...new Uint8Array(await subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: Uint8Array.from(legacy.salt.match(/../g).map((h) => parseInt(h, 16))), iterations: 210000 }, km, 256))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  assert.ok(Sec.isHashRecord(legacy) && await Sec.verify('قديمة-77', legacy), 'سجل قديم ما زال يُقبل');
   const r2 = await Sec.hash('كلمة-قوية-9'); assert.notEqual(r.salt, r2.salt); assert.notEqual(r.hash, r2.hash);
 });
 await t('سياسة كلمة المرور', () => {

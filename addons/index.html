@@ -863,7 +863,7 @@ async function viewGitHubFile(path){
     const isImg = ['png','jpg','jpeg','gif','webp','bmp','ico','svg'].includes(ext);
     const body = document.getElementById('modal-body');
     if(isImg){
-      body.innerHTML = `<h3>${escapeHtml(path)}</h3><img src="data:image/${ext==='svg'?'svg+xml':ext};base64,${data.content.replace(/\s/g,'')}" alt="">`;
+      body.innerHTML = `<h3>${escapeHtml(path)}</h3><img src="data:image/${ext==='svg'?'svg+xml':ext};base64,${data.content.replace(/[^A-Za-z0-9+\/=]/g,'')}" alt="">`;
     }else{
       const text = new TextDecoder('utf-8').decode(Uint8Array.from(atob(data.content.replace(/\s/g,'')), c=>c.charCodeAt(0)));
       body.innerHTML = `<h3>${escapeHtml(path)}</h3>

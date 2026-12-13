@@ -2,7 +2,7 @@
 (function () {
   const enc = new TextEncoder();
   const subtle = (globalThis.crypto && globalThis.crypto.subtle) || null;
-  const PBKDF2_ITER = 210000;
+  const PBKDF2_ITER = 600000; // توصية OWASP لـPBKDF2-SHA256؛ السجلات والنسخ القديمة تحمل عدد جولاتها فتُفتح كما كانت
   const FALLBACK_ITER = 60000;
 
   const toHex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
