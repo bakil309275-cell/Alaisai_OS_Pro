@@ -15,7 +15,11 @@
   // تراجع آمن: إن بقي علم الإقلاع (لم يعش التطبيق 10 ثوانٍ بعد تحديث) نحذف التحديثات ونعود للمضمَّن
   (async () => {
     if (ls('ota_boot') === '1') { await caches.delete(OTA); ls('ota_boot', null); ls('ota_ver', null); ls('ota_fail', String(Date.now())); location.reload(); return; }
-    if (ls('ota_ver')) { ls('ota_boot', '1'); setTimeout(() => ls('ota_boot', null), 10000); }
+    if (ls('ota_ver')) {
+      ls('ota_boot', '1'); setTimeout(() => ls('ota_boot', null), 10000);
+      // دليل مبكر على السلامة: واجهة التطبيق رُسمت ومرّت 2.5ث بعد التحميل → لا يُحسب إغلاقه السريع (جهاز بطيء) فشلاً يمحو التحديث
+      window.addEventListener('load', () => setTimeout(() => { if (document.getElementById('theme-toggle')) ls('ota_boot', null); }, 2500));
+    }
   })();
 
   async function localManifest() {

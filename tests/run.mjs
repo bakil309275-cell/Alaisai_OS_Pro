@@ -194,19 +194,22 @@ await t('مولّد QR: أبعاد صحيحة ونمط الزوايا لكل إ�
   assert.throws(() => QR.matrix('x'.repeat(300)));
 });
 await t('التراجع الآمن: علم الإقلاع المتبقّي يحذف كاش OTA ويعيد التحميل، وغيابه لا يمسّ شيئاً', async () => {
-  const run = async (store) => {
-    const deleted = []; let reloads = 0, timers = [];
-    const c = { console, setTimeout: (f, ms) => { timers.push(ms); return 0; }, Promise, Date, String, Request, Response, URL,
-      navigator: { onLine: false }, window: { NATIVE_FORCE: true, addEventListener() {} }, document: { addEventListener() {}, readyState: 'loading', visibilityState: 'visible' },
+  const run = async (store, ui = false) => {
+    const deleted = []; let reloads = 0, timers = []; const loads = [], pend = [];
+    const c = { console, setTimeout: (f, ms) => { timers.push(ms); pend.push([ms, f]); return 0; }, Promise, Date, String, Request, Response, URL,
+      navigator: { onLine: false }, window: { NATIVE_FORCE: true, addEventListener: (ev, f) => { if (ev === 'load') loads.push(f); } }, document: { addEventListener() {}, readyState: 'loading', visibilityState: 'visible', getElementById: (id) => (ui && id === 'theme-toggle' ? {} : null) },
       location: { hostname: 'localhost', protocol: 'https:', origin: 'https://localhost', reload: () => { reloads++; } },
       localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
       caches: { delete: async (n) => { deleted.push(n); return true; }, open: async () => ({ match: async () => null, put: async () => {} }) } };
     vm.createContext(c); vm.runInContext(fs.readFileSync('src/native-update.js', 'utf8'), c, { filename: 'src/native-update.js' }); // NOSONAR اختبار: ملف المشروع نفسه
-    await new Promise((r) => setImmediate(r)); return { deleted, reloads, timers };
+    await new Promise((r) => setImmediate(r)); return { deleted, reloads, timers, loads, pend };
   };
   // بعد تحديث: ota_ver موجود والعلم غير مرفوع → يُرفع العلم ويُسقَط بعد 10 ثوانٍ
   let st = { ota_ver: '9.9.9' }, r = await run(st);
   assert.equal(st.ota_boot, '1'); assert.deepEqual(r.timers.filter((m) => m === 10000), [10000]); assert.equal(r.reloads, 0); assert.equal(r.deleted.length, 0);
+  // دليل سلامة مبكر: بعد load بـ2.5ث والواجهة مرسومة يُسقَط العلم فلا يمحو إغلاقٌ سريع التحديثَ؛ وبلا واجهة يبقى العلم
+  const early = async (ui) => { const s2 = { ota_ver: '9.9.9' }, q2 = await run(s2, ui); q2.loads.forEach((f) => { try { f(); } catch (_) { /* معالجات أخرى لا تعنينا */ } }); const t25 = q2.pend.filter(([ms]) => ms === 2500); assert.equal(t25.length, 1); t25[0][1](); return s2; };
+  assert.ok(!('ota_boot' in (await early(true))), 'واجهة مرسومة: العلم سقط مبكراً'); assert.equal((await early(false)).ota_boot, '1', 'بلا واجهة: يبقى العلم للتراجع');
   // أُغلق التطبيق قبل مرور 10 ثوانٍ: العلم باقٍ → حذف الكاش وتصفير الحالة وإعادة التحميل
   st = { ota_ver: '9.9.9', ota_boot: '1' }; r = await run(st);
   assert.deepEqual(r.deleted, ['alaisai-ota']); assert.equal(r.reloads, 1); assert.ok(!('ota_ver' in st) && !('ota_boot' in st) && st.ota_fail);

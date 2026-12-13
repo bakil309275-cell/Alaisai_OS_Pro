@@ -9,6 +9,8 @@
   const fmtSize = (n) => (n == null ? '—' : n < 1024 ? n + ' ب' : n < 1048576 ? Math.round(n / 1024) + ' ك.ب' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' م.ب' : (n / 1073741824).toFixed(2) + ' غ.ب');
   const b64 = (t) => btoa(unescape(encodeURIComponent(t)));
   const safe = (s) => String(s).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120) || 'ملف';
+  /** WebDAV يرسل اسم المستخدم وكلمة المرور مع كل طلب: عبر http مكشوفتان على الشبكة، فيُقبل http للعناوين المحلية فقط (localhost، 127.*، 10.*، 192.168.*، 172.16-31.*، *.local) */
+  const davOk = (u) => { try { const x = new URL(u); return x.protocol === 'https:' || (x.protocol === 'http:' && /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[\w-]+\.local)$/i.test(x.hostname)); } catch (_) { return false; } };
   const norm = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch (_) { return ''; } };
 
   /** يحوّل روابط المشاركة الشائعة إلى رابط تنزيل مباشر عند الإمكان */
@@ -142,7 +144,7 @@
   });
 
   const Cloud = {
-    sources: [], sec: {}, idx: {}, handles: {}, def: 'auto', cfg: null,
+    davOk, sources: [], sec: {}, idx: {}, handles: {}, def: 'auto', cfg: null,
     TYPES, direct, fmtSize, capProbe,
     async init() {
       try { const c = (await Store.get(K_SRC)) || {}; this.sources = Array.isArray(c.sources) ? c.sources : []; this.def = c.def || 'auto'; } catch (_) { /* لا شيء */ }
@@ -273,7 +275,7 @@
       const t = await UI.dialog({ title: 'ربط مصدر تخزين', okText: 'التالي', fields: [{ id: 't', label: 'النوع', type: 'select', options: opts }] }); if (!t) return;
       if (t.t === 'link') { const v = await UI.dialog({ title: 'مكتبة روابط', message: 'اجمع روابط ملفاتك من أي سحابة في مكان واحد. لا تُنقل الملفات؛ تُفتح من مزوّدها.', okText: 'إنشاء', fields: [{ id: 'n', label: 'الاسم', value: 'روابطي', required: true, maxlength: 60 }] }); if (!v) return; await this.addSource({ type: 'link', name: v.n.trim(), links: [] }); return this.draw(vp); }
       if (t.t === 'webdav') {
-        const v = await UI.dialog({ title: 'ربط WebDAV', message: 'مثال نكست كلاود: https://مزودك/remote.php/dav/files/اسمك . استخدم «كلمة مرور تطبيق». يلزم أن يسمح الخادم بطلبات CORS من هذا الموقع.', okText: 'اختبار وربط', fields: [{ id: 'n', label: 'الاسم', value: 'سحابتي', required: true, maxlength: 60 }, { id: 'u', label: 'رابط WebDAV', required: true, maxlength: 300 }, { id: 'user', label: 'المستخدم', required: true, maxlength: 80, autocomplete: 'off' }, { id: 'p', label: 'كلمة المرور', type: 'password', required: true, autocomplete: 'off' }], validate: (x) => (norm(x.u.trim()) ? '' : 'رابط غير صالح') });
+        const v = await UI.dialog({ title: 'ربط WebDAV', message: 'مثال نكست كلاود: https://مزودك/remote.php/dav/files/اسمك . استخدم «كلمة مرور تطبيق». يلزم أن يسمح الخادم بطلبات CORS من هذا الموقع.', okText: 'اختبار وربط', fields: [{ id: 'n', label: 'الاسم', value: 'سحابتي', required: true, maxlength: 60 }, { id: 'u', label: 'رابط WebDAV', required: true, maxlength: 300 }, { id: 'user', label: 'المستخدم', required: true, maxlength: 80, autocomplete: 'off' }, { id: 'p', label: 'كلمة المرور', type: 'password', required: true, autocomplete: 'off' }], validate: (x) => (!norm(x.u.trim()) ? 'رابط غير صالح' : davOk(x.u.trim()) ? '' : 'استخدم https:// (كلمة المرور تُرسل مع كل طلب فلا تُقبل عبر http إلا لعنوان محلي كـ192.168.x.x)') });
         if (!v) return; const s = { type: 'webdav', name: v.n.trim(), url: norm(v.u.trim()), user: v.user.trim() };
         try { await dav(s, { pass: v.p }).list(); } catch (e) { return UI.toast('تعذّر الاتصال: ' + (e.message === 'Failed to fetch' ? 'الخادم لا يسمح بـ CORS أو لا اتصال' : e.message), 'error'); }
         await this.addSource(s, { pass: v.p }); UI.toast('تم الربط', 'success'); return this.draw(vp);
