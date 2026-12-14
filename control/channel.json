@@ -1,8 +1,8 @@
 {
  "format": "alaisai-channel",
  "version": 1,
- "seq": 8,
- "updated": 1796788976003,
+ "seq": 11,
+ "updated": 1797265890793,
  "api": "https://alaisai-pro-api.bakil309275.workers.dev",
  "contact": {
   "whatsapp": "",
@@ -34,5 +34,37 @@
  ],
  "apis": [
   "https://alaisai-relay-vercel-v2-6hoz.vercel.app"
+ ],
+ "plans": [
+  {
+   "id": "week",
+   "label": "أسبوع",
+   "days": 7,
+   "price": "100"
+  },
+  {
+   "id": "month",
+   "label": "شهر",
+   "days": 30,
+   "price": "250"
+  },
+  {
+   "id": "quarter",
+   "label": "3 أشهر",
+   "days": 90,
+   "price": "500"
+  },
+  {
+   "id": "year",
+   "label": "سنة",
+   "days": 365,
+   "price": "1000"
+  },
+  {
+   "id": "life",
+   "label": "مدى الحياة",
+   "days": 0,
+   "price": "؟"
+  }
  ]
 }
