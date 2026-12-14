@@ -4,13 +4,14 @@
 (function () {
   const E = UI.esc, K_SRC = 'cloud', K_SEC = 'cloudsec', K_IDX = 'poolidx', K_H = 'cloudfs';
   const FOLDER = 'AlaisaiPro', GFOLDER = 'العيسائي برو';
-  const TYPES = { local: ['📱', 'هذا الجهاز'], link: ['🔗', 'مكتبة روابط'], webdav: ['🌐', 'WebDAV'], gdrive: ['🟢', 'Google Drive'], fsa: ['💽', 'مجلد على جهازك'], capfs: ['📁', 'مجلد على الهاتف'] };
+  const TYPES = { local: ['📱', 'هذا الجهاز'], link: ['🔗', 'مكتبة روابط'], webdav: ['🌐', 'WebDAV'], acloud: ['☁️', 'العيسائي كلاود'], gdrive: ['🟢', 'Google Drive'], fsa: ['💽', 'مجلد على جهازك'], capfs: ['📁', 'مجلد على الهاتف'] };
   const rid = () => 's' + Date.now().toString(36).slice(-4) + Math.random().toString(36).slice(2, 6);
   const fmtSize = (n) => (n == null ? '—' : n < 1024 ? n + ' ب' : n < 1048576 ? Math.round(n / 1024) + ' ك.ب' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' م.ب' : (n / 1073741824).toFixed(2) + ' غ.ب');
   const b64 = (t) => btoa(unescape(encodeURIComponent(t)));
   const safe = (s) => String(s).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120) || 'ملف';
   /** WebDAV يرسل اسم المستخدم وكلمة المرور مع كل طلب: عبر http مكشوفتان على الشبكة، فيُقبل http للعناوين المحلية فقط (localhost، 127.*، 10.*، 192.168.*، 172.16-31.*، *.local) */
   const davOk = (u) => { try { const x = new URL(u); return x.protocol === 'https:' || (x.protocol === 'http:' && /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[\w-]+\.local)$/i.test(x.hostname)); } catch (_) { return false; } };
+  const ACLOUD = 'https://alaisai-cloud.bakil309275.workers.dev/api';
   const norm = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch (_) { return ''; } };
 
   /** يحوّل روابط المشاركة الشائعة إلى رابط تنزيل مباشر عند الإمكان */
@@ -46,6 +47,30 @@
       async get(ref) { const r = await rq(base + encodeURIComponent(ref)); if (!r.ok) throw new Error('الملف غير موجود'); return r.blob(); },
       async del(ref) { const r = await rq(base + encodeURIComponent(ref), { method: 'DELETE' }); if (!r.ok && r.status !== 404) throw new Error('فشل الحذف'); },
       async quota() { try { const r = await rq(base, { method: 'PROPFIND', headers: { Depth: '0', 'Content-Type': 'application/xml' }, body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:quota-available-bytes/><d:quota-used-bytes/></d:prop></d:propfind>' }); const x = new DOMParser().parseFromString(await r.text(), 'application/xml'); const a = +((x.getElementsByTagNameNS('DAV:', 'quota-available-bytes')[0] || {}).textContent), u = +((x.getElementsByTagNameNS('DAV:', 'quota-used-bytes')[0] || {}).textContent); return a >= 0 && u >= 0 ? { used: u, total: u + a } : null; } catch (_) { return null; } },
+    };
+  };
+
+  /** العيسائي كلاود: مخزن كتل معتمة عبر /sync بمفتاح alc_ (الخادم لا يفك التشفير؛ التشفير يتم على الجهاز قبل الرفع) */
+  const acloud = (s, sec) => {
+    const base = s.url.replace(/\/+$/, ''), key = (n) => safe(n).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120) || 'file';
+    const rq = async (path, o = {}) => {
+      let r; try { r = await fetch(base + path, Object.assign({ cache: 'no-store' }, o, { headers: Object.assign({ Authorization: 'Bearer ' + (sec.key || '') }, o.headers || {}) })); } catch (_) { throw new Error('تعذّر الوصول إلى العيسائي كلاود'); }
+      if (r.status === 401) throw new Error('مفتاح العيسائي كلاود غير صالح أو أُلغي');
+      if (r.status === 429) throw new Error('طلبات كثيرة، حاول بعد قليل');
+      return r;
+    };
+    const ls = async () => { const r = await rq('/sync'); if (!r.ok) throw new Error('تعذّر قراءة السحابة (' + r.status + ')'); return r.json(); };
+    return {
+      async check() { const r = await rq('/auth/me'); if (!r.ok) throw new Error('تعذّر التحقق من المفتاح (' + r.status + ')'); return r.json(); },
+      async list() { return ((await ls()).items || []).map((i) => ({ ref: i.key, name: i.key, size: i.size || 0, type: 'application/octet-stream', t: Date.parse(i.updatedAt) || 0 })); },
+      async put(name, blob) {
+        const k = key(name), r = await rq('/sync/' + encodeURIComponent(k), { method: 'PUT', body: blob, headers: { 'Content-Type': 'application/octet-stream' } });
+        if (r.status === 413) throw new Error('الملف أكبر من الحد المسموح أو امتلأت المساحة');
+        if (!r.ok) throw new Error('فشل الرفع (' + r.status + ')'); return { ref: k, size: blob.size };
+      },
+      async get(ref) { const r = await rq('/sync/' + encodeURIComponent(ref)); if (!r.ok) throw new Error('الملف غير موجود'); return r.blob(); },
+      async del(ref) { const r = await rq('/sync/' + encodeURIComponent(ref), { method: 'DELETE' }); if (!r.ok && r.status !== 404) throw new Error('فشل الحذف'); },
+      async quota() { try { const u = (await ls()).usage; return u ? { used: u.usedBytes || 0, total: u.quotaBytes || null } : null; } catch (_) { return null; } },
     };
   };
 
@@ -160,6 +185,7 @@
     prov(s) {
       if (s.type === 'local') return local();
       if (s.type === 'webdav') return dav(s, this.sec[s.id] || {});
+      if (s.type === 'acloud') return acloud(s, this.sec[s.id] || {});
       if (s.type === 'gdrive') return gdrive(s);
       if (s.type === 'capfs') return capfs(s);
       if (s.type === 'fsa') { const h = this.handles[s.id]; if (!h) throw new Error('انقطع الوصول للمجلد، أعد ربطه'); return fsa(s, h); }
@@ -271,9 +297,18 @@
       v.querySelector('[data-hq]').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); v.querySelector('[data-hl]').innerHTML = files.filter((f) => !q || f.name.toLowerCase().includes(q)).map((f) => this.fileRow(f)).join(''); };
     },
     async addDialog(vp) {
-      const opts = [['link', '🔗 مكتبة روابط (درايف/دروب بوكس/أي رابط)'], ['webdav', '🌐 WebDAV (نكست كلاود، NAS…)'], ['gdrive', '🟢 Google Drive']].concat(window.showDirectoryPicker ? [['fsa', '💽 مجلد على جهازك']] : []).concat(capNative() ? [['capfs', '📁 مجلد على الهاتف (Documents/AlaisaiPro)']] : []);
+      const opts = [['link', '🔗 مكتبة روابط (درايف/دروب بوكس/أي رابط)'], ['acloud', '☁️ العيسائي كلاود (سحابتنا الخاصة)'], ['webdav', '🌐 WebDAV (نكست كلاود، NAS…)'], ['gdrive', '🟢 Google Drive']].concat(window.showDirectoryPicker ? [['fsa', '💽 مجلد على جهازك']] : []).concat(capNative() ? [['capfs', '📁 مجلد على الهاتف (Documents/AlaisaiPro)']] : []);
       const t = await UI.dialog({ title: 'ربط مصدر تخزين', okText: 'التالي', fields: [{ id: 't', label: 'النوع', type: 'select', options: opts }] }); if (!t) return;
       if (t.t === 'link') { const v = await UI.dialog({ title: 'مكتبة روابط', message: 'اجمع روابط ملفاتك من أي سحابة في مكان واحد. لا تُنقل الملفات؛ تُفتح من مزوّدها.', okText: 'إنشاء', fields: [{ id: 'n', label: 'الاسم', value: 'روابطي', required: true, maxlength: 60 }] }); if (!v) return; await this.addSource({ type: 'link', name: v.n.trim(), links: [] }); return this.draw(vp); }
+      if (t.t === 'acloud') {
+        const v = await UI.dialog({ title: 'ربط العيسائي كلاود', message: 'أنشئ «مفتاح ربط» من صفحة «المفاتيح» في حسابك على العيسائي كلاود والصقه هنا. يُحفظ مشفّراً على جهازك فقط، وتُرفع نسخك مشفّرة بكلمة مرورك فلا يطّلع عليها الخادم.', okText: 'اختبار وربط', fields: [{ id: 'n', label: 'الاسم', value: 'العيسائي كلاود', required: true, maxlength: 60 }, { id: 'k', label: 'مفتاح الربط (alc_…)', type: 'password', required: true, maxlength: 200 }, { id: 'u', label: 'عنوان الواجهة (اتركه كما هو عادةً)', value: ACLOUD, required: true, maxlength: 300 }] });
+        if (!v) return; const key = v.k.trim(), u = norm(v.u.trim()).replace(/\/+$/, '');
+        if (!/^alc_[\w-]{8,}$/.test(key)) return UI.toast('صيغة المفتاح غير صحيحة (يبدأ بـ alc_)', 'error');
+        if (!u || !davOk(u)) return UI.toast('العنوان غير صالح (يلزم https)', 'error');
+        const s = { type: 'acloud', name: v.n.trim(), url: u };
+        try { await acloud(s, { key }).check(); } catch (e) { return UI.toast('تعذّر الربط: ' + e.message, 'error'); }
+        await this.addSource(s, { key }); UI.toast('✅ رُبط العيسائي كلاود', 'success'); return this.draw(vp);
+      }
       if (t.t === 'webdav') {
         const v = await UI.dialog({ title: 'ربط WebDAV', message: 'مثال نكست كلاود: https://مزودك/remote.php/dav/files/اسمك . استخدم «كلمة مرور تطبيق». يلزم أن يسمح الخادم بطلبات CORS من هذا الموقع.', okText: 'اختبار وربط', fields: [{ id: 'n', label: 'الاسم', value: 'سحابتي', required: true, maxlength: 60 }, { id: 'u', label: 'رابط WebDAV', required: true, maxlength: 300 }, { id: 'user', label: 'المستخدم', required: true, maxlength: 80, autocomplete: 'off' }, { id: 'p', label: 'كلمة المرور', type: 'password', required: true, autocomplete: 'off' }], validate: (x) => (!norm(x.u.trim()) ? 'رابط غير صالح' : davOk(x.u.trim()) ? '' : 'استخدم https:// (كلمة المرور تُرسل مع كل طلب فلا تُقبل عبر http إلا لعنوان محلي كـ192.168.x.x)') });
         if (!v) return; const s = { type: 'webdav', name: v.n.trim(), url: norm(v.u.trim()), user: v.user.trim() };

@@ -68,11 +68,11 @@
     /** نافذة الإعداد والاستعادة */
     async dialog() {
       if (!window.Cloud) await UI.loadScript('src/cloud.js').catch(() => {}); if (!Cloud.sources.length) await Cloud.init().catch(() => {});
-      const srcs = Cloud.sources.filter((s) => ['fsa', 'capfs', 'webdav', 'gdrive'].includes(s.type));
+      const srcs = Cloud.sources.filter((s) => ['fsa', 'capfs', 'acloud', 'webdav', 'gdrive'].includes(s.type));
       const c = this.cfg, i = srcs.findIndex((s) => c && s.id === c.src);
       const root = document.createElement('div'); root.className = 'sys-pad';
-      root.innerHTML = `<p class="muted">اجعل مساحة التخزين مرجعاً لبياناتك فلا تضيع منشوراتك وملاحظاتك إن مُسحت بيانات المتصفح. اربط أولاً مجلداً على جهازك أو WebDAV أو Google Drive من «ربط مصدر».</p><p id="prim-st" class="ctl-card"></p>`
-        + (srcs.length ? '' : '<p class="muted">لا مصدر مناسب مربوط بعد. اضغط «ربط مصدر» ثم اختر «مجلد على جهازك» أو WebDAV أو Google Drive.</p>')
+      root.innerHTML = `<p class="muted">اجعل مساحة التخزين مرجعاً لبياناتك فلا تضيع منشوراتك وملاحظاتك إن مُسحت بيانات المتصفح. اربط أولاً «العيسائي كلاود» أو مجلداً على جهازك أو WebDAV أو Google Drive من «ربط مصدر».</p><p id="prim-st" class="ctl-card"></p>`
+        + (srcs.length ? '' : '<p class="muted">لا مصدر مناسب مربوط بعد. اضغط «ربط مصدر» ثم اختر «العيسائي كلاود» أو «مجلد على جهازك» أو WebDAV أو Google Drive.</p>')
         + `<label class="muted sm">المصدر</label><select class="field" id="pm-src">${srcs.map((s, k) => `<option value="${E(s.id)}"${k === i ? ' selected' : ''}>${E(s.name)}</option>`).join('')}</select>`
         + `<label class="muted sm">الوضع</label><select class="field" id="pm-mode"><option value="mirror"${!c || c.mode !== 'primary' ? ' selected' : ''}>🪞 مرآة: نسخ تلقائي فقط (الأكثر أماناً)</option><option value="primary"${c && c.mode === 'primary' ? ' selected' : ''}>🛡 أساسي: ينسخ ويعرض عليك الاستعادة إن وُجدت نسخة أحدث</option></select>`
         + `<label class="muted sm">كلمة مرور لحماية النسخة (اتركها فارغة لعدم التشفير)</label><input class="field" id="pm-pw" type="password" autocomplete="new-password" minlength="6" maxlength="100" placeholder="${c && c.enc ? '•••••• (اتركها لإبقاء الحالية)' : '6 أحرف فأكثر'}">`
@@ -89,7 +89,7 @@
             if (!(await UI.confirm('استعادة بيانات محفوظة بتاريخ ' + new Date(r.t).toLocaleString('ar') + '؟ تُحفظ نسخة من بياناتك الحالية أولاً.', { okText: 'استعادة' }))) return;
             if (!this.cfg) { this.cfg = { src: sid, mode, enc: !!pw, dirty: 0 }; wr(this.cfg); if (pw) await this.pwSave(pw); } return this.apply(r);
           }
-          const enc = !!pw || !!(c && c.enc && !pw && this.cfg); if (pw && pw.length < 6) return UI.toast('كلمة المرور 6 أحرف فأكثر', 'warn');
+          const enc = !!pw || !!(c && c.enc && !pw && this.cfg); const sr = Cloud.get(sid); if (sr && sr.type === 'acloud' && !enc) return UI.toast('نسخ العيسائي كلاود تُشفَّر بكلمة مرور: اكتب كلمة مرور (6 أحرف فأكثر)', 'warn'); if (pw && pw.length < 6) return UI.toast('كلمة المرور 6 أحرف فأكثر', 'warn');
           const old = this.cfg; this.cfg = { src: sid, mode, enc, dirty: 1, t: old && old.src === sid ? old.t : 0, ref: old && old.src === sid && old.enc === enc ? old.ref : undefined };
           if (pw) await this.pwSave(pw); else if (!enc) { try { await Store.del(K_PW); } catch (_) { /* لا شيء */ } this._pw = null; }
           wr(this.cfg); this.hook(); this.st = 'busy'; this.paint();
