@@ -37,7 +37,7 @@
       try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) { /* لا شيء */ }
       Cloud.init().catch((e) => this.logError(e.message));
       this.handleDeepLink();
-      if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.alaisai === 'news') Control.open(); });
+      if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.alaisai === 'news') Control.open(); }); // رسائل الـService Worker من أصل التطبيق فقط
       this.whatsNew();
       setTimeout(() => this.checkAddonUpdates(), 4000);
 

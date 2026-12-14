@@ -1,5 +1,12 @@
 # سجل التغييرات
 
+## 2.21.29 — 2026-12-14
+
+متابعة مراجعة Snyk (الفئات الثلاث الأخيرة):
+
+- **postMessage:** مستمع رسائل الـService Worker في `main.js` صار يتحقق من `e.origin === location.origin` (مستمع `sw.js` كان يتحقق أصلاً). اختبار `tests/e2e41.py` يفشل على الكود القديم.
+- **غير حقيقي:** «Cleartext HTTP» في `tools/worker/serve.mjs` و`selfhost.mjs` و`tests/webdav_mock.mjs` خوادم تطوير/اختبار محلية؛ «Origin Validation» في `tests/e2e17.py` اختبار.
+
 ## 2.21.28 — 2026-12-14
 
 من مراجعة Snyk (90 ملاحظة): فُحصت كلها على الكود؛ الحقيقي منها اثنان فقط.
