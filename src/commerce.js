@@ -96,7 +96,6 @@
     activeAds: [],
     addonsCatalog: [],
     ledgerEntries: [],
-    ownerPreview: false
   });
 
   const ARR_KEYS = [
@@ -381,7 +380,7 @@
 
     // ---------- منطق الشحن، الهدايا، الباقات، الترويج، الإضافات (تُنفَّذ على الخادم) ----------
     async redeemRecharge(_pkgId, rawRef) {
-      const ref = String(rawRef || '').replaceAll(/\s+/g, '');
+      const ref = String(rawRef || '').replaceAll(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) & 15)).replaceAll(/\s+/g, '');
       if (!/^\d{9}$/.test(ref)) return { ok: false, error: 'أدخل رمز الكرت المكوّن من 9 أرقام. الشحن عبر الحوالات يتم بعد تأكيد المالك وإصدار كرت لك.' };
       const r = await this._need(await this._user('/redeem', 'POST', { pin: ref }));
       if (!r.ok) return r;
@@ -441,6 +440,7 @@
       const r = await this._owner('/cards', 'POST', { pkg: pkgId, qty });
       if (!r.ok) return r;
       this._fresh = (r.cards || []).concat(this._fresh || []);
+      this._showCards = true;
       await this.sync(true);
       return { ok: true, created: r.cards || [] };
     },
@@ -455,16 +455,26 @@
     },
     /** يرفع إعداد المالك للخادم (هو المرجع)، ثم يعتمد النسخة المُنقّاة العائدة */
     pushCfg() {
-      this._cfgQ = (this._cfgQ || Promise.resolve()).then(async () => {
+      this._cfgQ = (this._cfgQ || Promise.resolve()).catch(() => false).then(async () => {
         const s = this.st;
-        const r = await this._owner('/config', 'PUT', {
+        const r = await this._owner('/config', 'POST', {
           commissionPct: s.platformCommissionPct, addonCommissionPct: s.addonCommissionPct, minPayout: s.minPayout,
           gifts: s.giftsCatalog, packages: s.cardPackages, payments: s.paymentMethods, geo: s.geoTargets, adPackages: s.adPackages,
           plans: s.subscriptionPlans.filter((p) => p.id !== 'sub-free'), channels: s.vipChannels, addons: s.addonsCatalog, rewardedAds: s.rewardedAds
         });
-        if (r.ok) { this.applyCfg(r); await this.save(); this.refreshHosts(); } else UI.toast('⚠️ تعذّر حفظ الإعداد على الخادم: ' + r.error, 'warn', 5000);
+        if (r.ok) { this.applyCfg(r); await this.save(); return true; }
+        UI.toast('⚠️ لم يُحفظ على الخادم، أُعيدت القائمة كما هي: ' + r.error, 'warn', 6000);
+        await this.sync(true);
+        return false;
       });
       return this._cfgQ;
+    },
+    /** ينتظر نتيجة رفع الإعداد؛ لا يقول «تم» إلا إن ثبت الحفظ في الخادم فعلاً */
+    async _afterCfg(msg) {
+      const ok = await this._cfgQ;
+      if (ok) UI.toast(msg || MSG_SAVED, 'success');
+      this.refreshHosts();
+      return ok;
     },
     saveCardPkg(editId, { name, price, size, duration }) {
       const nm = String(name || '').trim();
@@ -745,12 +755,6 @@
         return `<button type="button" class="eco-pay-opt${selCls}" data-eco="sel-pm" data-id="${E(pm.id)}"><span class="eco-pay-ico" aria-hidden="true">${E(pm.icon)}</span><strong>${E(pm.name)}</strong><small class="muted">${E(pm.type)}</small></button>`;
       }).join('');
       const instrHtml = activePm ? `<div class="notice eco-pay-instr"><strong>${E(activePm.name)}:</strong> <span dir="auto">${E(activePm.account)}</span></div>` : '';
-      const hasOwnerKey = window.Community && Community.owner;
-      const previewBox = hasOwnerKey ? '' : '<div class="ctl-card">'
-        + `<div class="eco-card-hd"><strong>🧪 معاينة لوحة تحكم المالك المالية</strong><span class="badge">${s.ownerPreview ? 'مفعل محلياً' : 'وضع المعاينة'}</span></div>`
-        + '<p class="muted sm">يمكنك هنا تفعيل معاينة لوحة المالك المالية محلياً لتجربة توليد كروت 9 أرقام والطباعة A4 وتعديل العمولة وإعلانات الفيديو (تُفتح أيضاً دائماً من ⚙️ لوحة التحكم ← 💼 المالية والكروت).</p>'
-        + `<button type="button" class="${BTN_SM}${s.ownerPreview ? '' : ' btn-primary'}" data-eco="toggle-preview">${s.ownerPreview ? 'إخفاء تبويب المعاينة من الشريط' : '🛡️ فتح تبويب المالك للمعاينة'}</button></div>`;
-
       host.innerHTML = '<div class="eco-sec">'
         + '<div class="ctl-card eco-wallet-card">'
         + `<div class="eco-card-hd"><strong>💰 محفظتي والنقاط</strong><strong class="eco-money" dir="ltr">${s.userBalance.toFixed(2)}$</strong></div>`
@@ -768,7 +772,7 @@
         + '</div>'
         + this._earningsHtml(s)
         + `<div class="ctl-card"><div class="eco-card-hd"><strong>👑 باقات اشتراك العيسائي برو</strong></div><div class="eco-plans-list">${this._subPlansHtml(s)}</div></div>`
-        + previewBox + '</div>';
+        + '</div>';
       this.bindEvents(host);
     },
 
@@ -805,7 +809,7 @@
     _voucherHtml(vc, masked) {
       const cls = vc.used ? ' used' : '';
       const pinLbl = vc.used ? 'مستخدم ✔' : (masked ? 'مخزّن مشفّراً' : 'رقم الكرت (9 أرقام)');
-      const rev = masked && !vc.used && !vc.revoked ? `<button type="button" class="${BTN_SM}" data-eco="card-revoke" data-ref="${E(vc.ref)}">🚫 إلغاء</button>` : (vc.revoked ? ' <small>ملغى</small>' : '');
+      const rev = !vc.used && vc.ref ? `<button type="button" class="${BTN_SM}" data-eco="card-revoke" data-ref="${E(vc.ref)}">🗑️ حذف</button>` : '';
       return `<div class="eco-vc-item${cls}">`
         + `<div class="eco-vc-hd"><span>🛡️ العيسائي برو</span><span class="eco-vc-pr">${Number(vc.price).toFixed(2)}$</span></div>`
         + `<div class="eco-vc-pkg">${E(vc.pkgName)}${vc.size ? ' • ' + E(vc.size) : ''}</div>`
@@ -839,7 +843,8 @@
         + '<p class="muted sm">🔐 أرقام الكروت تُحفظ في الخادم مشفّرة ولا يمكن استرجاعها: تظهر مرة واحدة عند الإنتاج، فانسخها أو اطبعها فوراً.</p>'
         + `<div class="eco-voucher-bar"><strong>✅ كروت الخادم: <span>${s.generatedVoucherCards.length}</span> · ظاهرة الآن: <span>${(this._fresh || []).length}</span></strong>`
         + `<div class="comm-bar"><button type="button" class="${BTN_SM}" data-eco="copy-vouchers">📋 نسخ</button><button type="button" class="${BTN_SM} btn-primary" data-eco="print-vouchers">🖨️ طباعة A4</button></div></div>`
-        + `<div class="eco-vouchers-grid${cols === 4 ? ' cols-4' : ''}" id="eco-vouchers-grid">${this.renderVoucherCardsHtml()}</div>`
+        + `<div class="comm-bar"><button type="button" class="btn" data-eco="cards-toggle" aria-expanded="${this._showCards ? 'true' : 'false'}">${this._showCards ? '🙈 إخفاء قائمة الكروت' : '📋 عرض قائمة الكروت (' + (s.generatedVoucherCards.length + (this._fresh || []).length) + ')'}</button></div>`
+        + (this._showCards ? `<div class="eco-vouchers-grid${cols === 4 ? ' cols-4' : ''}" id="eco-vouchers-grid">${this.renderVoucherCardsHtml()}</div>` : '')
         + '</div>'
         + `<div class="eco-row-between eco-mb"><strong>فئات الباقات والكروت:</strong><button type="button" class="${BTN_SM} btn-primary" data-eco="pkg-modal">➕ إضافة باقة أو كرت</button></div>`
         + '<div class="eco-table-wrap"><table class="eco-table"><thead><tr><th>اسم الباقة / الكرت</th><th>السعر ($)</th><th>النقاط / الرصيد</th><th>مدة الصلاحية</th><th>إجراءات</th></tr></thead>'
@@ -929,12 +934,13 @@
         { id: 'price', label: LBL_PRICE, type: 'number', value: String(item.price), required: true },
         { id: 'dev', label: 'رقم المطوّر (من البحث) أو 0 لحصة المطورين العامة', type: 'number', value: String(item.dev || 0) },
         { id: 'desc', label: 'الوصف', value: item.desc, maxlength: 160 }] });
-      if (v && this.saveAddon(id || null, v)) { UI.toast(MSG_SAVED, 'success'); this.refreshHosts(); }
+      if (v && this.saveAddon(id || null, v)) await this._afterCfg();
     },
 
     /** لوحة تحكم المالك المالية الكاملة (6 تبويبات فرعية + KPIs + طباعة A4) */
-    renderOwnerDashboard(host) {
+    async renderOwnerDashboard(host) {
       if (!host) return;
+      if (!(await Control.isOwner())) { host.innerHTML = '<div class="ctl-card"><strong>🔐 للمالك فقط</strong><p class="muted sm">هذه اللوحة تظهر بعد إثبات الملكية بمفتاح المالك على هذا الجهاز.</p></div>'; return; }
       this.touch();
       const s = this.st;
       const sub = s.ownerSub || 'cards-gen';
@@ -970,13 +976,15 @@
       this.bindEvents(host);
     },
 
-    /** طباعة A4 نظيفة للكروت داخل #eco-print-root خارج التمرير */
+    /** طباعة A4: صفحات ثابتة (3 أو 4 رصات × 8 صفوف) بفاصل صفحة بين كل ورقة، ولا تُطبع إلا الأرقام الظاهرة حديثاً */
     printVouchers() {
+      const fresh = this._fresh || [];
+      if (!fresh.length) return UI.toast('لا أرقام ظاهرة للطباعة: أنتج دفعة جديدة أولاً.', 'warn', 5000);
       let pr = document.getElementById('eco-print-root');
       if (!pr) { pr = document.createElement('div'); pr.id = 'eco-print-root'; document.body.appendChild(pr); }
-      const cols = Number(this.st.sheetCols) === 3 ? 3 : 4;
-      if (!(this._fresh || []).length) return UI.toast('لا أرقام ظاهرة للطباعة: أنتج دفعة جديدة أولاً.', 'warn', 5000);
-      pr.innerHTML = `<div class="eco-vouchers-grid${cols === 4 ? ' cols-4' : ''}">${this.renderFreshCardsHtml()}</div>`;
+      const cols = Number(this.st.sheetCols) === 3 ? 3 : 4, per = cols * 8, pages = [];
+      for (let i = 0; i < fresh.length; i += per) pages.push(fresh.slice(i, i + per));
+      pr.innerHTML = pages.map((pg) => `<section class="eco-print-page c${cols}">${pg.map((v) => this._voucherHtml(v, false)).join('')}</section>`).join('');
       window.print();
     },
 
@@ -1140,8 +1148,7 @@
         });
         if (!ok) return UI.toast('أدخل عنوان الإعلان', 'warn');
         close();
-        UI.toast(MSG_SAVED, 'success');
-        this.refreshHosts();
+        await this._afterCfg();
       };
     },
 
@@ -1149,12 +1156,6 @@
     _actionMap() {
       return {
         'go-ads': () => { if (window.Community) Community.go('ads'); },
-        'toggle-preview': async () => {
-          this.st.ownerPreview = !this.st.ownerPreview;
-          await this.save();
-          UI.toast(this.st.ownerPreview ? '🛡️ فُعّل تبويب المالك للمعاينة في الشريط' : 'تم إخفاء تبويب المعاينة', 'info');
-          this.refreshHosts();
-        },
         'gift-pick': (ds, tgt, host) => this.openSendGiftConfirm(ds.id, tgt, host._ecoTargetId),
         'free-gift': async (ds, tgt, host) => {
           const r = await this.useFreeGift(+ds.idx, tgt, host._ecoTargetId);
@@ -1221,29 +1222,31 @@
         },
         'print-vouchers': () => this.printVouchers(),
         'pkg-modal': (ds) => this._openPkgDialog(ds.id),
-        'pkg-del': (ds) => { this.delCardPkg(ds.id); this.refreshHosts(); },
+        'pkg-del': async (ds) => { this.delCardPkg(ds.id); await this._afterCfg('🗑️ تم الحذف'); },
         'geo-modal': (ds) => this._openGeoDialog(ds.id),
-        'geo-del': (ds) => { this.delGeo(ds.id); this.refreshHosts(); },
-        'comm-save': (_ds, _tgt, host) => {
+        'geo-del': async (ds) => { this.delGeo(ds.id); await this._afterCfg('🗑️ تم الحذف'); },
+        'comm-save': async (_ds, _tgt, host) => {
           const inp = host.querySelector('#eco-comm-inp');
-          if (inp && this.setCommission(inp.value)) { UI.toast(`✅ النسبة: ${this.st.platformCommissionPct}%`, 'success'); this.refreshHosts(); }
+          if (inp && this.setCommission(inp.value)) await this._afterCfg(`✅ النسبة: ${this.st.platformCommissionPct}%`);
           else UI.toast('أدخل نسبة بين 0 و 90', 'warn');
         },
-        'comm-zero': () => { this.setCommission(0); UI.toast('✅ النسبة: 0%', 'success'); this.refreshHosts(); },
+        'comm-zero': async () => { this.setCommission(0); await this._afterCfg('✅ النسبة: 0%'); },
         'gift-modal': (ds) => this._openGiftDialog(ds.id),
-        'gift-del': (ds) => { this.delGift(ds.id); this.refreshHosts(); },
+        'gift-del': async (ds) => { this.delGift(ds.id); await this._afterCfg('🗑️ تم الحذف'); },
         'pay-modal': (ds) => this._openPayDialog(ds.id),
-        'pay-del': (ds) => { this.delPayment(ds.id); this.refreshHosts(); },
+        'pay-del': async (ds) => { this.delPayment(ds.id); await this._afterCfg('🗑️ تم الحذف'); },
         'rad-modal': (ds) => this.openRewardAdModal(ds.id || null),
-        'rad-del': async (ds) => { await this.delRewardAd(ds.id); UI.toast('🗑️ تم الحذف', 'info'); this.refreshHosts(); },
+        'rad-del': async (ds) => { await this.delRewardAd(ds.id); await this._afterCfg('🗑️ تم الحذف'); },
         'addon-modal': (ds) => this._openAddonDialog(ds.id),
-        'addon-del': (ds) => { this.delAddon(ds.id); this.refreshHosts(); },
+        'addon-del': async (ds) => { this.delAddon(ds.id); await this._afterCfg('🗑️ تم الحذف'); },
         'card-revoke': async (ds) => {
-          if (!(await UI.confirm('إلغاء هذا الكرت نهائياً؟ لن يعمل إن لم يُستخدم بعد.', { title: '🚫 إلغاء كرت', okText: 'إلغاء الكرت' }))) return;
+          if (!(await UI.confirm('حذف هذا الكرت نهائياً من الخادم؟ لن يعمل رقمه بعد الآن.', { title: '🗑️ حذف كرت', okText: 'حذف' }))) return;
           const r = await this._owner('/cards/' + encodeURIComponent(ds.ref) + '/revoke', 'POST', {});
-          UI.toast(r.ok ? '🚫 أُلغي الكرت' : r.error, r.ok ? 'info' : 'warn');
+          UI.toast(r.ok ? '🗑️ حُذف الكرت' : r.error, r.ok ? 'info' : 'warn');
+          if (r.ok) this._fresh = (this._fresh || []).filter((c) => c.ref !== ds.ref);
           await this.sync(true);
         },
+        'cards-toggle': () => { this._showCards = !this._showCards; this.refreshHosts(); },
         'owner-search': async (_ds, _tgt, host) => {
           const inp = host.querySelector('#eco-search-inp'), out = host.querySelector('#eco-search-res');
           const q = inp ? inp.value.trim() : '';
@@ -1302,7 +1305,7 @@
           { id: 'duration', label: 'مدة الصلاحية (بالأيام)', type: 'number', value: this.extractNumericField(item.duration, '30'), required: true }
         ]
       });
-      if (v && this.saveCardPkg(id || null, v)) { UI.toast(MSG_SAVED, 'success'); this.refreshHosts(); }
+      if (v && this.saveCardPkg(id || null, v)) await this._afterCfg();
     },
 
     async _openGeoDialog(id) {
@@ -1316,7 +1319,7 @@
           { id: 'note', label: 'ملاحظات', value: item.note, maxlength: 120 }
         ]
       });
-      if (v && this.saveGeo(id || null, v)) { UI.toast(MSG_SAVED, 'success'); this.refreshHosts(); }
+      if (v && this.saveGeo(id || null, v)) await this._afterCfg();
     },
 
     async _openGiftDialog(id) {
@@ -1330,7 +1333,7 @@
           { id: 'price', label: LBL_PRICE, type: 'number', value: String(item.price), required: true }
         ]
       });
-      if (v && this.saveGift(id || null, v)) { UI.toast(MSG_SAVED, 'success'); this.refreshHosts(); }
+      if (v && this.saveGift(id || null, v)) await this._afterCfg();
     },
 
     async _openPayDialog(id) {
@@ -1345,7 +1348,7 @@
           { id: 'account', label: 'بيانات الحساب / التعليمات', type: 'textarea', rows: 2, value: item.account, required: true, maxlength: 200 }
         ]
       });
-      if (v && this.savePayment(id || null, v)) { UI.toast(MSG_SAVED, 'success'); this.refreshHosts(); }
+      if (v && this.savePayment(id || null, v)) await this._afterCfg();
     },
 
     bindEvents(host, targetLabel = '', targetId = 0) {

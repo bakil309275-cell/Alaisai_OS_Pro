@@ -74,7 +74,7 @@
       Control.isOwner().then((o) => { if (o !== this.owner && this.el && this.el.isConnected) { this.owner = o; this.drawTabs(); } }).catch(() => {});
     },
     drawTabs() {
-      const user = [['apps', '📱 التطبيقات'], ['logs', '📩 السجلات'], ['system', '⚙️ النظام'], ['backup', '💾 النسخ'], ['sync', '☁️ المزامنة'], ['storage', '📁 الملفات والإضافات'], ['commerce', '💼 المالية والكروت']];
+      const user = [['apps', '📱 التطبيقات'], ['logs', '📩 السجلات'], ['system', '⚙️ النظام'], ['backup', '💾 النسخ'], ['sync', '☁️ المزامنة'], ['storage', '📁 الملفات والإضافات'], ['commerce', this.owner ? '💼 المالية والكروت' : '💰 محفظتي']];
       const own = this.owner ? [['control', '📡 المنصة'], ['gitflash', '⚡ GitFlash'], ['owner', '🛡 المالك']] : [['owner', '🔐 المالك']];
       const tabs = user.concat(own);
       this.el.querySelector('.tabs').innerHTML = tabs.map(([k, l]) =>
@@ -97,7 +97,7 @@
       else if (this.tab === 'control') Control.panel(v);
       else if (this.tab === 'gitflash') { await UI.loadScript('src/gitflash.js'); GitFlash.panel(v); }
       else if (this.tab === 'owner') this.renderOwner(v);
-      else if (this.tab === 'commerce') { v.innerHTML = '<p class="muted">⏳ جارٍ التحميل…</p>'; await UI.loadScript('src/commerce.js'); await Commerce.init(); Commerce.renderOwnerDashboard(v); }
+      else if (this.tab === 'commerce') { v.innerHTML = '<p class="muted">⏳ جارٍ التحميل…</p>'; await UI.loadScript('src/commerce.js'); await Commerce.init(); if (this.owner) Commerce.renderOwnerDashboard(v); else { v.innerHTML = '<div id="adm-wallet"></div>'; Commerce.renderSubSection(v.firstChild); } }
       else if (this.tab === 'storage') { await Promise.all([UI.loadScript('src/explorer.js'), UI.loadScript('src/uploader.js')]); Explorer.mount(v); }
     },
 

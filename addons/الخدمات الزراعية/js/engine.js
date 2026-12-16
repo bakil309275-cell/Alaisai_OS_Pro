@@ -199,7 +199,7 @@ function viewCust(c) {
     if (k === 'call') location.href = 'tel:' + telClean(c.phone);
     if (k === 'copy') await copyText(custText(c)); if (k === 'share') await shareText(custText(c), c.name);
     if (k === 'print') printMatrix('كشف حساب: ' + c.name, [['التاريخ', CFG.book.itemLabel, 'المتفق عليه', 'المدفوع', 'المتبقي', 'الحالة']].concat(s.bs.map((b) => [b.date ? fDate(b.date) : '', b.what || '', money(num(b.agreed)), money(bPaid(b)), money(bRest(b)), b.status || ''])).concat([['الإجمالي', '', money(s.agreed), money(s.paid), money(s.rest), '']]));
-    if (k === 'merge') mergeCust(c);
+    if (k === 'merge') await mergeCust(c);
     if (k === 'del') { if (s.n) return toast('لا يُحذف عميل له ' + CFG.book.tab + '؛ ادمجه في عميل آخر أو احذفها أولاً'); if (await ask('حذف العميل «' + c.name + '»؟', 'حذف')) { DB.customers = DB.customers.filter((x) => x !== c); persist(); render(); toast('حُذف'); } }
   };
 }

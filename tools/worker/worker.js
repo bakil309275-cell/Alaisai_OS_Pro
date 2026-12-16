@@ -1546,7 +1546,7 @@ async function platform(req, env, p, u, c) {
 const KINDS = ['like', 'love', 'clap', 'wow', 'pray'];
 const MSG_KINDS = ['inq', 'req', 'sub', 'post', 'bug', 'oth'];
 const DID = /^[A-Za-z0-9_-]{16,64}$/, ITEM = /^[\w-]{1,40}$/;
-const H = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS', 'access-control-allow-headers': 'content-type,authorization', 'access-control-max-age': '86400' };
+const H = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS', 'access-control-allow-headers': 'content-type,authorization', 'access-control-max-age': '86400' };
 /** تصنيف عطل قاعدة البيانات لتشخيص آمن (لا نعيد نص الخطأ للعميل): حدّ الاستخدام، جدول/عمود ناقص، انشغال، أو غير ذلك */
 const errKind = (e) => { const m = String((e && e.message) || e || '').toLowerCase(); return /limit|quota|exceed|too many|rate/.test(m) ? 'quota' : /no such table/.test(m) ? 'table' : /no such column|has no column/.test(m) ? 'column' : /busy|locked|overloaded|timeout|timed out|network/.test(m) ? 'busy' : /datatype|mismatch|bind/.test(m) ? 'bind' : 'other'; };
 /** وصف قصير (≤70 حرفاً) لسبب العطل لتشخيصه؛ يُحجب كلياً إن احتوى كلمة SQL فلا تتسرّب نصوص الاستعلامات */

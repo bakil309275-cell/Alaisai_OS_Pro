@@ -119,7 +119,7 @@ export async function eco(req, env, p, c, helpers) {
   // ---------- المالك ----------
   if (p.indexOf('/v1/eco/owner') === 0) {
     if (!owner(req)) return J({ error: 'unauthorized' }, 401);
-    if (p === '/v1/eco/owner/config' && m === 'PUT') {
+    if (p === '/v1/eco/owner/config' && (m === 'PUT' || m === 'POST')) {
       const b = await body(req, 60000); if (!b) return J({ error: 'bad' }, 400);
       const cfg = ecoSanitize(b, await ecoCfg(env, one));
       await q(env, "INSERT INTO cfg (k, v) VALUES ('eco', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", JSON.stringify(cfg)).run(); return J(cfg);
@@ -149,7 +149,7 @@ export async function eco(req, env, p, c, helpers) {
       return J({ items: (await rows(env, 'SELECT ref, batch, pkgname, price, hint, ts, used_by, used_at, revoked FROM eco_card' + (used === '1' ? ' WHERE used_by > 0' : used === '0' ? ' WHERE used_by = 0' : '') + ' ORDER BY ts DESC, ref LIMIT 300')).map((x) => ({ ...x, price: dollars(x.price) })) });
     }
     let mm = /^\/v1\/eco\/owner\/cards\/([\w-]{3,40})\/revoke$/.exec(p);
-    if (mm && m === 'POST') { await q(env, 'UPDATE eco_card SET revoked = 1 WHERE ref = ? AND used_by = 0', mm[1]).run(); return J({ ok: true }); }
+    if (mm && m === 'POST') { const hit = await one(env, 'SELECT 1 x FROM eco_card WHERE ref = ? AND used_by = 0', mm[1]); if (!hit) return J({ error: 'كرت غير موجود أو مستخدم (المستخدم يبقى في السجل المحاسبي)' }, 404); await q(env, 'DELETE FROM eco_card WHERE ref = ? AND used_by = 0', mm[1]).run(); return J({ ok: true }); }
     if (p === '/v1/eco/owner/payouts' && m === 'GET') {
       const st = new URL(req.url).searchParams.get('st') || 'pending';
       return J({ items: (await rows(env, 'SELECT p.id, p.uid, p.amt, p.method, p.acct, p.st, p.note, p.ts, p.ts2, u.name FROM eco_pay p LEFT JOIN users u ON u.id = p.uid WHERE p.st = ? ORDER BY p.id DESC LIMIT 200', st)).map((x) => ({ ...x, amt: dollars(x.amt) })) });
@@ -196,7 +196,7 @@ export async function eco(req, env, p, c, helpers) {
     return J({ uid: u.id, bal: dollars(w.bal), earn: dollars(w.earn), ledger: led.map((x) => ({ ...x, bal: dollars(x.bal), earn: dollars(x.earn) })), payouts: pay.map((x) => ({ ...x, amt: dollars(x.amt) })), inventory: inv, owned: own });
   }
   if (p === '/v1/eco/redeem' && m === 'POST') {
-    const b = await body(req, 500), pin = b && typeof b.pin === 'string' ? b.pin.replace(/\s+/g, '') : ''; if (!/^\d{9}$/.test(pin)) return J({ error: 'رقم الكرت 9 أرقام' }, 400);
+    const b = await body(req, 500), pin = b && typeof b.pin === 'string' ? b.pin.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) & 15)).replace(/\s+/g, '') : ''; if (!/^\d{9}$/.test(pin)) return J({ error: 'رقم الكرت 9 أرقام' }, 400);
     if ((await one(env, 'SELECT COUNT(*) n FROM fail WHERE k = ? AND ts > ?', failKey(u.id), now - 3600000)).n >= 8) return J({ error: 'محاولات كثيرة، حاول بعد ساعة' }, 429);
     const h = await pinHash(secret(env), pin), card = await one(env, 'SELECT ref, pkgname, price, used_by, revoked FROM eco_card WHERE pin_h = ?', h);
     if (!card || card.revoked) { await q(env, 'INSERT INTO fail (k, ts) VALUES (?,?)', failKey(u.id), now).run(); return J({ error: 'كرت غير صحيح' }, 400); }

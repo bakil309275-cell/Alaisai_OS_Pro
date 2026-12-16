@@ -443,10 +443,14 @@ html.in-pip video.pip-on{visibility:visible;position:fixed;inset:0;width:100vw;h
 #eco-print-root{display:none}
 @media print{
   @page{size:A4 portrait;margin:8mm}
-  body *{visibility:hidden}
-  #eco-print-root,#eco-print-root *{visibility:visible}
-  #eco-print-root{display:block;position:absolute;left:0;top:0;width:100%;padding:0;background:#fff}
-  #eco-print-root .eco-vouchers-grid{grid-template-columns:repeat(3,1fr)!important;gap:6mm!important}
-  #eco-print-root .eco-vouchers-grid.cols-4{grid-template-columns:repeat(4,1fr)!important;gap:5mm!important}
+  body>*:not(#eco-print-root){display:none!important}
+  html,body{background:#fff!important;height:auto!important;overflow:visible!important}
+  #eco-print-root{display:block!important;position:static;width:100%}
+  .eco-print-page{display:grid;gap:4mm;height:280mm;grid-auto-rows:minmax(0,1fr);break-after:page;page-break-after:always}
+  .eco-print-page:last-child{break-after:auto;page-break-after:auto}
+  .eco-print-page.c3{grid-template-columns:repeat(3,1fr)}
+  .eco-print-page.c4{grid-template-columns:repeat(4,1fr)}
+  .eco-print-page .eco-vc-item{padding:2.5mm;gap:2mm;overflow:hidden;border:.3mm dashed #333;border-radius:2mm}
+  .eco-print-page.c4 .eco-vc-pin strong{font-size:.8rem;letter-spacing:.5px}
 }
 

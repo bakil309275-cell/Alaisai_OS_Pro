@@ -65,8 +65,7 @@
     nav() {
       const n = document.getElementById('comm-nav'); if (!n) return; const main = { compose: 'feed', comments: 'feed', sent: 'feed', grp: 'feed', prof: this.pback === 'me' ? 'me' : 'feed', edit: 'me', verify: 'me', forgot: 'me', guard: 'owner' }[this.view] || this.view;
       const baseTabs = this.st.user ? [TABS[0], TABS[1], ['chat', '💬', 'الأصدقاء'], TABS[2], TABS[3], TABS[4]] : TABS;
-      const ecoPrev = !this.owner && window.Commerce && Commerce.st && Commerce.st.ownerPreview ? [['ecom', '🛡', 'المالك']] : [];
-      const tabs = baseTabs.concat(this.owner ? [['owner', '🛡', 'المالك'], ['osearch', '🔎', 'بحث']] : ecoPrev), un = window.Chat ? Chat.total() : 0;
+      const tabs = baseTabs.concat(this.owner ? [['owner', '🛡', 'المالك'], ['osearch', '🔎', 'بحث']] : []), un = window.Chat ? Chat.total() : 0;
       n.innerHTML = tabs.map(([k, i, l]) => `<button type="button" class="comm-tab" data-c="${k === 'osearch' ? 'osearch' : 'go'}" data-v="${k}" aria-current="${k === main}">${i}<span>${l}</span>${k === 'chat' && un ? `<b class="chat-un" aria-label="${un} رسائل غير مقروءة">${un}</b>` : ''}</button>`).join('');
       const hd = this.sheet && this.sheet.querySelector('.comm-head strong'); if (hd) hd.textContent = this.ctx ? '💬 مجتمع ' + this.ctx.name : '💬 منصة العيسائي';
       const w = document.getElementById('comm-wallet'); if (w) w.innerHTML = window.Commerce ? Commerce.walletBadgeHtml() : '';
@@ -85,8 +84,6 @@
       if (ow && this.view === 'owner') Commerce.renderOwnerDashboard(ow);
       const adHost = this.view === 'ads' && document.getElementById('comm-body');
       if (adHost) Commerce.renderAdsView(adHost);
-      const ecomHost = this.view === 'ecom' && document.getElementById('comm-ecom-host');
-      if (ecomHost) Commerce.renderOwnerDashboard(ecomHost);
     },
     // ---------- البيانات ----------
     snapKey() { return this.scope + '|' + this.filter; },
@@ -332,16 +329,11 @@
       b.innerHTML = this.skel();
       UI.loadScript('src/commerce.js').then(() => Commerce.init()).then(() => { if (this.view === 'ads') this.render(); }).catch(() => {});
     },
-    ecomView(b) {
-      b.innerHTML = '<div class="ctl-card eco-vip-card"><strong>🧪 معاينة لوحة تحكم المالك المالية</strong><p class="muted sm">بيئة معاينة محلية لإدارة الكروت 9 أرقام والطباعة A4 والعمولة والهدايا ووسائل الدفع وإعلانات الفيديو.</p></div><div id="comm-ecom-host"></div>';
-      const h = b.querySelector('#comm-ecom-host');
-      UI.loadScript('src/commerce.js').then(() => Commerce.init()).then(() => { if (h && h.isConnected) Commerce.renderOwnerDashboard(h); }).catch(() => {});
-    },
     skel() { return '<div class="comm-sk" aria-hidden="true"></div><div class="comm-sk"></div><div class="comm-sk"></div>'; },
     empty(ico, t, d, btn) { return `<div class="comm-empty"><div class="ico" aria-hidden="true">${ico}</div><strong>${E(t)}</strong><p class="muted">${E(d)}</p>${btn || ''}</div>`; },
     render() {
       const b = document.getElementById('comm-body'); if (!b) return;
-      const f = { feed: this.feedView, compose: this.composeView, sent: this.sentView, comments: this.commentsView, grp: this.grpView, chan: this.chanView, mine: this.mineView, ads: this.adsView, me: this.meView, edit: this.editView, prof: this.profView, owner: this.ownerView, ecom: this.ecomView, verify: this.verifyView, forgot: this.forgotView, guard: this.guardView, chat: this.chatView }[this.view];
+      const f = { feed: this.feedView, compose: this.composeView, sent: this.sentView, comments: this.commentsView, grp: this.grpView, chan: this.chanView, mine: this.mineView, ads: this.adsView, me: this.meView, edit: this.editView, prof: this.profView, owner: this.ownerView, verify: this.verifyView, forgot: this.forgotView, guard: this.guardView, chat: this.chatView }[this.view];
       (f || this.feedView).call(this, b); this.vwatch();
     },
     /** الشريط العلوي: ثابت لا يختفي مع تمرير المنشورات، ويُمرَّر أفقياً (دائرة الحساب، حقل التفكير، بحث، ثم المرشِّحات) */

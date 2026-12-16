@@ -702,6 +702,19 @@ await t('المالية: حملة إعلانية تُخصم وتُنشر للج�
   const r = await call('/v1/eco/spend', { method: 'POST', auth: TA, body: { kind: 'ad', id: 'ap-1', business: 'متجر س', text: 'عرض', region: 'تعز' } });
   assert.equal(r.s, 200); const l = await call('/v1/eco/ads'); assert.equal(l.j.items.length, 1); assert.equal(l.j.items[0].region, 'تعز');
 });
+await t('المالية: حذف كرت غير مستخدم يزيله، والمستخدم لا يُحذف، والأرقام العربية تُقبل، وحفظ الإعداد بـ POST', async () => {
+  const r = await call('/v1/eco/owner/cards', { method: 'POST', auth: OK, body: { pkg: 'cp-3', qty: 2 } }); const [c1, c2] = r.j.cards;
+  assert.equal((await call('/v1/eco/owner/cards/' + c1.ref + '/revoke', { method: 'POST', auth: OK })).j.ok, true);
+  assert.equal((await call('/v1/eco/owner/cards/' + c1.ref + '/revoke', { method: 'POST', auth: OK })).s, 404);
+  assert.equal((await call('/v1/eco/redeem', { method: 'POST', auth: TB, body: { pin: c1.pin } })).s, 400, 'المحذوف لا يعمل');
+  assert.ok(!(await call('/v1/eco/owner/cards', { auth: OK })).j.items.some((x) => x.ref === c1.ref));
+  const ar = [...c2.pin].map((d) => String.fromCharCode(0x660 + +d)).join('');
+  assert.equal((await call('/v1/eco/redeem', { method: 'POST', auth: TB, body: { pin: ar } })).s, 200, 'أرقام عربية');
+  assert.equal((await call('/v1/eco/owner/cards/' + c2.ref + '/revoke', { method: 'POST', auth: OK })).s, 404, 'المستخدم لا يُحذف');
+  const cf = await call('/v1/eco/owner/config', { method: 'POST', auth: OK, body: { payments: [{ id: 'pm-1', icon: '💳', name: 'جيب', type: 'محفظة', account: '777' }] } });
+  assert.equal(cf.s, 200); assert.equal(cf.j.payments[0].account, '777');
+  assert.equal((await call('/v1/eco/config')).j.payments.length, 1);
+});
 await t('المالية: بحث المالك الشامل (مستخدم، كرت، سحب، سجل) ومحمي', async () => {
   assert.equal((await call('/v1/eco/owner/search?q=سعيد')).s, 401);
   let r = await call('/v1/eco/owner/search?q=' + encodeURIComponent('عمر'), { auth: OK }); assert.ok(r.j.users.some((x) => x.id === ecoUidB));
