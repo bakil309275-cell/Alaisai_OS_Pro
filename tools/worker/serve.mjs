@@ -2,7 +2,7 @@
 import http from 'node:http'; import { DatabaseSync } from 'node:sqlite'; import W from './worker.js';
 import { localRequest } from './local-request.mjs';
 const sql = new DatabaseSync(':memory:');
-const DB = { prepare: (s) => ({ bind: (...a) => ({ run: async () => { sql.prepare(s).run(...a); return {}; }, all: async () => ({ results: sql.prepare(s).all(...a).map((r) => ({ ...r })) }), first: async () => { const r = sql.prepare(s).get(...a); return r ? { ...r } : null; } }), run: async () => { sql.prepare(s).run(); return {}; } }) };
+const DB = { prepare: (s) => ({ bind: (...a) => ({ _s: s, _a: a, run: async () => { const r = sql.prepare(s).run(...a); return { meta: { changes: Number(r.changes) } }; }, all: async () => ({ results: sql.prepare(s).all(...a).map((r) => ({ ...r })) }), first: async () => { const r = sql.prepare(s).get(...a); return r ? { ...r } : null; } }), run: async () => { sql.prepare(s).run(); return {}; } }), batch: async (list) => { sql.exec('BEGIN'); try { const out = []; for (const x of list) { const r = sql.prepare(x._s).run(...x._a); out.push({ meta: { changes: Number(r.changes) } }); } sql.exec('COMMIT'); return out; } catch (e) { sql.exec('ROLLBACK'); throw e; } } };
 const env = { DB, OWNER_KEY: process.env.OWNER_KEY || 'dev-owner-key-0123456789', KB_URL: process.env.KB_URL };
 if (process.env.R2) { // محاكاة R2 في الذاكرة للاختبار
   const m = new Map(); env.FILES = { put: async (k, b) => { m.set(k, new Uint8Array(await new Response(b).arrayBuffer())); }, head: async (k) => (m.has(k) ? { size: m.get(k).length } : null), delete: async (k) => { m.delete(k); },

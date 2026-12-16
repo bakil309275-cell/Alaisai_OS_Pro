@@ -98,3 +98,12 @@ html[data-theme=dark] .st-0{background:#223250;color:#a9c4f2}html[data-theme=dar
 .po{min-width:0}.po span{overflow-wrap:anywhere}.underp{margin:0;padding:6px 10px;border-radius:10px;background:var(--panel);border:1px dashed var(--a);display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
 
 .chipbar{display:grid;gap:6px}.chips.sub{padding-inline-start:calc(var(--lv,1)*14px);border-inline-start:2px solid var(--line);margin-inline-start:6px}.chip.path{border-color:var(--a)}.chip.quiet{border-style:dashed;color:var(--muted);display:inline-flex;align-items:center;gap:4px}.chip.quiet .ic{width:14px;height:14px}
+
+.main strong{white-space:normal;overflow-wrap:anywhere}.main small.wrap{white-space:normal}
+.meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:3px}.mt{font-size:12px;color:var(--muted);background:var(--soft);border-radius:6px;padding:1px 7px}
+.amt.owe{color:#c0392b}.tag.ok{background:#1f7a4f22;color:#1f7a4f}
+.tbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:4px 0 8px}.seg2{display:flex;background:var(--soft);border-radius:10px;padding:3px;gap:2px}.seg2 button{display:flex;align-items:center;gap:5px;padding:5px 12px;border-radius:8px;font-size:13px}.seg2 button.on{background:var(--panel);box-shadow:0 1px 3px #0003;font-weight:700}
+.tw{overflow:auto;max-height:68vh;border:1px solid var(--line);border-radius:12px;background:var(--panel);-webkit-overflow-scrolling:touch}
+.dt{border-collapse:separate;border-spacing:0;min-width:100%;white-space:nowrap;font-size:13px}.dt th,.dt td{padding:9px 12px;text-align:start;border-bottom:1px solid var(--line)}.dt th{position:sticky;top:0;background:var(--soft);z-index:2;font-weight:700}.dt td.n{font-variant-numeric:tabular-nums;direction:ltr;text-align:end}
+.dt th:first-child,.dt td:first-child{position:sticky;inset-inline-start:0;background:var(--panel);z-index:1;box-shadow:-1px 0 0 var(--line)}.dt th:first-child{z-index:3;background:var(--soft)}
+.dt tfoot td{position:sticky;bottom:0;background:var(--soft);font-weight:700;z-index:2}.dt tfoot td:first-child{z-index:3}.dt .lnk{color:var(--a);font-weight:700;text-align:start;text-decoration:underline;text-underline-offset:3px}

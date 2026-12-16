@@ -1,0 +1,260 @@
+// المنظومة المالية في الخادم: محفظة المستخدم، كروت الشحن، الهدايا وعمولة المنصة، مستحقات صنّاع المحتوى وطلبات السحب، والسجل المالي.
+// كل المبالغ أعداد صحيحة بالسنت (USD). كل عملية متعددة الأطراف تُنفَّذ في دفعة واحدة (معاملة) بحارس رصيد داخل SQL فلا تنشأ أموال من عدم ولا يُسحب رصيد ناقص.
+export const ECO_TABLES = [
+  'CREATE TABLE IF NOT EXISTS eco_w (uid INTEGER PRIMARY KEY, bal INTEGER NOT NULL DEFAULT 0, earn INTEGER NOT NULL DEFAULT 0)',
+  'CREATE TABLE IF NOT EXISTS eco_led (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, uid INTEGER, kind TEXT, bal INTEGER DEFAULT 0, earn INTEGER DEFAULT 0, ref TEXT, seq INTEGER DEFAULT 0, meta TEXT DEFAULT \'\')',
+  'CREATE UNIQUE INDEX IF NOT EXISTS eco_led_ref ON eco_led (ref, seq)',
+  'CREATE INDEX IF NOT EXISTS eco_led_uid ON eco_led (uid, id)',
+  'CREATE TABLE IF NOT EXISTS eco_card (pin_h TEXT PRIMARY KEY, ref TEXT, batch TEXT, pkg TEXT, pkgname TEXT, price INTEGER, hint TEXT, ts INTEGER, used_by INTEGER DEFAULT 0, used_at INTEGER DEFAULT 0, used_ref TEXT DEFAULT \'\', revoked INTEGER DEFAULT 0)',
+  'CREATE INDEX IF NOT EXISTS eco_card_ref ON eco_card (ref)',
+  'CREATE TABLE IF NOT EXISTS eco_pay (id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, amt INTEGER, method TEXT, acct TEXT, st TEXT DEFAULT \'pending\', note TEXT DEFAULT \'\', ts INTEGER, ts2 INTEGER DEFAULT 0)',
+  'CREATE INDEX IF NOT EXISTS eco_pay_st ON eco_pay (st, id)',
+  'CREATE TABLE IF NOT EXISTS eco_inv (uid INTEGER, gid TEXT, n INTEGER DEFAULT 0, PRIMARY KEY (uid, gid))',
+  'CREATE TABLE IF NOT EXISTS eco_own (uid INTEGER, kind TEXT, id TEXT, ts INTEGER, PRIMARY KEY (uid, kind, id))',
+  'CREATE TABLE IF NOT EXISTS eco_rw (uid INTEGER, ad TEXT, day TEXT, PRIMARY KEY (uid, ad, day))',
+  'CREATE TABLE IF NOT EXISTS eco_ads (id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, business TEXT, text TEXT, region TEXT, price INTEGER, ts INTEGER, views INTEGER DEFAULT 0)',
+];
+
+const PLATFORM = 0, DEVPOOL = -1;
+const DEFAULT_CFG = () => ({
+  commissionPct: 25, addonCommissionPct: 20, minPayout: 5,
+  gifts: [
+    { id: 'g-1', icon: '🌹', name: 'وردة تقدير', price: 0.5 }, { id: 'g-2', icon: '❤️', name: 'قلب الدعم', price: 0.25 }, { id: 'g-3', icon: '☕', name: 'قهوة المبرمج', price: 1 },
+    { id: 'g-4', icon: '👏', name: 'تصفيق حار', price: 1.5 }, { id: 'g-5', icon: '🔥', name: 'شعلة الحماس', price: 2 }, { id: 'g-6', icon: '💎', name: 'ألماسة زرقاء', price: 3 },
+    { id: 'g-7', icon: '🏆', name: 'درع الإبداع', price: 5 }, { id: 'g-8', icon: '👑', name: 'تاج الملك', price: 10 }, { id: 'g-9', icon: '🚀', name: 'صاروخ الانطلاق', price: 15 },
+    { id: 'g-10', icon: '🦁', name: 'أسد المنصة', price: 25 }, { id: 'g-11', icon: '🏎️', name: 'سيارة فارهة', price: 50 }, { id: 'g-12', icon: '🌌', name: 'مجرة العيسائي', price: 100 },
+  ],
+  packages: [
+    { id: 'cp-1', name: 'باقة البداية', price: 1, size: '100 نقطة', duration: '30 يوم' }, { id: 'cp-2', name: 'باقة التوفير', price: 2, size: '220 نقطة', duration: '30 يوم' },
+    { id: 'cp-3', name: 'الباقة الذهبية', price: 5, size: '550 نقطة', duration: '90 يوم' }, { id: 'cp-4', name: 'باقة التجار', price: 10, size: '1,150 نقطة', duration: '180 يوم' },
+    { id: 'cp-5', name: 'باقة VIP السنوية', price: 25, size: '3,000 نقطة', duration: '365 يوم' },
+  ],
+  payments: [], channels: [], addons: [], rewardedAds: [],
+  plans: [
+    { id: 'sub-vip', name: 'باقة العيسائي VIP (شهري)', price: 3, badge: 'الأكثر شعبية', tone: 'warn', features: ['شارة التوثيق الذهبية بجانب الاسم', 'مساحة العيسائي كلاود أكبر', 'تصفح بلا إعلانات'] },
+    { id: 'sub-biz', name: 'باقة الأعمال والقنوات (شهري)', price: 8, badge: 'للمشاريع', tone: 'info', features: ['إنشاء قنوات ومجموعات مدفوعة للمشتركين', 'نسخ احتياطي موسّع'] },
+  ],
+  adPackages: [
+    { id: 'ap-1', name: 'باقة التاجر المحلي (أسبوع)', price: 5, desc: 'ظهور في الموجز العام' }, { id: 'ap-2', name: 'باقة الانتشار السريع (أسبوع)', price: 12, desc: 'تثبيت أعلى الموجز' },
+    { id: 'ap-3', name: 'باقة العلامة التجارية (أسبوع)', price: 20, desc: 'واجهة التطبيق وكل الإضافات' },
+  ],
+  geo: [{ id: 'geo-1', name: 'كل المستخدمين', type: 'منصة عامة', note: '' }, { id: 'geo-2', name: 'كل اليمن', type: 'دولة', note: '' }],
+});
+// الحقول المسموحة لكل قائمة في إعداد المالك: s نص، n رقم، a مصفوفة نصوص
+const SPEC = {
+  gifts: { id: 's', icon: 's', name: 's', price: 'n' }, packages: { id: 's', name: 's', price: 'n', size: 's', duration: 's' },
+  payments: { id: 's', icon: 's', name: 's', type: 's', account: 's' }, plans: { id: 's', name: 's', price: 'n', badge: 's', tone: 's', features: 'a' },
+  channels: { id: 's', icon: 's', name: 's', price: 'n', unit: 's', desc: 's', owner: 'n' }, adPackages: { id: 's', name: 's', price: 'n', desc: 's' },
+  addons: { id: 's', name: 's', price: 'n', desc: 's', dev: 'n' }, geo: { id: 's', name: 's', type: 's', note: 's' },
+  rewardedAds: { id: 's', title: 's', sponsor: 's', mediaMode: 's', videoUrl: 's', videoName: 's', duration: 'n', rewardType: 's', giftId: 's', amount: 'n', rewardLabel: 's' },
+};
+const ID = /^[\w-]{1,40}$/, HTTPS_OR_EMPTY = /^(https:\/\/[^\s"'<>]{4,500})?$/;
+const cents = (x) => Math.round((Number(x) || 0) * 100);
+const clean = (list, spec) => (Array.isArray(list) ? list : []).slice(0, 60).map((it) => {
+  if (!it || typeof it !== 'object' || !ID.test(String(it.id || ''))) return null;
+  const o = {};
+  for (const [k, t] of Object.entries(spec)) {
+    const v = it[k];
+    if (t === 'n') o[k] = Math.max(0, Math.min(100000, Math.round((Number(v) || 0) * 100) / 100));
+    else if (t === 'a') o[k] = (Array.isArray(v) ? v : []).slice(0, 12).map((x) => String(x).slice(0, 120));
+    else o[k] = String(v == null ? '' : v).slice(0, 300);
+  }
+  if (o.videoUrl && !HTTPS_OR_EMPTY.test(o.videoUrl)) o.videoUrl = '';
+  return o;
+}).filter(Boolean);
+
+export function ecoSanitize(raw, base) {
+  const out = { ...base }, b = raw && typeof raw === 'object' ? raw : {};
+  for (const k of ['commissionPct', 'addonCommissionPct']) if (b[k] !== undefined) out[k] = Math.max(0, Math.min(90, Math.round(Number(b[k]) || 0)));
+  if (b.minPayout !== undefined) out.minPayout = Math.max(1, Math.min(1000, Math.round(Number(b.minPayout) || 0)));
+  for (const [k, spec] of Object.entries(SPEC)) if (Array.isArray(b[k])) out[k] = clean(b[k], spec);
+  return out;
+}
+
+export async function ecoCfg(env, one) {
+  const r = await one(env, "SELECT v FROM cfg WHERE k = 'eco'"); let saved = null; try { saved = r && JSON.parse(r.v); } catch (_) { /* افتراضي */ }
+  return ecoSanitize(saved, DEFAULT_CFG());
+}
+
+const rndPin = () => String(100000000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000000));
+const rndRef = () => [...crypto.getRandomValues(new Uint8Array(9))].map((x) => x.toString(16).padStart(2, '0')).join('');
+const dollars = (c) => Math.round(c) / 100;
+const dayOf = (t) => new Date(t).toISOString().slice(0, 10);
+
+async function pinHash(secret, pin) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return [...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode('eco-pin:' + pin)))].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+export async function eco(req, env, p, c, helpers) {
+  if (p.indexOf('/v1/eco') !== 0) return null;
+  const { J, q, rows, one, body, str, owner, now } = c, m = req.method, { who, secret } = helpers;
+  const batch = (st) => env.DB.batch(st);
+  const wal = async (uid) => (await one(env, 'SELECT bal, earn FROM eco_w WHERE uid = ?', uid)) || { bal: 0, earn: 0 };
+  /** تنفيذ ذرّي: pre عبارات تمهيدية (مثل حجز كرت)، guard شرط SQL للقيد الأول، ops القيود. يعيد true إن نُفِّذت. */
+  async function post({ ref, pre = [], guard, ops, after = [] }) {
+    const ts = Date.now(), st = [];
+    [...new Set(ops.map((o) => o.uid))].forEach((u) => st.push(q(env, 'INSERT OR IGNORE INTO eco_w (uid, bal, earn) VALUES (?,0,0)', u)));
+    st.push(...pre);
+    ops.forEach((o, i) => {
+      const dep = i === 0 ? { sql: guard ? guard.sql : '1 = 1', args: guard ? guard.args : [] } : { sql: 'EXISTS (SELECT 1 FROM eco_led WHERE ref = ? AND seq = 0)', args: [ref] };
+      let g = dep.sql, ga = dep.args;
+      if (i === 0 && o.bal < 0) { g += ' AND COALESCE((SELECT bal FROM eco_w WHERE uid = ?), 0) >= ?'; ga = ga.concat([o.uid, -o.bal]); }
+      if (i === 0 && o.earn < 0) { g += ' AND COALESCE((SELECT earn FROM eco_w WHERE uid = ?), 0) >= ?'; ga = ga.concat([o.uid, -o.earn]); }
+      st.push(q(env, 'INSERT INTO eco_led (ts, uid, kind, bal, earn, ref, seq, meta) SELECT ?,?,?,?,?,?,?,? WHERE ' + g, ts, o.uid, o.kind, o.bal || 0, o.earn || 0, ref, i, str(o.meta || '', 300), ...ga));
+      st.push(q(env, 'UPDATE eco_w SET bal = bal + ?, earn = earn + ? WHERE uid = ? AND EXISTS (SELECT 1 FROM eco_led WHERE ref = ? AND seq = ? AND uid = ?)', o.bal || 0, o.earn || 0, o.uid, ref, i, o.uid));
+    });
+    after.forEach((a) => st.push(q(env, a.sql + ' WHERE EXISTS (SELECT 1 FROM eco_led WHERE ref = ? AND seq = 0)', ...a.args, ref)));
+    try { await batch(st); } catch (e) { if (/unique|constraint/i.test(String(e && e.message))) return false; throw e; }
+    return !!(await one(env, 'SELECT 1 x FROM eco_led WHERE ref = ? AND seq = 0', ref));
+  }
+  const me = async () => who(req, env, c);
+  const needUser = async () => { const u = await me(); return u || null; };
+  const failKey = (uid) => 'ecop:' + uid;
+
+  // ---------- عام ----------
+  if (p === '/v1/eco/config' && m === 'GET') return J(await ecoCfg(env, one));
+  if (p === '/v1/eco/ads' && m === 'GET') return J({ items: await rows(env, 'SELECT id, business, text, region, views FROM eco_ads WHERE ts > ? ORDER BY id DESC LIMIT 20', Date.now() - 7 * 86400000) });
+
+  // ---------- المالك ----------
+  if (p.indexOf('/v1/eco/owner') === 0) {
+    if (!owner(req)) return J({ error: 'unauthorized' }, 401);
+    if (p === '/v1/eco/owner/config' && m === 'PUT') {
+      const b = await body(req, 60000); if (!b) return J({ error: 'bad' }, 400);
+      const cfg = ecoSanitize(b, await ecoCfg(env, one));
+      await q(env, "INSERT INTO cfg (k, v) VALUES ('eco', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", JSON.stringify(cfg)).run(); return J(cfg);
+    }
+    if (p === '/v1/eco/owner/summary' && m === 'GET') {
+      const s = await one(env, 'SELECT COALESCE(SUM(CASE WHEN uid > 0 THEN bal END),0) users, COALESCE(SUM(CASE WHEN uid > 0 THEN earn END),0) creators, COALESCE(SUM(CASE WHEN uid = 0 THEN earn END),0) platform, COALESCE(SUM(CASE WHEN uid < 0 THEN earn END),0) devpool FROM eco_w');
+      const cd = await one(env, "SELECT COUNT(*) n, COALESCE(SUM(CASE WHEN used_by > 0 THEN 1 END),0) used, COALESCE(SUM(CASE WHEN used_by = 0 AND revoked = 0 THEN price END),0) unsold FROM eco_card");
+      const pay = await one(env, "SELECT COUNT(*) n, COALESCE(SUM(amt),0) s FROM eco_pay WHERE st = 'pending'"), paid = await one(env, "SELECT COALESCE(SUM(amt),0) s FROM eco_pay WHERE st = 'paid'");
+      return J({ usersBal: dollars(s.users), creatorsEarn: dollars(s.creators), platformProfit: dollars(s.platform), devPool: dollars(s.devpool), cards: { total: cd.n, used: cd.used, unusedValue: dollars(cd.unsold) }, payouts: { pending: pay.n, pendingAmt: dollars(pay.s), paidAmt: dollars(paid.s) } });
+    }
+    if (p === '/v1/eco/owner/cards' && m === 'POST') {
+      const b = await body(req, 2000); if (!b) return J({ error: 'bad' }, 400);
+      const cfg = await ecoCfg(env, one), pkg = cfg.packages.find((x) => x.id === b.pkg), qty = Math.floor(+b.qty);
+      if (!pkg || !(qty >= 1 && qty <= 100)) return J({ error: 'العدد من 1 إلى 100 وباقة صالحة' }, 400);
+      const batchId = 'B' + Date.now().toString(36), made = [], sec = secret(env), ts = Date.now();
+      for (let i = 0; i < qty; i++) {
+        for (let t = 0; t < 6; t++) {
+          const pin = rndPin(), h = await pinHash(sec, pin), ref = 'C-' + rndRef().slice(0, 10).toUpperCase();
+          await q(env, 'INSERT OR IGNORE INTO eco_card (pin_h, ref, batch, pkg, pkgname, price, hint, ts) VALUES (?,?,?,?,?,?,?,?)', h, ref, batchId, pkg.id, pkg.name, cents(pkg.price), pin.slice(-3), ts).run();
+          if ((await one(env, 'SELECT 1 x FROM eco_card WHERE pin_h = ? AND ref = ?', h, ref))) { made.push({ pin, ref, pkgName: pkg.name, price: pkg.price, size: pkg.size, duration: pkg.duration }); break; }
+        }
+      }
+      return J({ batch: batchId, cards: made });
+    }
+    if (p === '/v1/eco/owner/cards' && m === 'GET') {
+      const used = new URL(req.url).searchParams.get('used');
+      return J({ items: (await rows(env, 'SELECT ref, batch, pkgname, price, hint, ts, used_by, used_at, revoked FROM eco_card' + (used === '1' ? ' WHERE used_by > 0' : used === '0' ? ' WHERE used_by = 0' : '') + ' ORDER BY ts DESC, ref LIMIT 300')).map((x) => ({ ...x, price: dollars(x.price) })) });
+    }
+    let mm = /^\/v1\/eco\/owner\/cards\/([\w-]{3,40})\/revoke$/.exec(p);
+    if (mm && m === 'POST') { await q(env, 'UPDATE eco_card SET revoked = 1 WHERE ref = ? AND used_by = 0', mm[1]).run(); return J({ ok: true }); }
+    if (p === '/v1/eco/owner/payouts' && m === 'GET') {
+      const st = new URL(req.url).searchParams.get('st') || 'pending';
+      return J({ items: (await rows(env, 'SELECT p.id, p.uid, p.amt, p.method, p.acct, p.st, p.note, p.ts, p.ts2, u.name FROM eco_pay p LEFT JOIN users u ON u.id = p.uid WHERE p.st = ? ORDER BY p.id DESC LIMIT 200', st)).map((x) => ({ ...x, amt: dollars(x.amt) })) });
+    }
+    mm = /^\/v1\/eco\/owner\/payouts\/(\d{1,12})$/.exec(p);
+    if (mm && m === 'POST') {
+      const b = await body(req, 1000); if (!b || !['paid', 'reject'].includes(b.action)) return J({ error: 'bad' }, 400);
+      const id = +mm[1], row = await one(env, "SELECT id, uid, amt FROM eco_pay WHERE id = ? AND st = 'pending'", id); if (!row) return J({ error: 'الطلب غير موجود أو معالَج' }, 404);
+      const note = str(b.note, 200), ref = 'pay-' + id + '-' + b.action;
+      if (b.action === 'paid') { await batch([q(env, "UPDATE eco_pay SET st = 'paid', note = ?, ts2 = ? WHERE id = ? AND st = 'pending'", note, Date.now(), id)]); return J({ ok: true }); }
+      const ok = await post({ ref, pre: [q(env, "UPDATE eco_pay SET st = 'rejected', note = ?, ts2 = ? WHERE id = ? AND st = 'pending'", note, Date.now(), id)], guard: { sql: "EXISTS (SELECT 1 FROM eco_pay WHERE id = ? AND st = 'rejected' AND ts2 > 0)", args: [id] }, ops: [{ uid: row.uid, kind: 'payout_refund', earn: row.amt, meta: 'pay#' + id }] });
+      return J({ ok });
+    }
+    if (p === '/v1/eco/owner/adjust' && m === 'POST') {
+      const b = await body(req, 1000); if (!b) return J({ error: 'bad' }, 400);
+      const uid = Math.floor(+b.uid), amt = cents(b.amt), to = b.to === 'earn' ? 'earn' : 'bal';
+      if (!(uid > 0) || !amt || Math.abs(amt) > 100000000 || !(await one(env, 'SELECT id FROM users WHERE id = ?', uid))) return J({ error: 'بيانات غير صالحة' }, 400);
+      const ok = await post({ ref: 'adj-' + rndRef(), ops: [{ uid, kind: 'adjust', [to]: amt, meta: str(b.note, 200) || 'تسوية من المالك' }] }); return J({ ok, ...(await wal(uid)) });
+    }
+    if (p === '/v1/eco/owner/ledger' && m === 'GET') {
+      const sp = new URL(req.url).searchParams, uid = sp.get('uid'), args = [], w = [];
+      if (uid !== null && /^-?\d{1,12}$/.test(uid)) { w.push('l.uid = ?'); args.push(+uid); }
+      return J({ items: (await rows(env, 'SELECT l.id, l.ts, l.uid, l.kind, l.bal, l.earn, l.ref, l.meta, u.name FROM eco_led l LEFT JOIN users u ON u.id = l.uid' + (w.length ? ' WHERE ' + w.join(' AND ') : '') + ' ORDER BY l.id DESC LIMIT 200', ...args)).map((x) => ({ ...x, bal: dollars(x.bal), earn: dollars(x.earn) })) });
+    }
+    if (p === '/v1/eco/owner/search' && m === 'GET') {
+      const raw = str(new URL(req.url).searchParams.get('q') || '', 60); if (raw.length < 2) return J({ users: [], cards: [], payouts: [], ledger: [] });
+      const lk = '%' + raw.replace(/[%_\\]/g, '\\$&') + '%', E = " ESCAPE '\\'", num = /^#?\d{1,12}$/.test(raw) ? +raw.replace('#', '') : -1;
+      const users = await rows(env, 'SELECT u.id, u.name, u.ident, COALESCE(w.bal,0) bal, COALESCE(w.earn,0) earn FROM users u LEFT JOIN eco_w w ON w.uid = u.id WHERE u.id = ? OR u.name LIKE ?' + E + ' OR u.ident LIKE ?' + E + ' ORDER BY u.id DESC LIMIT 20', num, lk, lk);
+      const cards = await rows(env, 'SELECT ref, batch, pkgname, price, hint, used_by, used_at, revoked FROM eco_card WHERE ref LIKE ?' + E + ' OR batch LIKE ?' + E + ' OR hint = ? ORDER BY ts DESC LIMIT 20', lk, lk, raw);
+      const pay = await rows(env, 'SELECT p.id, p.uid, p.amt, p.method, p.acct, p.st, p.ts, u.name FROM eco_pay p LEFT JOIN users u ON u.id = p.uid WHERE p.id = ? OR p.acct LIKE ?' + E + ' OR p.method LIKE ?' + E + ' ORDER BY p.id DESC LIMIT 20', num, lk, lk);
+      const led = await rows(env, 'SELECT id, ts, uid, kind, bal, earn, ref, meta FROM eco_led WHERE ref LIKE ?' + E + ' OR meta LIKE ?' + E + ' ORDER BY id DESC LIMIT 20', lk, lk);
+      return J({ users: users.map((x) => ({ ...x, bal: dollars(x.bal), earn: dollars(x.earn) })), cards: cards.map((x) => ({ ...x, price: dollars(x.price) })), payouts: pay.map((x) => ({ ...x, amt: dollars(x.amt) })), ledger: led.map((x) => ({ ...x, bal: dollars(x.bal), earn: dollars(x.earn) })) });
+    }
+    return J({ error: 'not found' }, 404);
+  }
+
+  // ---------- المستخدم ----------
+  const u = await needUser(); if (!u) return J({ error: 'سجّل الدخول أولاً' }, 401);
+  const cfg = await ecoCfg(env, one);
+  if (p === '/v1/eco/me' && m === 'GET') {
+    const w = await wal(u.id), led = await rows(env, 'SELECT id, ts, kind, bal, earn, meta FROM eco_led WHERE uid = ? ORDER BY id DESC LIMIT 60', u.id);
+    const pay = await rows(env, 'SELECT id, amt, method, acct, st, note, ts, ts2 FROM eco_pay WHERE uid = ? ORDER BY id DESC LIMIT 20', u.id);
+    const inv = await rows(env, 'SELECT gid, n FROM eco_inv WHERE uid = ? AND n > 0', u.id), own = await rows(env, 'SELECT kind, id FROM eco_own WHERE uid = ?', u.id);
+    return J({ uid: u.id, bal: dollars(w.bal), earn: dollars(w.earn), ledger: led.map((x) => ({ ...x, bal: dollars(x.bal), earn: dollars(x.earn) })), payouts: pay.map((x) => ({ ...x, amt: dollars(x.amt) })), inventory: inv, owned: own });
+  }
+  if (p === '/v1/eco/redeem' && m === 'POST') {
+    const b = await body(req, 500), pin = b && typeof b.pin === 'string' ? b.pin.replace(/\s+/g, '') : ''; if (!/^\d{9}$/.test(pin)) return J({ error: 'رقم الكرت 9 أرقام' }, 400);
+    if ((await one(env, 'SELECT COUNT(*) n FROM fail WHERE k = ? AND ts > ?', failKey(u.id), now - 3600000)).n >= 8) return J({ error: 'محاولات كثيرة، حاول بعد ساعة' }, 429);
+    const h = await pinHash(secret(env), pin), card = await one(env, 'SELECT ref, pkgname, price, used_by, revoked FROM eco_card WHERE pin_h = ?', h);
+    if (!card || card.revoked) { await q(env, 'INSERT INTO fail (k, ts) VALUES (?,?)', failKey(u.id), now).run(); return J({ error: 'كرت غير صحيح' }, 400); }
+    if (card.used_by) return J({ error: 'هذا الكرت مستخدم مسبقاً' }, 409);
+    const ref = 'rc-' + card.ref;
+    const ok = await post({ ref, pre: [q(env, 'UPDATE eco_card SET used_by = ?, used_at = ?, used_ref = ? WHERE pin_h = ? AND used_by = 0 AND revoked = 0', u.id, now, ref, h)], guard: { sql: 'EXISTS (SELECT 1 FROM eco_card WHERE pin_h = ? AND used_ref = ?)', args: [h, ref] }, ops: [{ uid: u.id, kind: 'redeem', bal: card.price, meta: card.pkgname + ' ' + card.ref }] });
+    if (!ok) return J({ error: 'هذا الكرت مستخدم مسبقاً' }, 409);
+    return J({ ok: true, amount: dollars(card.price), label: card.pkgname, bal: dollars((await wal(u.id)).bal) });
+  }
+  if (p === '/v1/eco/gift' && m === 'POST') {
+    const b = await body(req, 500); const to = Math.floor(+(b && b.to)), g = b && cfg.gifts.find((x) => x.id === b.gift);
+    if (!g || !(to > 0) || to === u.id) return J({ error: 'هدية أو مستلم غير صالح' }, 400);
+    const target = await one(env, 'SELECT id, name, banned FROM users WHERE id = ?', to); if (!target || target.banned) return J({ error: 'المستلم غير موجود' }, 404);
+    if ((await one(env, 'SELECT COUNT(*) n FROM eco_led WHERE uid = ? AND kind IN (\'gift_out\',\'gift_free\') AND ts > ?', u.id, now - 60000)).n >= 20) return J({ error: 'rate' }, 429);
+    const ref = 'g-' + rndRef(), price = cents(g.price), plat = Math.round(price * cfg.commissionPct / 100), cr = price - plat, name = g.icon + ' ' + g.name;
+    if (b.free) {
+      const ok = await post({ ref, pre: [q(env, 'UPDATE eco_inv SET n = n - 1 WHERE uid = ? AND gid = ? AND n > 0', u.id, g.id)], guard: { sql: '(SELECT changes()) = 1', args: [] }, ops: [{ uid: u.id, kind: 'gift_free', meta: name + ' → ' + target.name }, { uid: to, kind: 'gift_in_free', earn: cr, meta: name + ' من ' + u.name }, { uid: PLATFORM, kind: 'gift_fee_free', earn: -cr, meta: 'تمويل هدية مجانية ' + g.id }] });
+      return ok ? J({ ok: true, gift: g, creatorCut: dollars(cr) }) : J({ error: 'لا تملك هذه الهدية' }, 400);
+    }
+    const ok = await post({ ref, ops: [{ uid: u.id, kind: 'gift_out', bal: -price, meta: name + ' → ' + target.name }, { uid: to, kind: 'gift_in', earn: cr, meta: name + ' من ' + u.name }, { uid: PLATFORM, kind: 'gift_fee', earn: plat, meta: 'عمولة ' + cfg.commissionPct + '% ' + g.id }] });
+    return ok ? J({ ok: true, gift: g, platCut: dollars(plat), creatorCut: dollars(cr), bal: dollars((await wal(u.id)).bal) }) : J({ error: 'الرصيد غير كافٍ' }, 402);
+  }
+  if (p === '/v1/eco/spend' && m === 'POST') {
+    const b = await body(req, 800); if (!b) return J({ error: 'bad' }, 400);
+    const kind = b.kind, id = String(b.id || '');
+    const cat = kind === 'plan' ? cfg.plans : kind === 'channel' ? cfg.channels : kind === 'addon' ? cfg.addons : kind === 'ad' ? cfg.adPackages : null;
+    const item = cat && cat.find((x) => x.id === id); if (!item) return J({ error: 'عنصر غير موجود' }, 400);
+    const price = cents(item.price), ref = 's-' + rndRef();
+    if (kind !== 'ad' && (await one(env, 'SELECT 1 x FROM eco_own WHERE uid = ? AND kind = ? AND id = ?', u.id, kind, id))) return J({ error: 'مملوك بالفعل' }, 409);
+    let ops;
+    if (kind === 'addon') { const pct = cfg.addonCommissionPct, plat = Math.round(price * pct / 100), dev = item.dev > 0 ? Math.floor(item.dev) : DEVPOOL; ops = [{ uid: u.id, kind: 'buy_addon', bal: -price, meta: item.name }, { uid: PLATFORM, kind: 'addon_fee', earn: plat, meta: item.name }, { uid: dev, kind: 'addon_dev', earn: price - plat, meta: item.name }]; }
+    else if (kind === 'channel' && item.owner > 0) { const plat = Math.round(price * cfg.commissionPct / 100); ops = [{ uid: u.id, kind: 'buy_channel', bal: -price, meta: item.name }, { uid: PLATFORM, kind: 'channel_fee', earn: plat, meta: item.name }, { uid: Math.floor(item.owner), kind: 'channel_in', earn: price - plat, meta: item.name }]; }
+    else ops = [{ uid: u.id, kind: 'buy_' + kind, bal: -price, meta: (b.note ? str(b.note, 80) + ' · ' : '') + item.name }, { uid: PLATFORM, kind: 'sale_' + kind, earn: price, meta: item.name }];
+    if (kind === 'ad' && (!str(b.business, 80) || !str(b.text, 280))) return J({ error: 'أكمل بيانات الإعلان' }, 400);
+    const after = kind === 'ad' ? [{ sql: 'INSERT INTO eco_ads (uid, business, text, region, price, ts) SELECT ?,?,?,?,?,?', args: [u.id, str(b.business, 80), str(b.text, 280), str(b.region, 80) || 'عام', price, now] }] : [{ sql: 'INSERT OR IGNORE INTO eco_own (uid, kind, id, ts) SELECT ?,?,?,?', args: [u.id, kind, id, now] }];
+    const ok = await post({ ref, ops, after });
+    if (!ok) return J({ error: 'الرصيد غير كافٍ' }, 402);
+    return J({ ok: true, item, bal: dollars((await wal(u.id)).bal) });
+  }
+  if (p === '/v1/eco/reward' && m === 'POST') {
+    const b = await body(req, 300), ad = b && cfg.rewardedAds.find((x) => x.id === b.ad); if (!ad) return J({ error: 'إعلان غير موجود' }, 404);
+    const day = dayOf(now); if (await one(env, 'SELECT 1 x FROM eco_rw WHERE uid = ? AND ad = ? AND day = ?', u.id, ad.id, day)) return J({ error: 'نلتَ مكافأة هذا الإعلان اليوم' }, 429);
+    if ((await one(env, 'SELECT COUNT(*) n FROM eco_rw WHERE uid = ? AND day = ?', u.id, day)).n >= 10) return J({ error: 'بلغتَ حدّ مكافآت اليوم' }, 429);
+    if (ad.rewardType === 'gift') {
+      try { await batch([q(env, 'INSERT INTO eco_rw (uid, ad, day) VALUES (?,?,?)', u.id, ad.id, day), q(env, 'INSERT OR IGNORE INTO eco_inv (uid, gid, n) VALUES (?,?,0)', u.id, ad.giftId), q(env, 'UPDATE eco_inv SET n = n + 1 WHERE uid = ? AND gid = ?', u.id, ad.giftId)]); } catch (_) { return J({ error: 'نلتَ مكافأة هذا الإعلان اليوم' }, 429); }
+      return J({ ok: true, reward: 'gift', gift: ad.giftId });
+    }
+    const amt = cents(ad.amount); if (amt <= 0) return J({ ok: true, reward: 'none' });
+    const ok = await post({ ref: 'rw-' + rndRef(), ops: [{ uid: PLATFORM, kind: 'reward_fund', earn: -amt, meta: ad.title }, { uid: u.id, kind: 'reward', bal: amt, meta: ad.title }], after: [{ sql: 'INSERT INTO eco_rw (uid, ad, day) SELECT ?,?,?', args: [u.id, ad.id, day] }] });
+    return ok ? J({ ok: true, reward: 'cash', amount: dollars(amt), bal: dollars((await wal(u.id)).bal) }) : J({ error: 'رصيد المنصة التسويقي لا يكفي لهذه المكافأة حالياً' }, 503);
+  }
+  if (p === '/v1/eco/payout' && m === 'POST') {
+    const b = await body(req, 600); const amt = cents(b && b.amt), method = str(b && b.method, 60), acct = str(b && b.acct, 80);
+    if (!(amt >= cents(cfg.minPayout)) || !method || acct.length < 4) return J({ error: 'أقل مبلغ للسحب ' + cfg.minPayout + '$ وأدخل وسيلة وحساب الاستلام' }, 400);
+    if ((await one(env, "SELECT COUNT(*) n FROM eco_pay WHERE uid = ? AND st = 'pending'", u.id)).n >= 3) return J({ error: 'لديك 3 طلبات قيد المعالجة' }, 429);
+    const ref = 'po-' + rndRef(), ok = await post({ ref, ops: [{ uid: u.id, kind: 'payout_req', earn: -amt, meta: method }], after: [{ sql: 'INSERT INTO eco_pay (uid, amt, method, acct, ts) SELECT ?,?,?,?,?', args: [u.id, amt, method, acct, now] }] });
+    if (!ok) return J({ error: 'مستحقاتك أقل من المبلغ المطلوب' }, 402);
+    return J({ ok: true, earn: dollars((await wal(u.id)).earn) });
+  }
+  return J({ error: 'not found' }, 404);
+}

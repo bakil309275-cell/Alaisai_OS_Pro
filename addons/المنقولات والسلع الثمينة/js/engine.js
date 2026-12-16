@@ -1,6 +1,6 @@
 'use strict';
 /* ===== المحرك المشترك لإضافات القطاعات (الإعداد في cfg.js) ===== */
-const S = { tab: 'home', list: CFG.lists[0].id, q: '', filter: '', bfilter: 'all', seg: 'posts', bq: '' };
+const S = { tab: 'home', list: CFG.lists[0].id, q: '', filter: '', bfilter: 'all', seg: 'posts', bq: '', cview: 'cards', bview: 'cards', bseg: 'orders' };
 const TABS = [['home', 'الرئيسية', 'home'], ['cat', 'الكتالوج', 'grid'], ['book', CFG.book.tab, 'cal'], ['msg', 'العروض والرسائل', 'chat'], ['me', 'ملفي', 'user']];
 const lf = (l) => l.fields.map((f) => (f.t === 'select' ? Object.assign({}, f, { key: l.id + '.' + f.n, scope: 'rec:' + l.id }) : f));
 const lcfg = (id) => CFG.lists.find((l) => l.id === id);
@@ -44,7 +44,7 @@ function vHome() {
   const upcoming = DB.bookings.filter((b) => b.date && b.date >= td && !CFG.book.closed.includes(b.status)).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))).slice(0, 5);
   const agreed = DB.bookings.reduce((a, b) => a + num(b.agreed), 0), paid = DB.bookings.reduce((a, b) => a + bPaid(b), 0);
   const mo = td.slice(0, 7), mpaid = DB.bookings.reduce((a, b) => a + (b.payments || []).filter((x) => (x.date || '').startsWith(mo)).reduce((s, x) => s + num(x.amount), 0), 0);
-  const people = {}; DB.bookings.forEach((b) => { const k = (b.name || '').trim(); if (k) { people[k] = people[k] || { n: 0, paid: 0 }; people[k].n++; people[k].paid += bPaid(b); } }); DB.inquiries.forEach((i) => { const k = (i.from || '').trim(); if (k) { people[k] = people[k] || { n: 0, paid: 0 }; people[k].n++; } });
+  const people = {}; DB.bookings.forEach((b) => { const c = b.cid && byId(DB.customers, b.cid), k = c ? 'c:' + c.id : (b.name || '').trim(); if (k) { people[k] = people[k] || { n: 0, paid: 0, name: c ? c.name : k }; people[k].n++; people[k].paid += bPaid(b); } }); DB.inquiries.forEach((i) => { const k = (i.from || '').trim(); if (k) { people[k] = people[k] || { n: 0, paid: 0 }; people[k].n++; } });
   const top = Object.entries(people).sort((a, b) => b[1].n - a[1].n || b[1].paid - a[1].paid).slice(0, 5);
   const newInq = DB.inquiries.filter((i) => i.status === 'جديد').length, ts = tips();
   const contacts = [p.phones[0] && `<a class="qa" href="tel:${E(telClean(p.phones[0].v))}">${ic('phone')}اتصال</a>`, p.phones[0] && `<a class="qa" href="https://wa.me/${E(waNum(p.phones[0].v))}" target="_blank" rel="noopener">${ic('wa')}واتساب</a>`, p.map && /^https?:/i.test(p.map) && `<a class="qa" href="${E(p.map)}" target="_blank" rel="noopener">${ic('pin')}الموقع</a>`].filter(Boolean).join('');
@@ -53,7 +53,7 @@ function vHome() {
     `<div class="ledger"><div><small>المتفق عليه</small><b>${E(fNum(agreed))}</b></div><div><small>المدفوع</small><b>${E(fNum(paid))}</b></div><div class="${agreed - paid > 0 ? 'owed' : ''}"><small>المتبقي</small><b>${E(fNum(Math.max(0, agreed - paid)))}</b></div></div><p class="calm sm">المحصّل هذا الشهر ${E(money(mpaid))}</p>` +
     (ts.length ? `<div class="sec-h"><h3>${ic('bulb')}اقتراحات المساعد</h3></div><div class="tipl">${ts.map((x) => `<button class="tip ${x.k}" data-act="tip" data-g="${E(x.go.join('|'))}"><strong>${E(x.t)}</strong><small>${E(x.d)}</small></button>`).join('')}</div>` : '') +
     `<div class="sec-h"><h3>${CFG.book.upcoming}</h3></div>` + (upcoming.length ? `<div class="list">${upcoming.map((b) => bRow(b)).join('')}</div>` : '<p class="calm">لا مواعيد قادمة. أضف حجزاً من تبويب «' + E(CFG.book.tab) + '».</p>') +
-    (top.length ? `<div class="sec-h"><h3>${CFG.terms.active}</h3></div><div class="list">${top.map(([n, v], i) => `<div class="row"><span class="rank">${i + 1}</span><span class="main"><strong>${E(n)}</strong><small>${v.n} تعامل${v.paid ? ' · مدفوع ' + E(fNum(v.paid)) : ''}</small></span></div>`).join('')}</div>` : '') +
+    (top.length ? `<div class="sec-h"><h3>${CFG.terms.active}</h3></div><div class="list">${top.map(([n, v], i) => `<div class="row"><span class="rank">${i + 1}</span><span class="main"><strong>${E(v.name || n)}</strong><small>${v.n} تعامل${v.paid ? ' · مدفوع ' + E(fNum(v.paid)) : ''}</small></span></div>`).join('')}</div>` : '') +
     `<p class="calm sm foot-note">عدد المشتركين والمتصلين حالياً يحتاج خادماً مركزياً، ولا تتوفر في إضافة تعمل على جهازك فقط.</p>`;
 }
 const avatar = (n) => `<span class="av" style="--s:${n}px">${DB.profile.logo ? `<img alt="" src="${E(DB.profile.logo)}">` : `<b>${E((DB.profile.name || CFG.name).trim().charAt(0))}</b>`}</span>`;
@@ -67,12 +67,31 @@ function vCat() {
   const seg = CFG.lists.length > 1 ? `<div class="seg" role="tablist">${CFG.lists.map((x) => `<button role="tab" aria-selected="${x.id === l.id}" class="${x.id === l.id ? 'on' : ''}" data-act="list" data-l="${x.id}">${E(x.title)}<i>${recs(x.id).length}</i></button>`).join('')}</div>` : '';
   const chips = catChips(l, all, fl);
   return seg + `<div class="bar"><label class="search">${ic('search')}<input id="cq" type="search" placeholder="ابحث في ${E(l.title)}" value="${E(S.q)}" autocomplete="off"></label><button class="btn pri" data-act="newRec">${ic('plus')}<span>${E(l.single)}</span></button></div>${chips}` +
-    (list.length ? `<div class="list">${list.map((r) => cRow(l, r)).join('')}</div>` : (all.length ? emptyBox('لا نتائج', 'غيّر البحث أو الفلتر.') : emptyBox('لا ' + l.title + ' بعد', l.empty || 'أضف أول ' + l.single + ' ليظهر هنا وفي الكتالوج الذي تشاركه.', `<button class="btn pri" data-act="newRec">${ic('plus')}إضافة ${E(l.single)}</button>`)));
+    (list.length ? viewBar(S.cview) + (S.cview === 'table' ? catTbl(l, list) : `<div class="list">${list.map((r) => cRow(l, r)).join('')}</div>`) : (all.length ? emptyBox('لا نتائج', 'غيّر البحث أو الفلتر.') : emptyBox('لا ' + l.title + ' بعد', l.empty || 'أضف أول ' + l.single + ' ليظهر هنا وفي الكتالوج الذي تشاركه.', `<button class="btn pri" data-act="newRec">${ic('plus')}إضافة ${E(l.single)}</button>`)));
 }
 function cRow(l, r) {
   const sub = (l.sub || []).map((n) => r[n]).filter(Boolean).join(' · '), bf = l.fields.find((f) => f.n === l.badge), warn = stockWarn(l, r);
-  return `<div class="row${r.hide ? ' dim' : ''}" data-id="${r.id}"><button class="rb" data-act="viewRec" data-id="${r.id}">${thumb(r, l)}<span class="main"><strong>${E(r[l.primary])}${visIcon(r)}</strong><small>${E(sub)}</small></span>${warn ? `<span class="tag bad">${E(warn)}</span>` : ''}${bf && r[bf.n] ? `<span class="amt">${E(fval(bf, r))}</span>` : ''}</button><button class="icon s" data-act="recMenu" data-id="${r.id}" aria-label="إجراءات ${E(r[l.primary])}">${ic('dots')}</button></div>`;
+  const st = l.stock ? [r[l.stock.qty] !== '' && r[l.stock.qty] != null && `الكمية ${fNum(num(r[l.stock.qty]))}${r.unit ? ' ' + r.unit : ''}`, r[l.stock.exp] && 'ينتهي ' + fShort(r[l.stock.exp])].filter(Boolean) : [];
+  const meta = st.map((x) => `<span class="mt">${E(x)}</span>`).join('') + (warn ? `<span class="tag bad">${E(warn)}</span>` : '') + (bf && r[bf.n] ? `<span class="amt">${E(fval(bf, r))}</span>` : '');
+  return `<div class="row${r.hide ? ' dim' : ''}" data-id="${r.id}"><button class="rb" data-act="viewRec" data-id="${r.id}">${thumb(r, l)}<span class="main"><strong>${E(r[l.primary])}${visIcon(r)}</strong>${sub ? `<small class="wrap">${E(sub)}</small>` : ''}${meta ? `<span class="meta">${meta}</span>` : ''}</span></button><button class="icon s" data-act="recMenu" data-id="${r.id}" aria-label="إجراءات ${E(r[l.primary])}">${ic('dots')}</button></div>`;
 }
+/* ----- عرض الجداول: نافذة قابلة للتمرير بعمود أول ثابت، مع نسخ وطباعة ----- */
+function dataTable(M, ids, act, foot) {
+  const [h, ...rows] = M;
+  return `<div class="tw" tabindex="0"><table class="dt"><thead><tr>${h.map((c) => `<th>${E(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr>${r.map((c, k) => (k === 0 && act ? `<td><button class="lnk" data-act="${act}" data-id="${E(ids[i])}">${E(c)}</button></td>` : `<td${/^[\d.,٫٬\-\s]+$/.test(c) && c ? ' class="n"' : ''}>${E(c)}</td>`)).join('')}</tr>`).join('')}</tbody>${foot ? `<tfoot><tr>${foot.map((c) => `<td>${E(c)}</td>`).join('')}</tr></tfoot>` : ''}</table></div>`;
+}
+const viewBar = (cur, act) => `<div class="tbar"><div class="seg2"><button class="${cur === 'cards' ? 'on' : ''}" data-act="view" data-k="cards">${ic('list')}بطاقات</button><button class="${cur === 'table' ? 'on' : ''}" data-act="view" data-k="table">${ic('grid')}جدول</button></div>${cur === 'table' ? `<button class="btn small quiet" data-act="tcopy">${ic('copy')}نسخ</button><button class="btn small quiet" data-act="tprint">${ic('print')}طباعة</button>` : ''}</div>`;
+function printMatrix(title, M) {
+  printHTML(`<div class="paper">${letterhead()}<h2 class="ph">${E(title)}</h2><table class="pt"><thead><tr>${M[0].map((c) => `<th>${E(c)}</th>`).join('')}</tr></thead><tbody>${M.slice(1).map((r) => `<tr>${r.map((c) => `<td>${E(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+}
+function catMatrix(l, list) {
+  const fs = l.fields.filter((f) => f.t !== 'textarea'), hasSt = !!l.stock;
+  const M = [fs.map((f) => f.l).concat(hasSt ? ['التنبيه'] : [])].concat(list.map((r) => fs.map((f) => fval(f, r)).concat(hasSt ? [stockWarn(l, r)] : [])));
+  let foot = null;
+  if (l.stock && l.badge && list.length) { const v = list.reduce((a, r) => a + num(r[l.stock.qty]) * num(r[l.badge]), 0); foot = fs.map((f, i) => (i === 0 ? 'القيمة الإجمالية للمخزون' : f.n === l.badge ? money(v) : '')).concat(['']); }
+  return { M, foot };
+}
+function catTbl(l, list) { const { M, foot } = catMatrix(l, list); S.tm = { title: l.title, M: foot ? M.concat([foot]) : M }; return dataTable(M, list.map((r) => r.id), 'viewRec', foot); }
 function stockWarn(l, r) {
   if (!l.stock) return ''; const td = today();
   if (r[l.stock.exp] && diff(r[l.stock.exp], td) < 0) return 'منتهي'; if (r[l.stock.exp] && diff(r[l.stock.exp], td) <= 60) return 'ينتهي قريباً';
@@ -126,20 +145,113 @@ const bookFields = () => [{ n: 'name', l: CFG.book.nameLabel, req: 1 }, { n: 'ph
 function bRow(b) {
   return `<div class="row" data-id="${b.id}"><button class="rb" data-act="viewBook" data-id="${b.id}"><span class="when"><b>${E(b.date ? fShort(b.date) : '—')}</b><small>${E(b.time || '')}</small></span><span class="main"><strong>${E(b.name)}</strong><small>${E([b.what, b.qty && 'عدد ' + b.qty].filter(Boolean).join(' · '))}</small></span>${stBadge(b.status)}${bRest(b) > 0 ? `<span class="amt">${E(fNum(bRest(b)))}</span>` : ''}</button></div>`;
 }
+function custStats(c) { const bs = DB.bookings.filter((b) => b.cid === c.id), agreed = bs.reduce((a, b) => a + num(b.agreed), 0), paid = bs.reduce((a, b) => a + bPaid(b), 0); return { bs, n: bs.length, agreed, paid, rest: Math.max(0, agreed - paid) }; }
 function vBook() {
+  const seg = `<div class="seg" role="tablist"><button role="tab" aria-selected="${S.bseg === 'orders'}" class="${S.bseg === 'orders' ? 'on' : ''}" data-act="bseg" data-k="orders">${E(CFG.book.tab)}<i>${DB.bookings.length}</i></button><button role="tab" aria-selected="${S.bseg === 'cust'}" class="${S.bseg === 'cust' ? 'on' : ''}" data-act="bseg" data-k="cust">العملاء<i>${DB.customers.length}</i></button></div>`;
+  return seg + (S.bseg === 'cust' ? vCust() : vOrders());
+}
+function bookMatrix(list) {
+  const hasItem = !!CFG.book.itemLabel, hasQty = !!CFG.book.qtyLabel;
+  const M = [['التاريخ', CFG.book.nameLabel.replace(/^اسم /, ''), 'الهاتف'].concat(hasItem ? [CFG.book.itemLabel] : [], hasQty ? [CFG.book.qtyLabel] : [], ['المتفق عليه', 'المدفوع', 'المتبقي', 'الحالة'])]
+    .concat(list.map((b) => [b.date ? fDate(b.date) : '', b.name || '', b.phone || ''].concat(hasItem ? [b.what || ''] : [], hasQty ? [b.qty || ''] : [], [money(num(b.agreed)), money(bPaid(b)), money(bRest(b)), b.status || ''])));
+  const ag = list.reduce((a, b) => a + num(b.agreed), 0), pd = list.reduce((a, b) => a + bPaid(b), 0), pre = M[0].length - 4;
+  return { M, foot: Array.from({ length: pre }, (_, i) => (i === 0 ? 'الإجمالي' : '')).concat([money(ag), money(pd), money(Math.max(0, ag - pd)), '']) };
+}
+function vOrders() {
   const q = norm(S.bq), fl = S.bfilter;
   const list = DB.bookings.filter((b) => (fl === 'all' || b.status === fl) && (!q || norm([b.name, b.phone, b.what, b.note].join(' ')).includes(q))).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const agreed = DB.bookings.reduce((a, b) => a + num(b.agreed), 0), paid = DB.bookings.reduce((a, b) => a + bPaid(b), 0);
+  let body = emptyBox('لا ' + CFG.book.tab + ' بعد', CFG.book.empty, `<button class="btn pri" data-act="newBook">${ic('plus')}${E(CFG.book.single)} جديد</button>`);
+  if (list.length) {
+    if (S.bview === 'table') { const { M, foot } = bookMatrix(list); S.tm = { title: CFG.book.tab, M: M.concat([foot]) }; body = viewBar('table') + dataTable(M, list.map((b) => b.id), 'viewBook', foot); }
+    else body = viewBar('cards') + `<div class="list">${list.map(bRow).join('')}</div>`;
+  } else if (DB.bookings.length) body = emptyBox('لا نتائج', 'غيّر البحث أو الحالة.');
   return `<div class="ledger"><div><small>المتفق عليه</small><b>${E(fNum(agreed))}</b></div><div><small>المدفوع</small><b>${E(fNum(paid))}</b></div><div class="${agreed - paid > 0 ? 'owed' : ''}"><small>المتبقي</small><b>${E(fNum(Math.max(0, agreed - paid)))}</b></div></div>` +
     `<div class="bar"><label class="search">${ic('search')}<input id="bq" type="search" placeholder="ابحث بالاسم أو الهاتف" value="${E(S.bq)}" autocomplete="off"></label><button class="btn pri" data-act="newBook">${ic('plus')}<span>${E(CFG.book.single)}</span></button></div>` +
-    `<div class="chips">${['all', ...CFG.book.statuses].map((s) => `<button class="chip${fl === s ? ' on' : ''}" data-act="bflt" data-k="${E(s)}">${s === 'all' ? 'الكل' : E(s)}<i>${s === 'all' ? DB.bookings.length : DB.bookings.filter((b) => b.status === s).length}</i></button>`).join('')}</div>` +
-    (list.length ? `<div class="list">${list.map(bRow).join('')}</div>` : (DB.bookings.length ? emptyBox('لا نتائج', 'غيّر البحث أو الحالة.') : emptyBox('لا ' + CFG.book.tab + ' بعد', CFG.book.empty, `<button class="btn pri" data-act="newBook">${ic('plus')}${E(CFG.book.single)} جديد</button>`)));
+    `<div class="chips">${['all', ...CFG.book.statuses].map((s) => `<button class="chip${fl === s ? ' on' : ''}" data-act="bflt" data-k="${E(s)}">${s === 'all' ? 'الكل' : E(s)}<i>${s === 'all' ? DB.bookings.length : DB.bookings.filter((b) => b.status === s).length}</i></button>`).join('')}</div>` + body;
 }
-function bookForm(b) {
-  const isNew = !b;
-  form(isNew ? CFG.book.single + ' جديد' : 'تعديل ' + CFG.book.single, bookFields(), b || { status: CFG.book.statuses[0], date: today() }, (o) => {
+
+/* ----- سجل العملاء: كل عميل صفحة واحدة لكل تعاملاته؛ الهاتف هو المعرّف القاطع ولا يُدمج أحد لمجرد تشابه الاسم ----- */
+function cRowCust(c) {
+  const s = custStats(c);
+  return `<div class="row" data-id="${c.id}"><button class="rb" data-act="viewCust" data-id="${c.id}"><span class="th"><b>${E((c.name || '؟').trim().charAt(0))}</b></span><span class="main"><strong>${E(c.name)}</strong><small class="wrap">${E([c.phone, s.n + ' ' + (s.n > 2 && s.n < 11 ? 'طلبات' : 'طلب')].filter(Boolean).join(' · '))}</small>${s.agreed ? `<span class="meta"><span class="mt">المتفق ${E(fNum(s.agreed))}</span><span class="mt">المدفوع ${E(fNum(s.paid))}</span>${s.rest > 0 ? `<span class="amt owe">متبقٍ ${E(fNum(s.rest))}</span>` : '<span class="tag ok">مسدَّد</span>'}</span>` : ''}</span></button>${c.phone ? `<a class="icon s" href="tel:${E(telClean(c.phone))}" aria-label="اتصال بـ ${E(c.name)}">${ic('phone')}</a>` : ''}</div>`;
+}
+function vCust() {
+  const q = norm(S.bq), list = DB.customers.filter((c) => !q || norm(c.name + ' ' + c.phone).includes(q)).sort((a, b) => custStats(b).rest - custStats(a).rest || a.name.localeCompare(b.name, 'ar'));
+  const bar = `<div class="bar"><label class="search">${ic('search')}<input id="bq" type="search" placeholder="ابحث باسم العميل أو هاتفه" value="${E(S.bq)}" autocomplete="off"></label><button class="btn pri" data-act="newCust">${ic('plus')}<span>عميل</span></button></div>`;
+  if (!DB.customers.length) return bar + emptyBox('لا عملاء بعد', 'يُسجَّل العميل تلقائياً عند أول ' + CFG.book.single + '، أو أضفه هنا.');
+  if (!list.length) return bar + emptyBox('لا نتائج', 'غيّر البحث.');
+  const owed = DB.customers.reduce((a, c) => a + custStats(c).rest, 0);
+  return `<div class="ledger"><div><small>العملاء</small><b>${DB.customers.length}</b></div><div><small>لديهم متبقٍ</small><b>${DB.customers.filter((c) => custStats(c).rest > 0).length}</b></div><div class="${owed > 0 ? 'owed' : ''}"><small>إجمالي المتبقي</small><b>${E(fNum(owed))}</b></div></div>` + bar + `<div class="list">${list.map(cRowCust).join('')}</div>`;
+}
+function custText(c) { const s = custStats(c); return [`*${DB.profile.name || CFG.name}*`, `كشف حساب: ${c.name}`, c.phone && 'الهاتف: ' + c.phone, ...s.bs.map((b) => `• ${[b.date && fDate(b.date), b.what, b.qty && 'عدد ' + b.qty].filter(Boolean).join(' · ')}: ${money(num(b.agreed))} (مدفوع ${money(bPaid(b))})`), `المتفق عليه: ${money(s.agreed)}`, `المدفوع: ${money(s.paid)}`, `المتبقي: ${money(s.rest)}`].filter(Boolean).join('\n'); }
+function viewCust(c) {
+  if (!c) return; const s = custStats(c);
+  const el = sheet(c.name, `${c.phone ? `<div class="qas"><a class="qa" href="tel:${E(telClean(c.phone))}">${ic('phone')}اتصال</a><a class="qa" href="https://wa.me/${E(waNum(c.phone))}" target="_blank" rel="noopener">${ic('wa')}واتساب</a><span class="muted" dir="ltr">${E(c.phone)}</span></div>` : '<p class="muted">لا هاتف مسجّل لهذا العميل.</p>'}
+  <div class="ledger"><div><small>المتفق عليه</small><b>${E(fNum(s.agreed))}</b></div><div><small>المدفوع</small><b>${E(fNum(s.paid))}</b></div><div class="${s.rest > 0 ? 'owed' : ''}"><small>المتبقي</small><b>${E(fNum(s.rest))}</b></div></div>
+  <div class="sec-h"><h3>${E(CFG.book.tab)} (${s.n})</h3><button class="btn small pri" data-k="new">${ic('plus')}${E(CFG.book.single)} جديد</button></div>${s.n ? `<div class="list">${s.bs.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).map((b) => `<button class="row rb" data-bid="${b.id}"><span class="when"><b>${E(b.date ? fShort(b.date) : '—')}</b></span><span class="main"><strong>${E([b.what, b.qty && 'عدد ' + b.qty].filter(Boolean).join(' · ') || b.name)}</strong><small>${E(b.status || '')}</small></span><span class="amt">${E(fNum(num(b.agreed)))}</span></button>`).join('')}</div>` : '<p class="calm">لا ' + E(CFG.book.tab) + ' لهذا العميل بعد.</p>'}
+  <div class="actions"><button class="btn quiet" data-k="more">${ic('dots')}المزيد</button><span class="grow"></span><button class="btn pri" data-k="edit">${ic('edit')}تعديل</button></div>`, { wide: true, noFocus: true });
+  $$('[data-bid]', el).forEach((b) => { b.onclick = () => { closeSheet(true); viewBook(byId(DB.bookings, b.dataset.bid)); }; });
+  $('[data-k=new]', el).onclick = () => { closeSheet(true); bookForm(null, { name: c.name, phone: c.phone, cid: c.id, status: CFG.book.statuses[0], date: today() }); };
+  $('[data-k=edit]', el).onclick = () => { closeSheet(true); custForm(c); };
+  $('[data-k=more]', el).onclick = async () => {
+    const k = await menu(c.name, [c.phone && { k: 'call', l: 'اتصال', i: 'phone' }, { k: 'copy', l: 'نسخ كشف الحساب', i: 'copy' }, { k: 'share', l: 'مشاركة كشف الحساب', i: 'share' }, { k: 'print', l: 'طباعة كشف الحساب', i: 'print' }, DB.customers.length > 1 && { k: 'merge', l: 'دمج مع عميل آخر', i: 'users' }, { k: 'del', l: 'حذف العميل', i: 'trash', danger: 1 }]);
+    if (k === 'call') location.href = 'tel:' + telClean(c.phone);
+    if (k === 'copy') await copyText(custText(c)); if (k === 'share') await shareText(custText(c), c.name);
+    if (k === 'print') printMatrix('كشف حساب: ' + c.name, [['التاريخ', CFG.book.itemLabel, 'المتفق عليه', 'المدفوع', 'المتبقي', 'الحالة']].concat(s.bs.map((b) => [b.date ? fDate(b.date) : '', b.what || '', money(num(b.agreed)), money(bPaid(b)), money(bRest(b)), b.status || ''])).concat([['الإجمالي', '', money(s.agreed), money(s.paid), money(s.rest), '']]));
+    if (k === 'merge') mergeCust(c);
+    if (k === 'del') { if (s.n) return toast('لا يُحذف عميل له ' + CFG.book.tab + '؛ ادمجه في عميل آخر أو احذفها أولاً'); if (await ask('حذف العميل «' + c.name + '»؟', 'حذف')) { DB.customers = DB.customers.filter((x) => x !== c); persist(); render(); toast('حُذف'); } }
+  };
+}
+async function mergeCust(c) {
+  const others = DB.customers.filter((x) => x !== c); if (!others.length) return;
+  const k = await menu('دمج «' + c.name + '» في…', others.slice(0, 40).map((x) => ({ k: x.id, l: x.name + (x.phone ? ' (' + x.phone + ')' : ''), i: 'users' }))); const t = k && byId(DB.customers, k); if (!t) return;
+  if (!(await ask('نقل كل تعاملات «' + c.name + '» إلى «' + t.name + '» ثم حذف الأول؟', 'دمج'))) return;
+  DB.bookings.forEach((b) => { if (b.cid === c.id) { b.cid = t.id; b.name = t.name; if (t.phone) b.phone = t.phone; } }); if (!t.phone && c.phone) t.phone = c.phone;
+  DB.customers = DB.customers.filter((x) => x !== c); persist(); render(); toast('تم الدمج'); viewCust(t);
+}
+function custForm(c) {
+  const isNew = !c;
+  form(isNew ? 'عميل جديد' : 'تعديل العميل', [{ n: 'name', l: 'الاسم', req: 1 }, { n: 'phone', l: 'الهاتف', t: 'tel' }], c || {}, (o) => {
+    const name = o.name.trim(); if (isNew) DB.customers.push({ id: uid(), name, phone: o.phone || '', created: Date.now() });
+    else { c.name = name; c.phone = o.phone || ''; DB.bookings.forEach((b) => { if (b.cid === c.id) { b.name = name; b.phone = c.phone; } }); }
+    persist(); render(); toast('حُفظ');
+  });
+}
+/* يحدد عميل الطلب: هاتف مطابق = العميل نفسه؛ اسم مطابق بلا هاتف يُسأل عنه صراحةً؛ غير ذلك عميل جديد */
+async function resolveCust(o, b, picked) {
+  const name = (o.name || '').trim(), phone = o.phone || '', cur = b && b.cid && byId(DB.customers, b.cid);
+  const fill = (c) => { if (!c.phone && phone) c.phone = phone; return c; };
+  if (picked && picked.id && byId(DB.customers, picked.id) && (picked.name === name)) return fill(byId(DB.customers, picked.id));
+  if (cur && (norm(cur.name) === norm(name) || samePhone(cur.phone, phone))) return fill(cur);
+  const strong = digits(phone) && DB.customers.find((c) => samePhone(c.phone, phone)); if (strong) return fill(strong);
+  const weak = DB.customers.filter((c) => norm(c.name) === norm(name) && (!digits(c.phone) || !digits(phone)));
+  if (weak.length) {
+    const k = await menu('هل «' + name + '» عميل مسجّل لدينا؟', weak.map((c) => ({ k: c.id, l: 'نعم، هو: ' + c.name + (c.phone ? ' (' + c.phone + ')' : ' (بلا هاتف)') + ' · ' + custStats(c).n + ' ' + CFG.book.tab, i: 'users' })).concat([{ k: 'new', l: 'لا، عميل جديد بنفس الاسم', i: 'plus' }]));
+    if (!k) return false; if (k !== 'new') return fill(byId(DB.customers, k));
+  }
+  const c = { id: uid(), name, phone, created: Date.now() }; DB.customers.push(c); return c;
+}
+const custHint = (o, b) => {
+  const name = (o.name || '').trim(); if (!name && !digits(o.phone)) return '';
+  const cur = b && b.cid && byId(DB.customers, b.cid); if (cur && (norm(cur.name) === norm(name) || samePhone(cur.phone, o.phone))) return '✔ العميل: ' + cur.name;
+  const st = digits(o.phone) && DB.customers.find((c) => samePhone(c.phone, o.phone)); if (st) return '✔ عميل مسجّل: ' + st.name + ' (' + custStats(st).n + ' ' + CFG.book.tab + ')';
+  const wk = DB.customers.filter((c) => norm(c.name) === norm(name) && (!digits(c.phone) || !digits(o.phone))); if (wk.length) return '⚠ يوجد عميل بنفس الاسم' + (wk[0].phone ? ' (' + wk[0].phone + ')' : '') + '، سأسألك عند الحفظ هل هو نفسه.';
+  const sim = name.length > 2 ? DB.customers.filter((c) => norm(c.name).includes(norm(name)) || norm(name).includes(norm(c.name))).slice(0, 2) : []; if (sim.length) return 'ℹ أسماء قريبة: ' + sim.map((c) => c.name).join('، ') + ' — يمكنك اختيار العميل بزر «اختيار عميل مسجّل».';
+  return '＋ سيُسجَّل عميلاً جديداً';
+};
+function bookForm(b, preset) {
+  const isNew = !b; let picked = preset && preset.cid ? { id: preset.cid, name: preset.name } : null;
+  const el = form(isNew ? CFG.book.single + ' جديد' : 'تعديل ' + CFG.book.single, bookFields(), b || preset || { status: CFG.book.statuses[0], date: today() }, async (o) => {
+    const c = await resolveCust(o, b, picked); if (c === false) return bookForm(b, Object.assign({}, preset, o));
+    o.cid = c.id; o.name = o.name.trim();
     if (isNew) DB.bookings.push(Object.assign({ id: uid(), created: Date.now(), payments: [] }, o)); else Object.assign(b, o); persist(); render(); toast('حُفظ');
-  }, { del: !isNew, delMsg: 'حذف هذا السجل ودفعاته؟', onDel: () => { (b.payments || []).forEach((p) => { if (p.img) void dropPhotos([p.img]); }); DB.bookings = DB.bookings.filter((x) => x !== b); persist(); render(); } });
+  }, { extra: DB.customers.length ? `<button type="button" class="btn quiet small" data-pickc>${ic('users')}اختيار عميل مسجّل</button>` : '', live: (o) => custHint(o, b), del: !isNew, delMsg: 'حذف هذا السجل ودفعاته؟', onDel: () => { (b.payments || []).forEach((p) => { if (p.img) void dropPhotos([p.img]); }); DB.bookings = DB.bookings.filter((x) => x !== b); persist(); render(); } });
+  const pc = $('[data-pickc]', el); if (pc) pc.onclick = async () => {
+    const f = $('form', el), q = norm(f.elements.name.value), cs = DB.customers.slice().sort((a, c) => (norm(c.name).includes(q) ? 1 : 0) - (norm(a.name).includes(q) ? 1 : 0) || a.name.localeCompare(c.name, 'ar')).slice(0, 40);
+    const k = await menu('اختيار عميل مسجّل', cs.map((c) => ({ k: c.id, l: c.name + (c.phone ? ' (' + c.phone + ')' : ''), i: 'users' }))); const c = k && byId(DB.customers, k); if (!c) return;
+    picked = { id: c.id, name: c.name }; f.elements.name.value = c.name; if (f.elements.phone) f.elements.phone.value = c.phone || ''; f.dispatchEvent(new Event('input', { bubbles: true }));
+  };
 }
 function viewBook(b) {
   const paid = bPaid(b), ag = num(b.agreed);
@@ -152,7 +264,7 @@ function viewBook(b) {
   $('[data-k=pay]', el).onclick = () => { closeSheet(true); payForm(b); };
   $$('[data-prt]', el).forEach((x) => { x.onclick = () => printReceipt(b, b.payments.find((p) => p.id === x.dataset.prt)); });
   $$('[data-delp]', el).forEach((x) => { x.onclick = async () => { if (await ask('حذف هذه الدفعة؟', 'حذف')) { const p = b.payments.find((q) => q.id === x.dataset.delp); if (p && p.img) void dropPhotos([p.img]); b.payments = b.payments.filter((q) => q !== p); persist(); render(); closeSheet(true); viewBook(b); } }; });
-  $('[data-k=more]', el).onclick = async () => { const k = await menu(b.name, [{ k: 'copy', l: 'نسخ الملخص', i: 'copy' }, { k: 'share', l: 'مشاركة الملخص', i: 'share' }, { k: 'print', l: 'طباعة كشف', i: 'print' }, { k: 'del', l: 'حذف', i: 'trash', danger: 1 }]); if (k === 'copy') await copyText(bText(b)); if (k === 'share') await shareText(bText(b), b.name); if (k === 'print') printHTML(`<div class="paper">${letterhead()}<h2 class="ph">كشف: ${E(b.name)}</h2><table class="pt"><tr><th>البيان</th><td>${E(b.what || '')}</td></tr><tr><th>التاريخ</th><td>${E(fDate(b.date))}</td></tr><tr><th>المتفق عليه</th><td>${E(money(ag))}</td></tr><tr><th>المدفوع</th><td>${E(money(paid))}</td></tr><tr><th>المتبقي</th><td>${E(money(Math.max(0, ag - paid)))}</td></tr></table></div>`); if (k === 'del' && await ask('حذف هذا السجل ودفعاته؟', 'حذف')) { (b.payments || []).forEach((p) => { if (p.img) void dropPhotos([p.img]); }); DB.bookings = DB.bookings.filter((x) => x !== b); persist(); render(); } };
+  $('[data-k=more]', el).onclick = async () => { const k = await menu(b.name, [b.phone && { k: 'call', l: 'اتصال', i: 'phone' }, b.cid && byId(DB.customers, b.cid) && { k: 'cust', l: 'ملف العميل وكل تعاملاته', i: 'users' }, { k: 'copy', l: 'نسخ الملخص', i: 'copy' }, { k: 'share', l: 'مشاركة الملخص', i: 'share' }, { k: 'print', l: 'طباعة كشف', i: 'print' }, { k: 'del', l: 'حذف', i: 'trash', danger: 1 }]); if (k === 'call') location.href = 'tel:' + telClean(b.phone); if (k === 'cust') { closeSheet(true); viewCust(byId(DB.customers, b.cid)); } if (k === 'copy') await copyText(bText(b)); if (k === 'share') await shareText(bText(b), b.name); if (k === 'print') printHTML(`<div class="paper">${letterhead()}<h2 class="ph">كشف: ${E(b.name)}</h2><table class="pt"><tr><th>البيان</th><td>${E(b.what || '')}</td></tr><tr><th>التاريخ</th><td>${E(fDate(b.date))}</td></tr><tr><th>المتفق عليه</th><td>${E(money(ag))}</td></tr><tr><th>المدفوع</th><td>${E(money(paid))}</td></tr><tr><th>المتبقي</th><td>${E(money(Math.max(0, ag - paid)))}</td></tr></table></div>`); if (k === 'del' && await ask('حذف هذا السجل ودفعاته؟', 'حذف')) { (b.payments || []).forEach((p) => { if (p.img) void dropPhotos([p.img]); }); DB.bookings = DB.bookings.filter((x) => x !== b); persist(); render(); } };
 }
 const bText = (b) => [`*${DB.profile.name || CFG.name}*`, `${CFG.book.single}: ${b.name}`, b.what && `${CFG.book.itemLabel}: ${b.what}`, b.date && `الموعد: ${fDate(b.date)} ${b.time || ''}`, `المتفق عليه: ${money(num(b.agreed))}`, `المدفوع: ${money(bPaid(b))}`, `المتبقي: ${money(bRest(b))}`].filter(Boolean).join('\n');
 function payForm(b) {

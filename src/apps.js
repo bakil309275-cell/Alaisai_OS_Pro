@@ -9,12 +9,30 @@
   // يُحقن داخل الإطار المعزول: window.Alaisai = { toast, get, set, remove, keys, env }
   Viewer.preamble = (env) => '(function(){var p={},n=0;var bf=null;addEventListener("message",function(e){var d=e.data;if(e.source!==parent||!d||!d.alaisai)return;if(d.back){var r;try{r=bf&&bf()}catch(x){r=false}Promise.resolve(r).then(function(h){c("backack",[!!h])},function(){c("backack",[false])});return}if(!p[d.id])return;var x=p[d.id];delete p[d.id];d.ok?x[0](d.result):x[1](new Error(d.error))});' +
     'function c(o,a){return new Promise(function(r,j){var i=++n;p[i]=[r,j];parent.postMessage({alaisai:1,id:i,op:o,args:a},"*")})}' +
-    'window.Alaisai={version:1,env:' + JSON.stringify(env).replace(/</g, '\\u003c') + ',toast:function(m){return c("toast",[String(m)])},' +
+    'window.Alaisai={version:1,env:' + JSON.stringify(env).replace(/</g, '\\u003c') + ',toast:function(m){return c("toast",[String(m)])},share:function(o){return c("share",[o||{}])},print:function(h,t){return c("print",[String(h),String(t||"")])},' +
     'get:function(k){return c("get",[k]).then(function(v){return v==null?null:JSON.parse(v)})},set:function(k,v){return c("set",[k,JSON.stringify(v)])},' +
     'onBack:function(f){bf=typeof f==="function"?f:null;return c("backhook",[!!bf])},remove:function(k){return c("remove",[k])},keys:function(){return c("keys",[])},contact:function(o){return c("contact",[o||{}])},' +
     'pool:{put:function(k,b,n,s){return b.arrayBuffer().then(function(a){return c("pput",[k,n||b.name||k,b.type,a,s||""])})},get:function(k){return c("pget",[k]).then(function(r){return r&&{name:r.name,type:r.type,size:r.size,blob:new Blob([r.data],{type:r.type})}})},remove:function(k){return c("pdel",[k])},list:function(){return c("plist",[])},sources:function(){return c("psrc",[])}},' +
     'vault:{put:function(k,b,n){return b.arrayBuffer().then(function(a){return c("vput",[k,n||b.name||k,b.type,a])})},get:function(k){return c("vget",[k]).then(function(r){return r&&{name:r.name,type:r.type,size:r.size,blob:new Blob([r.data],{type:r.type})}})},remove:function(k){return c("vdel",[k])},list:function(){return c("vlist",[])},usage:function(){return c("vusage",[])}}};' +
     'addEventListener("keydown",function(e){if(e.key==="Escape")setTimeout(function(){if(!e.defaultPrevented)c("escape",[])},0)})})();';
+
+  // مشاركة وطباعة نيابةً عن الإضافات المعزولة (الإطار المعزول لا يملك صلاحيتهما)
+  Viewer.hostShare = async (o) => {
+    const text = String(o.text || '').slice(0, 20000), title = String(o.title || '').slice(0, 120), SH = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Share;
+    try { if (SH) { await SH.share({ title, text, dialogTitle: 'مشاركة عبر' }); return true; } if (navigator.share) { await navigator.share({ title, text }); return true; } } catch (e) { if (e && e.name === 'AbortError') return false; }
+    try { await navigator.clipboard.writeText(text); UI.toast('نُسخ النص، الصقه في أي تطبيق', 'info'); return true; } catch (_) { throw new Error('المشاركة غير متاحة'); }
+  };
+  Viewer.hostPrint = async (html, title) => {
+    if (html.length > 3000000) throw new Error('المحتوى كبير للطباعة');
+    if (window.Perms && Perms.native) {
+      await Perms.shareFiles([new File([html], (String(title || 'طباعة').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60) || 'طباعة') + '.html', { type: 'text/html' })], '', title);
+      UI.toast('افتح الملف في المتصفح أو تطبيق الطباعة ثم اطبعه', 'info', 6000); return true;
+    }
+    const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-same-origin allow-modals'); f.style.cssText = 'position:fixed;width:0;height:0;border:0;visibility:hidden';
+    await new Promise((res, rej) => { f.onload = res; f.onerror = rej; f.srcdoc = html; document.body.appendChild(f); });
+    const w = f.contentWindow; const done = () => setTimeout(() => f.remove(), 500); w.onafterprint = done; setTimeout(() => f.remove(), 120000);
+    w.focus(); w.print(); return true;
+  };
 
   Viewer.bridge = (frame, ns, label) => {
     let last = 0, burst = 0;
@@ -40,6 +58,11 @@
           clearTimeout(handler._bt);
           if (a[0] === true) { if (window.Nav) Nav.sync('addon-back:' + ns, true, close); } else if (window.OS) OS.closeStage();
           return ok(m.id, true);
+        }
+        if (m.op === 'share' || m.op === 'print') {
+          const now = Date.now(); if (now - (handler._s || 0) < 800) return fail(m.id, 'حاول بعد قليل'); handler._s = now;
+          const pr = m.op === 'share' ? Viewer.hostShare(a[0] && typeof a[0] === 'object' ? a[0] : {}) : (typeof a[0] === 'string' ? Viewer.hostPrint(a[0], String(a[1] || label || '')) : Promise.reject(new Error('محتوى غير صالح')));
+          pr.then((r) => ok(m.id, r), (er) => fail(m.id, String(er && er.message || 'خطأ'))); return;
         }
         if (m.op === 'contact') {
           const now = Date.now(); if (now - (handler._c || 0) < 2000) return fail(m.id, 'حاول بعد قليل'); handler._c = now;

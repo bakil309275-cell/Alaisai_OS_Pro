@@ -233,4 +233,78 @@ await t('ملفات اللغة: لا مفاتيح مكررة ولا قيم فا�
   assert.ok(Object.keys(reg.en).length > 100);
 });
 
+await t('منظومة التجارة (commerce.js): الواجهة لا تصكّ مالاً، وكل عملية تمر عبر الخادم', async () => {
+  const calls = [], me = { uid: 5, bal: 7.5, earn: 3, ledger: [{ id: 1, ts: 1, kind: 'redeem', bal: 5, earn: 0, meta: 'كرت' }], payouts: [], inventory: [{ gid: 'g-1', n: 2 }], owned: [{ kind: 'addon', id: 'a1' }] };
+  const cfg = { commissionPct: 25, addonCommissionPct: 20, minPayout: 5, gifts: [{ id: 'g-1', icon: '🌹', name: 'وردة', price: 0.5 }], packages: [{ id: 'cp-1', name: 'بداية', price: 1, size: '100 نقطة', duration: '30 يوم' }], payments: [], geo: [], adPackages: [{ id: 'ap-1', name: 'أسبوع', price: 5, desc: '' }], plans: [{ id: 'sub-vip', name: 'VIP', price: 3, badge: '', tone: 'warn', features: [] }], channels: [], addons: [{ id: 'a1', name: 'دفتر', price: 4, desc: '', dev: 0 }, { id: 'a2', name: 'منظم', price: 2, desc: '', dev: 0 }], rewardedAds: [] };
+  const reply = (status, j) => ({ r: { ok: status < 300, status, json: async () => j } });
+  const c2 = {
+    console, TextEncoder, TextDecoder, crypto: nodeCrypto.webcrypto, URL, Blob, Set, Map, Uint32Array, setTimeout, clearTimeout,
+    UI: { esc: UI.esc, toast() {} },
+    Store: { _m: new Map(), async get(k) { return this._m.get(k); }, async set(k, v) { this._m.set(k, JSON.parse(JSON.stringify(v))); } },
+    document: { addEventListener() {}, getElementById: () => null },
+    Control: {
+      async ownerKeyApi() { return 'k'; },
+      async fetchApi(path, init) {
+        calls.push([init && init.method || 'GET', path, init && init.body]);
+        if (path === '/v1/eco/config') return reply(200, cfg);
+        if (path === '/v1/eco/ads') return reply(200, { items: [{ id: 9, business: 'متجر', text: 'عرض', region: 'تعز', views: 0 }] });
+        if (path === '/v1/eco/owner/summary') return reply(200, { usersBal: 7.5, creatorsEarn: 3, platformProfit: 1, devPool: 0, cards: { total: 2, used: 1, unusedValue: 1 }, payouts: { pending: 0, pendingAmt: 0, paidAmt: 0 } });
+        if (path === '/v1/eco/owner/cards' && init.method === 'POST') return reply(200, { batch: 'B', cards: [{ pin: '123456789', ref: 'C-1', pkgName: 'بداية', price: 1, size: '100 نقطة', duration: '30 يوم' }] });
+        if (path === '/v1/eco/owner/cards') return reply(200, { items: [{ ref: 'C-1', pkgname: 'بداية', price: 1, hint: '789', used_by: 0, revoked: 0 }] });
+        if (path.startsWith('/v1/eco/owner/payouts')) return reply(200, { items: [] });
+        if (path === '/v1/eco/owner/config') { const b = JSON.parse(init.body); return reply(200, Object.assign({}, cfg, b)); }
+        return reply(404, {});
+      },
+    },
+  };
+  c2.Community = { st: { token: 'T' }, async call(path, o = {}) { calls.push([o.method || 'GET', path, o.body]); if (path === '/v1/eco/me') return Object.assign({ _s: 200 }, me); if (path === '/v1/eco/redeem') return o.body.pin === '000000001' ? { _s: 409, error: 'هذا الكرت مستخدم مسبقاً' } : { _s: 200, ok: true, amount: 5, label: 'ذهبية', bal: 12.5 }; if (path === '/v1/eco/gift') return o.body.gift === 'g-1' ? { _s: 200, ok: true, platCut: 0.13, creatorCut: 0.37 } : { _s: 402, error: 'x' }; return { _s: 200, ok: true, item: { id: o.body && o.body.id, name: 'دفتر' } }; } };
+  c2.window = c2; vm.createContext(c2);
+  vm.runInContext(fs.readFileSync('src/commerce.js', 'utf8'), c2, { filename: 'src/commerce.js' }); // NOSONAR اختبار: ملف commerce.js من المشروع
+  const { Commerce } = c2;
+  await Commerce.init(); await Commerce.sync(true);
+
+  // 1) لا أرقام وهمية: الأرقام والقوائم من الخادم فقط
+  assert.equal(Commerce.st.userBalance, 7.5); assert.equal(Commerce.st.userEarn, 3);
+  assert.equal(Commerce.st.generatedVoucherCards.length, 1); assert.equal(Commerce.st.generatedVoucherCards[0].pin, '••••••789');
+  assert.equal(Commerce.st.activeAds[0].business, 'متجر');
+  assert.equal(Commerce.st.addonsCatalog.find((a) => a.id === 'a1').purchased, true); assert.equal(Commerce.st.addonsCatalog.find((a) => a.id === 'a2').purchased, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(Commerce.st.userGiftInventory)), [{ gid: 'g-1', giftName: 'وردة', icon: '🌹', count: 2 }]);
+  assert.equal(Commerce.st.ownerProfit, 1);
+  assert.ok(Commerce.st.subscriptionPlans.some((p) => p.id === 'sub-free') && Commerce.st.subscriptionPlans.some((p) => p.id === 'sub-vip'));
+
+  // 2) الشحن: رمز 9 أرقام فقط، ورفض الخادم يظهر كما هو
+  assert.equal((await Commerce.redeemRecharge('', '12345')).ok, false);
+  assert.equal((await Commerce.redeemRecharge('', '000000001')).ok, false);
+  const ok = await Commerce.redeemRecharge('', '123 456 789'); assert.equal(ok.ok, true); assert.equal(ok.amount, 5);
+  assert.equal(JSON.stringify(calls.filter((c) => c[1] === '/v1/eco/redeem').pop()[2]), JSON.stringify({ pin: '123456789' }));
+
+  // 3) الهدايا: لا هدية بلا هوية مستلم، وتُرسل هوية المستلم للخادم
+  assert.equal((await Commerce.sendGift('g-1', 'علي')).ok, false);
+  const g = await Commerce.sendGift('g-1', 'علي', 42); assert.equal(g.ok, true);
+  assert.equal(JSON.stringify(calls.filter((c) => c[1] === '/v1/eco/gift').pop()[2]), JSON.stringify({ to: 42, gift: 'g-1' }));
+  assert.equal((await Commerce.useFreeGift(0, 'علي', 42)).ok, true);
+  assert.equal(JSON.stringify(calls.filter((c) => c[1] === '/v1/eco/gift').pop()[2]), JSON.stringify({ to: 42, gift: 'g-1', free: true }));
+
+  // 4) الشراء بمعرّف العنصر (السعر من الخادم لا من الواجهة)
+  assert.equal((await Commerce.buyAddon('a2')).ok, true);
+  assert.equal(JSON.stringify(calls.filter((c) => c[1] === '/v1/eco/spend').pop()[2]), JSON.stringify({ kind: 'addon', id: 'a2' }));
+  assert.equal((await Commerce.launchAd({ business: '', text: 'x', pkgId: 'ap-1' })).ok, false);
+  assert.equal((await Commerce.launchAd({ business: 'م', text: 'ن', pkgId: 'ap-1', region: 'تعز' })).ok, true);
+
+  // 5) كروت المالك: الأرقام الصريحة في الذاكرة فقط ولا تُحفظ
+  const batch = await Commerce.generateVoucherBatch('cp-1', 1);
+  assert.equal(batch.ok, true); assert.equal(batch.created[0].pin, '123456789');
+  assert.equal((await Commerce.generateVoucherBatch('cp-1', 500)).ok, false);
+  assert.ok(!JSON.stringify(await c2.Store.get('commerce')).includes('123456789'), 'لا رقم كرت صريح في التخزين المحلي');
+  assert.ok(Commerce.renderFreshCardsHtml().includes('123456789'));
+
+  // 6) إعداد المالك يُرفع للخادم (العمولة تُقبل حتى 90%)
+  assert.equal(Commerce.setCommission(95), false); assert.equal(Commerce.setCommission(10), true); await Commerce._cfgQ;
+  assert.equal(JSON.parse(calls.filter((c) => c[1] === '/v1/eco/owner/config').pop()[2]).commissionPct, 10);
+
+  // 7) بلا تسجيل دخول لا تعمل أي عملية مالية
+  c2.Community.st.token = '';
+  const no = await Commerce.redeemRecharge('', '123456789'); assert.equal(no.ok, false); assert.match(no.error, /سجّل الدخول/);
+});
+
 console.log(`\n${n} اختبار ناجح`);

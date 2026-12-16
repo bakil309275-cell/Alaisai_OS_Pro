@@ -79,8 +79,9 @@
     open() { OS.openSystem('🛍️ متجر الإضافات', (el) => this.mount(el)); },
     async mount(el) {
       await this.loadHidden();
-      el.innerHTML = '<div class="sys-pad"><div class="panel"><input class="field" type="search" id="cat-q" placeholder="🔍 ابحث في الإضافات" aria-label="بحث في الإضافات"></div><div id="cat-list" aria-live="polite"><p style="color:var(--muted)">⏳ جارٍ تحميل الكتالوج…</p></div></div>';
-      const list = el.querySelector('#cat-list'), q = el.querySelector('#cat-q');
+      el.innerHTML = '<div class="sys-pad"><div class="panel"><input class="field" type="search" id="cat-q" placeholder="🔍 ابحث في الإضافات" aria-label="بحث في الإضافات"></div><div id="cat-list" aria-live="polite"><p style="color:var(--muted)">⏳ جارٍ تحميل الكتالوج…</p></div><div id="cat-eco-box"></div></div>';
+      const list = el.querySelector('#cat-list'), q = el.querySelector('#cat-q'), ecoBox = el.querySelector('#cat-eco-box');
+      UI.loadScript('src/commerce.js').then(() => Commerce.init()).then(() => { if (ecoBox && ecoBox.isConnected) Commerce.renderCatalogSection(ecoBox); }).catch(() => {});
       const native = window.NativeUpdate?.native, ready = new Set();
       let index = this.index;
       const rows = () => {

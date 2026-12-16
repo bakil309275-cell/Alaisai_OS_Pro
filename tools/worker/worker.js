@@ -5,6 +5,7 @@
 // ===== منصة العيسائي والاشتراكات (ملف واحد ليسهل لصقه في لوحة Cloudflare) =====
 // منصة العيسائي: حسابات، منشورات، تعليقات، بلاغات، وطلبات اشتراك. تُستدعى من worker.js.
 // الأمان: كلمات المرور PBKDF2 مملّحة، رموز الدخول HMAC بانتهاء، كل المدخلات تُقيَّد، حدود معدّل لكل حساب/جهاز.
+import { ECO_TABLES, eco } from './eco.js';
 const enc = new TextEncoder();
 // فحوص خطية الزمن (بدل تعابير نمطية قد تتراجع بشكل متسارع مع مدخلات طويلة)
 const isMail = (x) => { const s = String(x || ''); if (s.length > 254 || /\s/.test(s)) return false; const a = s.indexOf('@'), d = s.lastIndexOf('.'); return a > 0 && a === s.lastIndexOf('@') && d > a + 1 && d < s.length - 1; };
@@ -1567,7 +1568,7 @@ async function ensure(env) {
     'CREATE TABLE IF NOT EXISTS reactions (item TEXT, kind TEXT, did TEXT, ts INTEGER, PRIMARY KEY (item, kind, did))',
     'CREATE INDEX IF NOT EXISTS reactions_did ON reactions (did, ts)',
     'CREATE TABLE IF NOT EXISTS inbox (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, did TEXT, kind TEXT, name TEXT, phone TEXT, subject TEXT, text TEXT, addon TEXT)',
-  ].concat(TABLES)) await q(env, s).run();
+  ].concat(TABLES, ECO_TABLES)) await q(env, s).run();
   for (const s of MIGRATE) { try { await q(env, s).run(); } catch (_) { /* العمود موجود */ } }
   ready = true;
 }
@@ -1601,6 +1602,8 @@ export default {
 
       const pr = await platform(req, env, p, u, { J, q, rows, one, str, body, owner: (r) => owner(r, env), same, now });
       if (pr) return pr;
+      const er = await eco(req, env, p, { J, q, rows, one, str, body, owner: (r) => owner(r, env), same, now }, { who, secret });
+      if (er) return er;
       if (p === '/v1/hello' && req.method === 'POST') {
         const b = await body(req); if (!b || !DID.test(String(b.did))) return J({ error: 'bad' }, 400);
         await retry(() => q(env, 'INSERT INTO devices (did, first, last, ver) VALUES (?,?,?,?) ON CONFLICT(did) DO UPDATE SET last = excluded.last, ver = excluded.ver', b.did, now, now, str(b.ver, 12)).run()); // upsert متكرر الأمان

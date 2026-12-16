@@ -52,7 +52,7 @@ async function exportCatalog() {
 const cardText = () => { const p = DB.profile; return [`*${p.name || CFG.name}*`, p.kind, p.bio, ...p.phones.map((c) => '📞 ' + c.v + (c.t ? ' (' + c.t + ')' : '')), ...p.emails.map((c) => '✉️ ' + c.v), addrText() && '📍 ' + addrText(), p.map, ...p.links.map((c) => c.v)].filter(Boolean).join('\n'); };
 
 /* ----- النسخ الاحتياطي ----- */
-function exportBackup() { download((CFG.id) + '-نسخة-' + today() + '.json', JSON.stringify({ format: 'alaisai-biz', sector: CFG.id, profile: DB.profile, lists: DB.lists, bookings: DB.bookings, inquiries: DB.inquiries, posts: DB.posts })); toast('نُزّلت النسخة (بلا الصور)'); }
+function exportBackup() { download((CFG.id) + '-نسخة-' + today() + '.json', JSON.stringify({ format: 'alaisai-biz', sector: CFG.id, profile: DB.profile, lists: DB.lists, bookings: DB.bookings, customers: DB.customers, inquiries: DB.inquiries, posts: DB.posts })); toast('نُزّلت النسخة (بلا الصور)'); }
 async function importBackup() {
   const [f] = await pickFile('.json,application/json'); if (!f) return; let o; try { o = JSON.parse(await f.text()); } catch (e) { return toast('ملف غير صالح'); }
   if (!o || o.format !== 'alaisai-biz' || o.sector !== CFG.id) return toast('هذه النسخة ليست من إضافة ' + CFG.name);
@@ -83,6 +83,8 @@ const A = {
   go: (d) => goto(d.t, d.l, d.s), tip: (d) => { const g = d.g.split('|'); goto(g[0], g[1] && g[1] !== 'inq' ? g[1] : null, g[1] === 'inq' ? 'inq' : null); },
   search: searchSheet, list: (d) => { S.list = d.l; S.filter = ''; S.q = ''; render(); }, flt: (d) => { S.filter = S.filter === d.k && d.k && d.k !== '__hide' ? (d.k.indexOf(SEP) >= 0 ? d.k.slice(0, d.k.lastIndexOf(SEP)) : '') : d.k; render(); }, fltEdit: () => { const l = lcfg(S.list), f = l.fields.find((x) => x.n === l.filter); if (f) openPicker(Object.assign({ key: l.id + '.' + l.filter }, f, { req: 0 }), S.filter && S.filter !== '__hide' ? S.filter : '', (v) => { S.filter = v || ''; render(); }); },
   newRec: () => recForm(lcfg(S.list)), viewRec: (d) => viewRec(lcfg(S.list), byId(recs(S.list), d.id)), recMenu: (d) => recMenu(lcfg(S.list), byId(recs(S.list), d.id)),
+  view: (d) => { if (S.tab === 'cat') S.cview = d.k; else S.bview = d.k; render(); }, tcopy: () => S.tm && copyText(S.tm.M.map((r) => r.join('\t')).join('\n')), tprint: () => S.tm && printMatrix(S.tm.title, S.tm.M),
+  bseg: (d) => { S.bseg = d.k; S.bq = ''; render(); }, newCust: () => custForm(), viewCust: (d) => viewCust(byId(DB.customers, d.id)),
   newBook: () => bookForm(), viewBook: (d) => viewBook(byId(DB.bookings, d.id)), bflt: (d) => { S.bfilter = d.k; render(); },
   seg: (d) => { S.seg = d.k; render(); }, newPost: () => postForm(), draftPost, viewPost: (d) => viewPost(byId(DB.posts, d.id)), postMenu: (d) => postMenu(byId(DB.posts, d.id)),
   newInq: () => inqForm(), viewInq: (d) => viewInq(byId(DB.inquiries, d.id)),

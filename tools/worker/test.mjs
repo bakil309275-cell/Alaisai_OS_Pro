@@ -4,7 +4,7 @@ import { localRequest } from './local-request.mjs';
 let DatabaseSync; try { ({ DatabaseSync } = await import('node:sqlite')); } catch (_) { console.log('تخطّي: node:sqlite غير متاح'); process.exit(0); }
 const mod = await import('./worker.js'); const W = mod.default;
 const sql = new DatabaseSync(':memory:');
-const DB = { prepare: (s) => ({ bind: (...a) => ({ run: async () => { sql.prepare(s).run(...a); return {}; }, all: async () => ({ results: sql.prepare(s).all(...a).map((r) => ({ ...r })) }), first: async () => { const r = sql.prepare(s).get(...a); return r ? { ...r } : null; } }), run: async () => { sql.prepare(s).run(); return {}; } }) };
+const DB = { prepare: (s) => ({ bind: (...a) => ({ _s: s, _a: a, run: async () => { const r = sql.prepare(s).run(...a); return { meta: { changes: Number(r.changes) } }; }, all: async () => ({ results: sql.prepare(s).all(...a).map((r) => ({ ...r })) }), first: async () => { const r = sql.prepare(s).get(...a); return r ? { ...r } : null; } }), run: async () => { sql.prepare(s).run(); return {}; } }), batch: async (list) => { sql.exec('BEGIN'); try { const out = []; for (const x of list) { const r = sql.prepare(x._s).run(...x._a); out.push({ meta: { changes: Number(r.changes) } }); } sql.exec('COMMIT'); return out; } catch (e) { sql.exec('ROLLBACK'); throw e; } } };
 const env = { DB, OWNER_KEY: 'k'.repeat(24) };
 let n = 0, bad = 0; const t = async (name, fn) => { try { await fn(); n++; console.log('✓', name); } catch (e) { bad++; console.log('✗', name, '\n ', e.message); } };
 const autoDid = (b) => (b && b.ident && b.did === undefined ? Object.assign({ did: ('t' + String(b.ident).toLowerCase().replace(/[^a-z0-9]/g, '') + '0000000000000000').slice(0, 32) }, b) : b);
@@ -616,5 +616,99 @@ await t('بدء بارد: طلبات متزامنة تنجح كلها دون ت�
   const rs = await Promise.all([1, 2, 3, 4].map(() => W3.fetch(new Request('http://localhost/v1/posts'), e3)));
   assert.deepEqual(rs.map((r) => r.status), [200, 200, 200, 200]);
   assert.ok(!/ready\s*=\s*\(async/.test(fs.readFileSync(new URL('./worker.js', import.meta.url), 'utf8')), 'لا وعد تهيئة مخزَّن على مستوى الوحدة');
+});
+
+// ---------- المنظومة المالية ----------
+const OK = env.OWNER_KEY; let ecoUidA = 0, ecoUidB = 0, PINS = [];
+const wal = async (tok) => (await call('/v1/eco/me', { auth: tok })).j;
+const sumAll = () => { const r = sql.prepare('SELECT COALESCE(SUM(bal),0) b, COALESCE(SUM(earn),0) e FROM eco_w').get(); return Number(r.b) + Number(r.e); };
+const minted = () => Number(sql.prepare("SELECT COALESCE(SUM(bal+earn),0) s FROM eco_led WHERE kind IN ('redeem','adjust')").get().s);
+await t('المالية: الإعداد عام، والمحفظة تتطلب دخولاً، ولوحة المالك بمفتاح المالك فقط', async () => {
+  const c = await call('/v1/eco/config'); assert.equal(c.s, 200); assert.equal(c.j.commissionPct, 25); assert.ok(c.j.gifts.length >= 10);
+  assert.equal((await call('/v1/eco/me')).s, 401); assert.equal((await call('/v1/eco/owner/summary')).s, 401); assert.equal((await call('/v1/eco/owner/summary', { auth: TA })).s, 401);
+  ecoUidA = (await call('/v1/me', { auth: TA })).j.user.id; ecoUidB = (await call('/v1/me', { auth: TB })).j.user.id;
+  const w = await wal(TA); assert.equal(w.bal, 0); assert.equal(w.earn, 0);
+});
+await t('المالية: توليد كروت 9 أرقام (يُحفظ التجزئة فقط) وحدود الكمية', async () => {
+  assert.equal((await call('/v1/eco/owner/cards', { method: 'POST', auth: OK, body: { pkg: 'cp-3', qty: 0 } })).s, 400);
+  assert.equal((await call('/v1/eco/owner/cards', { method: 'POST', auth: OK, body: { pkg: 'nope', qty: 2 } })).s, 400);
+  const r = await call('/v1/eco/owner/cards', { method: 'POST', auth: OK, body: { pkg: 'cp-3', qty: 3 } }); assert.equal(r.s, 200); PINS = r.j.cards.map((x) => x.pin);
+  assert.equal(PINS.length, 3); assert.ok(PINS.every((x) => /^\d{9}$/.test(x)) && new Set(PINS).size === 3);
+  const raw = JSON.stringify(sql.prepare('SELECT * FROM eco_card').all()); assert.ok(!PINS.some((x) => raw.includes(x)), 'لا رقم كرت صريح في القاعدة');
+  const l = await call('/v1/eco/owner/cards', { auth: OK }); assert.equal(l.j.items.length, 3); assert.ok(!JSON.stringify(l.j).includes(PINS[0]));
+});
+await t('المالية: شحن بكرت يرفع الرصيد مرة واحدة فقط، والخاطئ يُحتسب محاولة', async () => {
+  assert.equal((await call('/v1/eco/redeem', { method: 'POST', auth: TA, body: { pin: '12345' } })).s, 400);
+  assert.equal((await call('/v1/eco/redeem', { method: 'POST', auth: TA, body: { pin: '999999999' } })).s, 400);
+  let r = await call('/v1/eco/redeem', { method: 'POST', auth: TA, body: { pin: PINS[0] } }); assert.equal(r.s, 200); assert.equal(r.j.amount, 5); assert.equal(r.j.bal, 5);
+  r = await call('/v1/eco/redeem', { method: 'POST', auth: TB, body: { pin: PINS[0] } }); assert.equal(r.s, 409); assert.equal((await wal(TB)).bal, 0);
+  r = await call('/v1/eco/redeem', { method: 'POST', auth: TA, body: { pin: PINS[0] } }); assert.equal(r.s, 409); assert.equal((await wal(TA)).bal, 5);
+  const [x, y] = await Promise.all([call('/v1/eco/redeem', { method: 'POST', auth: TB, body: { pin: PINS[1] } }), call('/v1/eco/redeem', { method: 'POST', auth: TA, body: { pin: PINS[1] } })]);
+  assert.equal([x.s, y.s].filter((v) => v === 200).length, 1, 'كرت واحد يخدم طلباً واحداً فقط عند التزامن');
+});
+await t('المالية: هدية بعمولة المنصة، مستحقات الصانع، ولا هدية من رصيد ناقص أو لنفسك', async () => {
+  assert.equal((await call('/v1/eco/gift', { method: 'POST', auth: TA, body: { to: ecoUidA, gift: 'g-1' } })).s, 400);
+  assert.equal((await call('/v1/eco/gift', { method: 'POST', auth: TA, body: { to: ecoUidB, gift: 'g-12' } })).s, 402);
+  const before = await wal(TA), r = await call('/v1/eco/gift', { method: 'POST', auth: TA, body: { to: ecoUidB, gift: 'g-7' } }); assert.equal(r.s, 200);
+  assert.equal(r.j.platCut, 1.25); assert.equal(r.j.creatorCut, 3.75);
+  const a = await wal(TA), b = await wal(TB); assert.equal(+(before.bal - a.bal).toFixed(2), 5); assert.equal(b.earn, 3.75);
+  const s = (await call('/v1/eco/owner/summary', { auth: OK })).j; assert.equal(s.platformProfit, 1.25);
+});
+await t('المالية: الحفظ المحاسبي — مجموع المحافظ يساوي ما صُكّ بالكروت والتسويات دائماً', async () => {
+  assert.equal(sumAll(), minted());
+  assert.equal(Number(sql.prepare('SELECT COALESCE(SUM(bal+earn),0) s FROM eco_led').get().s), sumAll());
+});
+await t('المالية: سحب مستحقات الصانع (حد أدنى، ثلاثة طلبات معلّقة، رفض يعيد المبلغ، دفع يُغلق)', async () => {
+  assert.equal((await call('/v1/eco/payout', { method: 'POST', auth: TB, body: { amt: 1, method: 'جيب', acct: '777000111' } })).s, 400);
+  assert.equal((await call('/v1/eco/payout', { method: 'POST', auth: TB, body: { amt: 50, method: 'جيب', acct: '777000111' } })).s, 402);
+  let r = await call('/v1/eco/payout', { method: 'POST', auth: TB, body: { amt: 3.75, method: 'جيب', acct: '777000111' } }); assert.equal(r.s, 400, 'أقل من الحد الأدنى 5$');
+  await call('/v1/eco/owner/adjust', { method: 'POST', auth: OK, body: { uid: ecoUidB, amt: 6.25, to: 'earn', note: 'اختبار' } });
+  assert.equal((await wal(TB)).earn, 10);
+  r = await call('/v1/eco/payout', { method: 'POST', auth: TB, body: { amt: 6, method: 'جيب', acct: '777000111' } }); assert.equal(r.s, 200); assert.equal(r.j.earn, 4);
+  const pend = await call('/v1/eco/owner/payouts', { auth: OK }); assert.equal(pend.j.items.length, 1); assert.equal(pend.j.items[0].amt, 6);
+  const id = pend.j.items[0].id;
+  assert.equal((await call('/v1/eco/owner/payouts/' + id, { method: 'POST', auth: OK, body: { action: 'reject', note: 'حساب خاطئ' } })).j.ok, true);
+  assert.equal((await wal(TB)).earn, 10); assert.equal((await call('/v1/eco/owner/payouts/' + id, { method: 'POST', auth: OK, body: { action: 'reject' } })).s, 404);
+  r = await call('/v1/eco/payout', { method: 'POST', auth: TB, body: { amt: 10, method: 'جيب', acct: '777000111' } }); assert.equal(r.s, 200);
+  const id2 = (await call('/v1/eco/owner/payouts', { auth: OK })).j.items[0].id;
+  assert.equal((await call('/v1/eco/owner/payouts/' + id2, { method: 'POST', auth: OK, body: { action: 'paid' } })).j.ok, true);
+  const w = await wal(TB); assert.equal(w.earn, 0); assert.equal(w.payouts.find((x) => x.id === id2).st, 'paid');
+  assert.equal((await call('/v1/eco/owner/summary', { auth: OK })).j.payouts.paidAmt, 10);
+});
+await t('المالية: عمولة قابلة للتعديل تُطبّق، والإعداد المشوّه يُنقّى', async () => {
+  assert.equal((await call('/v1/eco/redeem', { method: 'POST', auth: TA, body: { pin: PINS[2] } })).s, 200);
+  const bad2 = await call('/v1/eco/owner/config', { method: 'PUT', auth: OK, body: { commissionPct: 999, gifts: [{ id: '<x>', name: 'ب' }, { id: 'g-1', icon: '🌹', name: '<b>وردة</b>', price: -5, extra: 'x' }] } });
+  assert.equal(bad2.j.commissionPct, 90); assert.equal(bad2.j.gifts.length, 1); assert.equal(bad2.j.gifts[0].price, 0); assert.ok(!('extra' in bad2.j.gifts[0]));
+  assert.equal((await call('/v1/eco/owner/config', { method: 'PUT', auth: TA, body: {} })).s, 401);
+  await call('/v1/eco/owner/config', { method: 'PUT', auth: OK, body: { commissionPct: 10, gifts: [{ id: 'g-9', icon: '🚀', name: 'صاروخ', price: 2 }] } });
+  const r = await call('/v1/eco/gift', { method: 'POST', auth: TA, body: { to: ecoUidB, gift: 'g-9' } }); assert.equal(r.j.platCut, 0.2); assert.equal(r.j.creatorCut, 1.8);
+});
+await t('المالية: شراء إضافة/باقة بسعر الخادم، لا شراء مكرر، وإعلان مكافأة مرة يومياً', async () => {
+  await call('/v1/eco/owner/config', { method: 'PUT', auth: OK, body: { addonCommissionPct: 20, addons: [{ id: 'ad1', name: 'دفتر', price: 1 }], rewardedAds: [{ id: 'ra1', title: 'إعلان', rewardType: 'gift', giftId: 'g-9' }, { id: 'ra2', title: 'نقدي', rewardType: 'cash', amount: 0.5 }] } });
+  assert.equal((await call('/v1/eco/spend', { method: 'POST', auth: TA, body: { kind: 'addon', id: 'nope' } })).s, 400);
+  let r = await call('/v1/eco/spend', { method: 'POST', auth: TA, body: { kind: 'addon', id: 'ad1' } }); assert.equal(r.s, 200);
+  assert.equal((await call('/v1/eco/spend', { method: 'POST', auth: TA, body: { kind: 'addon', id: 'ad1' } })).s, 409);
+  assert.ok((await wal(TA)).owned.some((x) => x.kind === 'addon' && x.id === 'ad1'));
+  r = await call('/v1/eco/reward', { method: 'POST', auth: TA, body: { ad: 'ra1' } }); assert.equal(r.j.reward, 'gift');
+  assert.equal((await call('/v1/eco/reward', { method: 'POST', auth: TA, body: { ad: 'ra1' } })).s, 429);
+  assert.deepEqual((await wal(TA)).inventory, [{ gid: 'g-9', n: 1 }]);
+  const free = await call('/v1/eco/gift', { method: 'POST', auth: TA, body: { to: ecoUidB, gift: 'g-9', free: true } }); assert.equal(free.s, 200);
+  assert.equal((await call('/v1/eco/gift', { method: 'POST', auth: TA, body: { to: ecoUidB, gift: 'g-9', free: true } })).s, 400, 'لا هدية مجانية متبقية');
+  assert.equal(sumAll() + Number(sql.prepare("SELECT COALESCE(SUM(amt),0) s FROM eco_pay WHERE st='paid'").get().s), minted(), 'الحفظ المحاسبي بعد كل العمليات (المحافظ + المدفوع = المصكوك)');
+});
+await t('المالية: حملة إعلانية تُخصم وتُنشر للجميع', async () => {
+  assert.equal((await call('/v1/eco/spend', { method: 'POST', auth: TA, body: { kind: 'ad', id: 'ap-1', business: '', text: '' } })).s, 400);
+  await call('/v1/eco/owner/adjust', { method: 'POST', auth: OK, body: { uid: ecoUidA, amt: 20, to: 'bal', note: 'اختبار' } });
+  const r = await call('/v1/eco/spend', { method: 'POST', auth: TA, body: { kind: 'ad', id: 'ap-1', business: 'متجر س', text: 'عرض', region: 'تعز' } });
+  assert.equal(r.s, 200); const l = await call('/v1/eco/ads'); assert.equal(l.j.items.length, 1); assert.equal(l.j.items[0].region, 'تعز');
+});
+await t('المالية: بحث المالك الشامل (مستخدم، كرت، سحب، سجل) ومحمي', async () => {
+  assert.equal((await call('/v1/eco/owner/search?q=سعيد')).s, 401);
+  let r = await call('/v1/eco/owner/search?q=' + encodeURIComponent('عمر'), { auth: OK }); assert.ok(r.j.users.some((x) => x.id === ecoUidB));
+  const ref = (await call('/v1/eco/owner/cards', { auth: OK })).j.items[0].ref;
+  r = await call('/v1/eco/owner/search?q=' + ref, { auth: OK }); assert.equal(r.j.cards[0].ref, ref);
+  r = await call('/v1/eco/owner/search?q=777000111', { auth: OK }); assert.ok(r.j.payouts.length >= 1);
+  r = await call('/v1/eco/owner/search?q=' + encodeURIComponent('%'), { auth: OK }); assert.equal(r.s, 200);
+  r = await call('/v1/eco/owner/ledger?uid=' + ecoUidB, { auth: OK }); assert.ok(r.j.items.length >= 3);
 });
 console.log(`\n${n} اختبار ناجح`); process.exit(bad ? 1 : 0);

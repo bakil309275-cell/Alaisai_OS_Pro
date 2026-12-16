@@ -23,6 +23,8 @@ const waNum = (s) => telClean(s).replace(/^\+/, '').replace(/^00/, '');
 
 /* ===== الأيقونات ===== */
 const IC = {
+  list: '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+  users: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18.5 14.5c1.6.8 2.5 2.4 2.5 5.5"/>',
   home: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
   grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
   cal: '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
@@ -53,9 +55,21 @@ const ic = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden=
 
 /* ===== البيانات ===== */
 const LIMIT = 256 * 1024;
-const DB = { profile: { name: '', kind: '', bio: '', cur: 'ريال', phones: [], emails: [], banks: [], links: [], addr: {}, map: '', extra: {}, splash: { on: false, mode: 'first' } }, lists: {}, opts: {}, bookings: [], inquiries: [], posts: [], seen: 0 };
+const DB = { profile: { name: '', kind: '', bio: '', cur: 'ريال', phones: [], emails: [], banks: [], links: [], addr: {}, map: '', extra: {}, splash: { on: false, mode: 'first' } }, lists: {}, opts: {}, bookings: [], customers: [], inquiries: [], posts: [], seen: 0 };
 const Meta = { bytes: 0, full: false };
 const emptyProfile = () => ({ name: '', kind: '', bio: '', cur: 'ريال', phones: [], emails: [], banks: [], links: [], addr: {}, map: '', extra: {}, splash: { on: false, mode: 'first' } });
+const digits = (s) => String(s || '').replace(/\D/g, '');
+const samePhone = (a, b) => { const x = digits(a), y = digits(b); return x.length >= 6 && y.length >= 6 && x.slice(-9) === y.slice(-9); };
+/* ربط الطلبات القديمة بسجل عملاء: الهاتف هو المعرّف القاطع؛ بلا هاتف لا يُدمج إلا الاسم المطابق تماماً، وتشابه الأسماء وحده لا يدمج أحداً */
+function migrateCust() {
+  DB.bookings.forEach((b) => {
+    if (b.cid && DB.customers.some((c) => c.id === b.cid)) return;
+    const nm = norm((b.name || '').trim());
+    let c = (digits(b.phone) && DB.customers.find((x) => samePhone(x.phone, b.phone))) || (!digits(b.phone) && DB.customers.find((x) => !digits(x.phone) && norm(x.name) === nm)) || null;
+    if (!c) { c = { id: uid(), name: (b.name || '').trim(), phone: b.phone || '', created: b.created || Date.now() }; DB.customers.push(c); }
+    if (!c.phone && b.phone) c.phone = b.phone; b.cid = c.id;
+  });
+}
 function normalize(o) {
   const x = o && typeof o === 'object' ? o : {};
   DB.profile = Object.assign(emptyProfile(), x.profile || {});
@@ -65,6 +79,8 @@ function normalize(o) {
   CFG.lists.forEach((l) => { if (!Array.isArray(DB.lists[l.id])) DB.lists[l.id] = []; });
   DB.opts = x.opts && typeof x.opts === 'object' && !Array.isArray(x.opts) ? x.opts : {};
   DB.bookings = (Array.isArray(x.bookings) ? x.bookings : []).map((b) => Object.assign({ payments: [] }, b));
+  DB.customers = (Array.isArray(x.customers) ? x.customers : []).filter((c) => c && c.id && typeof c.name === 'string');
+  migrateCust();
   DB.inquiries = Array.isArray(x.inquiries) ? x.inquiries : [];
   DB.posts = Array.isArray(x.posts) ? x.posts : [];
   DB.seen = x.seen || 0;
@@ -92,7 +108,7 @@ const persist = () => { clearTimeout(saveTimer); saveTimer = setTimeout(flush, 3
 function flush() {
   clearTimeout(saveTimer);
   chain = chain.then(async () => {
-    try { const p = await pack({ v: 1, profile: DB.profile, lists: DB.lists, opts: DB.opts, bookings: DB.bookings, inquiries: DB.inquiries, posts: DB.posts, seen: DB.seen }); Meta.bytes = JSON.stringify(p).length + 8; await saveDb(p); Meta.full = false; }
+    try { const p = await pack({ v: 1, profile: DB.profile, lists: DB.lists, opts: DB.opts, bookings: DB.bookings, customers: DB.customers, inquiries: DB.inquiries, posts: DB.posts, seen: DB.seen }); Meta.bytes = JSON.stringify(p).length + 8; await saveDb(p); Meta.full = false; }
     catch (e) { Meta.full = true; toast('تعذّر الحفظ: امتلأت مساحة الجهاز. صدّر نسخة واحذف ما لا تحتاجه.'); }
   });
   return chain;
@@ -123,6 +139,7 @@ async function hydrate(root = document) {
 function download(name, text, type = 'application/json') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
 function pickFile(accept, multiple) { return new Promise((res) => { const i = $('#fpick'); i.accept = accept; i.multiple = !!multiple; i.value = ''; i.onchange = () => res([...i.files]); i.click(); }); }
 async function shareText(text, title) {
+  if (window.Alaisai && Alaisai.share) { try { await Alaisai.share({ text, title: title || '' }); return; } catch (e) { /* نجرّب الطرق الأخرى */ } }
   try { if (navigator.share) { await navigator.share({ title: title || '', text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(text); toast('نُسخ النص، الصقه في أي تطبيق'); } catch (e) { window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank'); }
 }

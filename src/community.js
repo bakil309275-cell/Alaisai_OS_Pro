@@ -10,7 +10,7 @@
   const day = (t) => new Date(t).toLocaleDateString('ar', { year: 'numeric', month: 'short', day: 'numeric' });
   const KIND_L = { business: '🏪 تاجر', company: '🏢 شركة', pro: '👨‍⚕️ مختص' };
   const PAGE_T = [['facebook', 'فيسبوك'], ['whatsapp', 'واتساب'], ['telegram', 'تلغرام'], ['instagram', 'انستغرام'], ['x', 'إكس'], ['youtube', 'يوتيوب'], ['tiktok', 'تيك توك'], ['site', 'موقع أو صفحة أخرى']];
-  const TABS = [['feed', '🏠', 'الموجز'], ['chan', '📣', 'القناة'], ['mine', '🔑', 'اشتراكي'], ['me', '👤', 'حسابي']];
+  const TABS = [['feed', '🏠', 'الموجز'], ['chan', '📣', 'القناة'], ['mine', '🔑', 'اشتراكي'], ['ads', '📈', 'الترويج'], ['me', '👤', 'حسابي']];
   const Community = {
     st: { token: '', user: null, pages: [], vch: null }, sheet: null, feed: [], pfeed: [], scope: 'platform', ctx: null, groups: [], invites: [], q: '', searching: false, draft: { text: '', link: '', media: [], dest: [] }, view: 'feed', post: null, conn: 'load', filter: 'all', owner: null, ready: null, _prov: null, fp: null, _guardAsked: new Set(),
     init() { return this.ready || (this.ready = Store.get(K).then((s) => { if (s && typeof s === 'object') this.st = Object.assign(this.st, s); if (!Array.isArray(this.st.pages)) this.st.pages = []; if (this.st.vch) this.vch = this.st.vch; }).catch(() => {})); },
@@ -34,12 +34,14 @@
     /** open() يفتح المنصة العامة؛ open({scope:'addon:<معرّف>', name}) يفتحها بنافذة تفاعل الإضافة (من شريط نافذة الإضافة) */
     async open(o) {
       if (this.sheet) { this.close(); if (!o) return; }
-      UI.loadScript('src/vplayer.js').catch(() => {}); await this.init(); this.owner = await Control.ownerKeyApi(); setTimeout(() => this.guardPoll(), 1500);
+      UI.loadScript('src/vplayer.js').catch(() => {});
+      const ecoP = UI.loadScript('src/commerce.js').then(() => Commerce.init()).catch(() => {});
+      await this.init(); this.owner = await Control.ownerKeyApi(); setTimeout(() => this.guardPoll(), 1500);
       this.ctx = o && o.scope ? { id: String(o.scope).slice(6), name: o.name || String(o.scope).slice(6) } : null; this.scope = this.ctx ? o.scope : 'platform';
       this._ar = 0; this.feed = []; this.filter = 'all'; this.q = ''; this.searching = false; this.loadGroups();
       const s = document.createElement('section'); s.className = 'comm-sheet'; if (!document.getElementById('stage-overlay').classList.contains('hidden')) s.classList.add('over'); s.setAttribute('role', 'dialog'); s.setAttribute('aria-label', 'منصة العيسائي');
       s.innerHTML = '<div class="comm-grab" tabindex="0" role="slider" aria-label="حجم النافذة: اسحب أو استخدم الأسهم" aria-valuemin="20" aria-valuemax="95"><i></i></div>'
-        + '<header class="comm-head"><div class="comm-ttl"><strong>💬 منصة العيسائي</strong><span class="comm-chip" id="comm-chip"></span></div><div class="comm-acts"><button class="btn btn-sm" data-c="claude" aria-label="كلود المساعد" title="كلود: مساعد الاستخدام">🤖</button><button class="btn btn-sm" data-c="reload" aria-label="تحديث">🔄</button><button class="btn btn-sm" data-c="close" aria-label="إغلاق">✕</button></div></header>'
+        + '<header class="comm-head"><div class="comm-ttl"><strong>💬 منصة العيسائي</strong><span class="comm-chip" id="comm-chip"></span><span id="comm-wallet"></span></div><div class="comm-acts"><button class="btn btn-sm" data-c="claude" aria-label="كلود المساعد" title="كلود: مساعد الاستخدام">🤖</button><button class="btn btn-sm" data-c="reload" aria-label="تحديث">🔄</button><button class="btn btn-sm" data-c="close" aria-label="إغلاق">✕</button></div></header>'
         + '<div class="comm-body" id="comm-body" tabindex="-1"></div><nav class="comm-nav" id="comm-nav" aria-label="أقسام المنصة"></nav>';
       document.body.appendChild(s); this.sheet = s; this.setH(70);
       const g = s.querySelector('.comm-grab'); let y0 = 0, h0 = 0, drag = false;
@@ -55,16 +57,36 @@
         if (navigator.onLine !== false) this.syncGroups(false);
       });
       this.view = 'feed'; this.nav(); this.render(); this.load();
+      ecoP.then(() => { if (this.sheet) this.refreshEco(); });
     },
     setH(v) { this.h = Math.max(20, Math.min(95, v)); if (this.sheet) { this.sheet.style.setProperty('--h', this.h + 'vh'); this.sheet.querySelector('.comm-grab').setAttribute('aria-valuenow', Math.round(this.h)); } },
     close() { clearTimeout(this._art); if (window.Vid) Vid.stop(); if (window.Chat) Chat.stop(); clearInterval(this._vp); clearTimeout(this._gp); if (this.sheet) this.sheet.remove(); this.sheet = null; if (window.Nav) Nav.sync('comm-view', false); },
     go(v) { this.view = v; if (window.Nav) Nav.sync('comm-view', v !== 'feed', () => this.go('feed')); this.nav(); this.render(); const b = document.getElementById('comm-body'); if (b) b.scrollTop = 0; },
     nav() {
       const n = document.getElementById('comm-nav'); if (!n) return; const main = { compose: 'feed', comments: 'feed', sent: 'feed', grp: 'feed', prof: this.pback === 'me' ? 'me' : 'feed', edit: 'me', verify: 'me', forgot: 'me', guard: 'owner' }[this.view] || this.view;
-      const tabs = (this.st.user ? [TABS[0], TABS[1], ['chat', '💬', 'الأصدقاء'], TABS[2], TABS[3]] : TABS).concat(this.owner ? [['owner', '🛡', 'المالك'], ['osearch', '🔎', 'بحث']] : []), un = window.Chat ? Chat.total() : 0;
+      const baseTabs = this.st.user ? [TABS[0], TABS[1], ['chat', '💬', 'الأصدقاء'], TABS[2], TABS[3], TABS[4]] : TABS;
+      const ecoPrev = !this.owner && window.Commerce && Commerce.st && Commerce.st.ownerPreview ? [['ecom', '🛡', 'المالك']] : [];
+      const tabs = baseTabs.concat(this.owner ? [['owner', '🛡', 'المالك'], ['osearch', '🔎', 'بحث']] : ecoPrev), un = window.Chat ? Chat.total() : 0;
       n.innerHTML = tabs.map(([k, i, l]) => `<button type="button" class="comm-tab" data-c="${k === 'osearch' ? 'osearch' : 'go'}" data-v="${k}" aria-current="${k === main}">${i}<span>${l}</span>${k === 'chat' && un ? `<b class="chat-un" aria-label="${un} رسائل غير مقروءة">${un}</b>` : ''}</button>`).join('');
       const hd = this.sheet && this.sheet.querySelector('.comm-head strong'); if (hd) hd.textContent = this.ctx ? '💬 مجتمع ' + this.ctx.name : '💬 منصة العيسائي';
+      const w = document.getElementById('comm-wallet'); if (w) w.innerHTML = window.Commerce ? Commerce.walletBadgeHtml() : '';
       const c = document.getElementById('comm-chip'); if (c) { const m = (this.conn === 'ok' && (!Control.net.ok || this.snapTs)) ? ['🌸 غير متصل', 'pink'] : { ok: ['🟢 متصل', 'ok'], err: ['🔴 تعذّر الاتصال', 'err'], off: ['⚪ غير مفعّلة', 'off'], load: ['⏳ جارٍ الاتصال', 'off'] }[this.conn]; c.textContent = m[0]; c.dataset.s = m[1]; }
+    },
+    refreshEco() {
+      if (!this.sheet || !window.Commerce) return;
+      this.nav();
+      const f = document.getElementById('comm-eco-feed');
+      if (f && this.view === 'feed') Commerce.renderFeedExtras(f, { hasLiveFeed: this.feed.length > 0 });
+      const ch = document.getElementById('comm-eco-chan');
+      if (ch && this.view === 'chan') Commerce.renderChannelsSection(ch);
+      const sb = document.getElementById('comm-eco-sub');
+      if (sb && this.view === 'mine') Commerce.renderSubSection(sb);
+      const ow = document.getElementById('comm-eco-owner');
+      if (ow && this.view === 'owner') Commerce.renderOwnerDashboard(ow);
+      const adHost = this.view === 'ads' && document.getElementById('comm-body');
+      if (adHost) Commerce.renderAdsView(adHost);
+      const ecomHost = this.view === 'ecom' && document.getElementById('comm-ecom-host');
+      if (ecomHost) Commerce.renderOwnerDashboard(ecomHost);
     },
     // ---------- البيانات ----------
     snapKey() { return this.scope + '|' + this.filter; },
@@ -296,7 +318,7 @@
       return `<article class="ctl-card comm-post${p.official ? ' official' : ''}"><header class="comm-ph"><button type="button" class="comm-avb"${link} aria-label="صفحة ${E(au.name)}">${p.official ? '<span class="comm-av" aria-hidden="true">⭐</span>' : this.av(au)}</button><span class="grow"><strong${link} class="${au.id ? 'comm-lnk' : ''}">${E(au.name)}</strong>${KIND_L[au.kind] ? ` <span class="badge">${KIND_L[au.kind]}</span>` : ''}${p.official ? ' <span class="badge">رسمي</span>' : ''}${p.pin ? ' <span class="badge">📌 مثبّت</span>' : ''}<small>${ago(p.ts)}${this.scope.startsWith('group:') ? ' · ' + E(absT(p.ts)) : ''}</small></span></header>`
         + (p.text ? `<p class="comm-tx">${E(p.text)}</p>` : '') + (p.media || []).map((m) => this.media(m)).join('') + (okUrl(p.link) ? `<p><a href="${E(p.link)}" target="_blank" rel="noopener noreferrer">${E(p.link)}</a></p>` : '')
         + (tags ? `<div class="comm-tags">${tags}</div>` : '')
-        + Control.rxBar({ id: 'p' + p.id }) + `<footer>${full ? '' : `<button class="btn btn-sm" data-c="comments" data-id="${p.id}">💬 ${p.comments || 0}</button>`}<button class="btn btn-sm" data-c="share" data-id="${p.id}">📤 مشاركة</button>${p.text && !this.hasVid(p) ? `<button class="btn btn-sm" data-c="copy" data-id="${p.id}">📋 نسخ</button>` : ''}`
+        + Control.rxBar({ id: 'p' + p.id }) + `<footer>${full ? '' : `<button class="btn btn-sm" data-c="comments" data-id="${p.id}">💬 ${p.comments || 0}</button>`}<button class="btn btn-sm" data-c="gift" data-id="${p.id}">🎁 هدية</button><button class="btn btn-sm" data-c="share" data-id="${p.id}">📤 مشاركة</button>${p.text && !this.hasVid(p) ? `<button class="btn btn-sm" data-c="copy" data-id="${p.id}">📋 نسخ</button>` : ''}`
         + (me && p.mine ? `<button class="btn btn-sm" data-c="del" data-id="${p.id}">🗑 حذف</button>` : '') + (!p.mine ? `<button class="btn btn-sm" data-c="report" data-id="${p.id}">🚩 بلاغ</button>` : '')
         + (this.owner ? `<button class="btn btn-sm" data-c="mod" data-op="pin" data-id="${p.id}">${p.pin ? '📍 إلغاء التثبيت' : '📌 تثبيت'}</button><button class="btn btn-sm" data-c="mod" data-op="hide" data-id="${p.id}">🙈 إخفاء</button><button class="btn btn-sm btn-danger" data-c="mod" data-op="delpost" data-id="${p.id}">🗑 حذف</button>${au.id ? `<button class="btn btn-sm btn-danger" data-c="mod" data-op="ban" data-id="${au.id}">🚫 حظر</button>` : ''}` : '') + '</footer></article>';
     },
@@ -305,11 +327,21 @@
       if (window.Chat) return Chat.view(b); b.innerHTML = this.skel();
       UI.loadScript('src/chat.js').then(() => { if (this.view === 'chat') this.render(); }).catch(() => { b.innerHTML = this.empty('📡', 'تعذّر تحميل الأصدقاء', 'تحقق من الاتصال ثم أعد المحاولة.'); });
     },
+    adsView(b) {
+      if (window.Commerce) return Commerce.init().then(() => { if (b.isConnected && this.view === 'ads') Commerce.renderAdsView(b); });
+      b.innerHTML = this.skel();
+      UI.loadScript('src/commerce.js').then(() => Commerce.init()).then(() => { if (this.view === 'ads') this.render(); }).catch(() => {});
+    },
+    ecomView(b) {
+      b.innerHTML = '<div class="ctl-card eco-vip-card"><strong>🧪 معاينة لوحة تحكم المالك المالية</strong><p class="muted sm">بيئة معاينة محلية لإدارة الكروت 9 أرقام والطباعة A4 والعمولة والهدايا ووسائل الدفع وإعلانات الفيديو.</p></div><div id="comm-ecom-host"></div>';
+      const h = b.querySelector('#comm-ecom-host');
+      UI.loadScript('src/commerce.js').then(() => Commerce.init()).then(() => { if (h && h.isConnected) Commerce.renderOwnerDashboard(h); }).catch(() => {});
+    },
     skel() { return '<div class="comm-sk" aria-hidden="true"></div><div class="comm-sk"></div><div class="comm-sk"></div>'; },
     empty(ico, t, d, btn) { return `<div class="comm-empty"><div class="ico" aria-hidden="true">${ico}</div><strong>${E(t)}</strong><p class="muted">${E(d)}</p>${btn || ''}</div>`; },
     render() {
       const b = document.getElementById('comm-body'); if (!b) return;
-      const f = { feed: this.feedView, compose: this.composeView, sent: this.sentView, comments: this.commentsView, grp: this.grpView, chan: this.chanView, mine: this.mineView, me: this.meView, edit: this.editView, prof: this.profView, owner: this.ownerView, verify: this.verifyView, forgot: this.forgotView, guard: this.guardView, chat: this.chatView }[this.view];
+      const f = { feed: this.feedView, compose: this.composeView, sent: this.sentView, comments: this.commentsView, grp: this.grpView, chan: this.chanView, mine: this.mineView, ads: this.adsView, me: this.meView, edit: this.editView, prof: this.profView, owner: this.ownerView, ecom: this.ecomView, verify: this.verifyView, forgot: this.forgotView, guard: this.guardView, chat: this.chatView }[this.view];
       (f || this.feedView).call(this, b); this.vwatch();
     },
     /** الشريط العلوي: ثابت لا يختفي مع تمرير المنشورات، ويُمرَّر أفقياً (دائرة الحساب، حقل التفكير، بحث، ثم المرشِّحات) */
@@ -345,7 +377,9 @@
         const gs = /^group:\d+$/.test(this.scope) && this.gseen ? this.gseen : 0, di = gs ? list.findIndex((p) => p.ts <= gs) : -1;
         h += list.length ? list.map((p, i) => (gs && i === (di < 0 ? list.length : di) && i > 0 ? `<p class="comm-newdiv" role="separator">⬆ منشورات جديدة منذ زيارتك الأخيرة (${E(absT(gs))})</p>` : '') + this.card(p)).join('') + (this.more ? '<div class="comm-bar"><button class="btn" data-c="more">عرض المزيد</button></div>' : '') : this.empty(k ? '🔍' : '📝', k ? 'لا نتائج مطابقة' : 'لا منشورات هنا بعد', k ? 'جرّب كلمة أخرى، أو اضغط Enter للبحث في الخادم.' : (this.scope === 'platform' ? 'كن أول من ينشر في منصة العيسائي.' : 'كن أول من ينشر في مجتمع هذه الإضافة.'), '<button class="btn btn-primary" data-c="compose">✏️ منشور جديد</button>');
       }
-      el.innerHTML = h;
+      el.innerHTML = h + '<div id="comm-eco-feed"></div>';
+      const ecoFeed = document.getElementById('comm-eco-feed');
+      if (ecoFeed && window.Commerce) Commerce.renderFeedExtras(ecoFeed, { hasLiveFeed: this.feed.length > 0 });
     },
     /** كل الوجهات الممكنة: المنصة، إضافاتك المثبّتة، وصفحاتك الخارجية */
     dests() {
@@ -436,17 +470,22 @@
       let h = '<div class="comm-bar"><button class="btn" data-c="contact">📩 تواصل مع المالك</button><button class="btn" data-c="shareapp">📤 شارك العيسائي برو</button></div>';
       if (ch.length) h += '<div class="ctl-card"><strong>صفحات المالك وقنواته</strong><div class="comm-bar">' + ch.map((x) => `<a class="btn btn-sm" href="${E(x.url)}" target="_blank" rel="noopener noreferrer">${E(x.name)}</a>`).join('') + '</div></div>';
       h += items.length ? items.map((i) => `<article class="ctl-card"><header><strong>${E(i.title)}</strong>${i.pin ? ' <span class="badge">📌</span>' : ''}</header>${i.body ? `<p class="comm-tx">${E(i.body)}</p>` : ''}${Control.rxBar(i)}<footer>${i.link ? `<a class="btn btn-sm" href="${E(i.link)}" target="_blank" rel="noopener noreferrer">فتح الرابط</a>` : ''}<button class="btn btn-sm" data-c="shareitem" data-id="${E(i.id)}">📤 مشاركة</button><button class="btn btn-sm" data-c="reportitem" data-id="${E(i.id)}">🚩 بلاغ</button></footer></article>`).join('') : this.empty('📣', 'لا إعلانات الآن', 'ستظهر هنا إعلانات المالك وتحديثاته.');
-      if (c.note) h += `<p class="muted">${E(c.note)}</p>`; b.innerHTML = h;
+      if (c.note) h += `<p class="muted">${E(c.note)}</p>`; b.innerHTML = h + '<div id="comm-eco-chan"></div>';
+      const ecoCh = document.getElementById('comm-eco-chan');
+      if (ecoCh && window.Commerce) Commerce.renderChannelsSection(ecoCh);
       Control.loadCounts(items.map((i) => i.id)).then((ok) => { if (ok && this.view === 'chan' && this.sheet) { const y = b.scrollTop; this.chanView(b); b.scrollTop = y; } });
     },
     plan(code) { try { const p = JSON.parse(decodeURIComponent(escape(atob(code.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))))); return p && typeof p === 'object' ? p : null; } catch (_) { return null; } },
     mineView(b) {
       const aid = Control.st.aid, subs = Object.entries(Control.st.subs || {}), pay = (Control.ch && Control.ch.pay) || [], rq = Control.st.rq || [];
-      b.innerHTML = `<div class="ctl-card"><strong>معرّف حسابك</strong><p><code dir="ltr">${E(aid)}</code> <button class="btn btn-sm" data-c="copyaid">📋 نسخ</button></p><p class="muted sm">رمز الاشتراك الذي يرسله لك المالك مربوط بهذا المعرّف فلا يعمل عند غيرك.</p></div>`
+      b.innerHTML = '<div id="comm-eco-sub"></div>'
+        + `<div class="ctl-card"><strong>معرّف حسابك</strong><p><code dir="ltr">${E(aid)}</code> <button class="btn btn-sm" data-c="copyaid">📋 نسخ</button></p><p class="muted sm">رمز الاشتراك الذي يرسله لك المالك مربوط بهذا المعرّف فلا يعمل عند غيرك.</p></div>`
         + '<div class="comm-bar"><button class="btn btn-primary" data-c="subreq">📨 طلب اشتراك</button><button class="btn" data-c="entercode">🔑 إدخال رمز</button></div>' + Control.priceCard()
         + (rq.length ? `<div class="ctl-card"><strong>⏳ طلبات بانتظار موافقة المالك (${rq.length})</strong><p class="muted sm">يُفعَّل الاشتراك تلقائياً عند القبول.</p><button class="btn btn-sm" data-c="syncq">🔄 تحقق الآن</button></div>` : '')
         + '<h4>اشتراكاتي</h4>' + (subs.length ? subs.map(([a, code]) => { const p = this.plan(code) || {}, exp = p.e ? p.e < Date.now() : false; return `<div class="ctl-card"><header><strong>${E(a === '*' ? 'كل الإضافات' : a)}</strong> <span class="badge">${exp ? '⛔ منتهٍ' : '✅ فعّال'}</span></header><p class="muted sm">${p.e ? (exp ? 'انتهى في ' : 'ينتهي في ') + day(p.e) : 'مدة مفتوحة'}</p>${exp ? `<button class="btn btn-sm btn-primary" data-c="subreq" data-a="${E(a)}">جدّد</button>` : ''}</div>`; }).join('') : this.empty('🔑', 'لا اشتراكات فعّالة', 'الإضافات المجانية تعمل دون اشتراك. اطلب اشتراكاً للإضافات المدفوعة.'))
         + (pay.length ? '<h4>طرق الدفع</h4><div class="ctl-card">' + pay.map((x) => `<p><b>${E(x.name)}:</b> <span dir="ltr">${E(x.details)}</span></p>`).join('') + '</div>' : '');
+      const ecoSub = document.getElementById('comm-eco-sub');
+      if (ecoSub && window.Commerce) Commerce.renderSubSection(ecoSub);
     },
     async meView(b) {
       const me = this.st.user;
@@ -849,7 +888,10 @@
         + '<div class="ctl-card" id="own-stor"><strong>💾 تخزين الملفات والفيديو</strong><p class="muted sm">جارٍ الفحص…</p></div>'
         + `<form class="comm-form" data-f="official"><h3>⭐ منشور رسمي</h3><textarea class="field" name="text" rows="3" maxlength="3000" placeholder="يظهر باسم العيسائي برو" aria-label="نص المنشور الرسمي"></textarea><label><input type="checkbox" name="pin"> تثبيت في الأعلى</label><div class="comm-bar"><button class="btn btn-primary" type="submit">نشر رسمي</button><button type="button" class="btn" data-c="subs">📨 طلبات الاشتراك</button></div></form>`
         + '<h4>الحسابات</h4>' + (us && us.users.length ? us.users.slice(0, 40).map((u) => `<div class="admin-row"><span class="grow">${E(u.name)} <small dir="ltr">${E(u.ident)}</small> ${u.banned ? '<span class="badge">محظور</span>' : ''}</span><button class="btn btn-sm" data-c="mod" data-op="${u.banned ? 'unban' : 'ban'}" data-id="${u.id}">${u.banned ? 'رفع الحظر' : '🚫 حظر'}</button><button class="btn btn-sm btn-danger" data-c="mod" data-op="deluser" data-id="${u.id}">🗑 حذف</button></div>`).join('') : '<p class="muted">لا حسابات.</p>')
-        + (us && us.reports.length ? '<h4 id="own-reports">🚩 منشورات عليها بلاغات</h4>' + us.reports.map((r) => `<div class="admin-row"><span class="grow">منشور #${r.post} — ${r.n} بلاغ</span><button class="btn btn-sm" data-c="mod" data-op="clearrep" data-id="${r.post}">✔ تجاهل البلاغات</button><button class="btn btn-sm" data-c="mod" data-op="hide" data-id="${r.post}">🙈 إخفاء</button><button class="btn btn-sm btn-danger" data-c="mod" data-op="delpost" data-id="${r.post}">🗑 حذف</button></div>`).join('') : '');
+        + (us && us.reports.length ? '<h4 id="own-reports">🚩 منشورات عليها بلاغات</h4>' + us.reports.map((r) => `<div class="admin-row"><span class="grow">منشور #${r.post} — ${r.n} بلاغ</span><button class="btn btn-sm" data-c="mod" data-op="clearrep" data-id="${r.post}">✔ تجاهل البلاغات</button><button class="btn btn-sm" data-c="mod" data-op="hide" data-id="${r.post}">🙈 إخفاء</button><button class="btn btn-sm btn-danger" data-c="mod" data-op="delpost" data-id="${r.post}">🗑 حذف</button></div>`).join('') : '')
+        + '<h4>💼 لوحة المالية والكروت والهدايا</h4><div id="comm-eco-owner"></div>';
+      const ecoOwn = b.querySelector('#comm-eco-owner');
+      if (ecoOwn && window.Commerce) Commerce.renderOwnerDashboard(ecoOwn);
       Control.call('/v1/admin/inbox', { base, key }).then((c) => { if (!c || !b.isConnected) return; b.querySelectorAll('[data-n]').forEach((el) => { const n = c[el.dataset.n]; el.textContent = n || ''; el.hidden = !n; }); const t = (c.help || 0) + (c.claude || 0) + (c.dev || 0) + (c.atk || 0), g = b.querySelector('#own-gn'); if (g && t) g.textContent = '(' + t + ' جديد)'; });
       const paintStor = async (set) => {
         const box = b.querySelector('#own-stor'); if (!box) return; const s = await Control.call('/v1/admin/storage', Object.assign({ base, key }, set === undefined ? {} : { method: 'POST', body: { on: set } }));
@@ -1067,6 +1109,7 @@
       if (a === 'osearch') { if (!window.OwnerSearch) await UI.loadScript('src/ownersearch.js'); return OwnerSearch.open(); }
       if (a === 'vset') { if (!window.Vid) await UI.loadScript('src/vplayer.js').catch(() => {}); return window.Vid && Vid.settings(); }
       if (a === 'comments') { this.post = +ds.id; return this.go('comments'); }
+      if (a === 'gift') { const p = this.findPost(+ds.id); if (!window.Commerce) await UI.loadScript('src/commerce.js').then(() => Commerce.init()); return Commerce.openGiftModalForTarget(p && p.author ? p.author.name : '', p && p.author ? p.author.id : 0); }
       if (a === 'share' || a === 'copy') { const p = this.findPost(+ds.id); if (!p) return; if (a === 'share') return this.sharePost(p); if (!p.text) return; try { await navigator.clipboard.writeText(p.text); UI.toast('تم النسخ', 'success'); } catch (_) { UI.toast('تعذّر النسخ', 'error'); } return; }
       if (a === 'react') { Control.react(ds.raw, ds.k).then(() => { const el = this.sheet && this.sheet.querySelector(`[data-a="react"][data-id="${ds.raw}"]`); if (el) el.closest('.ctl-rx').outerHTML = Control.rxBar({ id: ds.raw }); }); return; }
       if (a === 'del') { if (!(await UI.confirm('حذف منشورك؟', { okText: 'حذف' }))) return; const dr = await this.call('/v1/posts/' + ds.id, { method: 'DELETE' }); if (this.view === 'feed' && dr && dr.ok !== false && !dr.error) { this.feed = this.feed.filter((x) => x.id !== +ds.id); return this.render(); } this.go('feed'); return this.load(); }
