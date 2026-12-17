@@ -453,6 +453,37 @@
       this.pushCfg();
       return true;
     },
+    /** عمولة الهدايا والقنوات، عمولة متجر الإضافات، والحد الأدنى للسحب — تُحفظ معاً */
+    setFees({ comm, addon, min }) {
+      const c = Number.parseFloat(comm), a = Number.parseFloat(addon), m = Number.parseFloat(min);
+      if ([c, a].some((x) => Number.isNaN(x) || x < 0 || x > 90) || Number.isNaN(m) || m < 1 || m > 1000) return false;
+      Object.assign(this.st, { platformCommissionPct: c, addonCommissionPct: a, minPayout: m });
+      this.pushCfg();
+      return true;
+    },
+    // ---------- قوائم عامة: باقات الاشتراك، القنوات المدفوعة، باقات الترويج ----------
+    _COLL: {
+      plan: { arr: 'subscriptionPlans', title: 'باقة اشتراك', fields: [['name', 'الاسم', 'text'], ['price', LBL_PRICE, 'number'], ['badge', 'شارة قصيرة (اختياري)', 'text'], ['features', 'المزايا (ميزة في كل سطر)', 'textarea']], mk: (v, id) => ({ id, name: v.name, price: Number(v.price), badge: v.badge || '', tone: 'warn', features: String(v.features || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 12) }), get: (it) => ({ name: it.name, price: it.price, badge: it.badge, features: (it.features || []).join('\n') }), skip: (it) => it.id === 'sub-free', prefix: 'sub-' },
+      channel: { arr: 'vipChannels', title: 'قناة مدفوعة', fields: [['icon', 'الرمز (إيموجي)', 'text'], ['name', 'الاسم', 'text'], ['price', LBL_PRICE, 'number'], ['unit', 'الوحدة (شهر/سنة)', 'text'], ['desc', 'الوصف', 'text'], ['owner', 'رقم صاحب القناة (يأخذ حصته) أو 0', 'number']], mk: (v, id) => ({ id, icon: v.icon || '👑', name: v.name, price: Number(v.price), unit: v.unit || 'شهر', desc: v.desc || '', owner: Math.max(0, Math.floor(Number(v.owner) || 0)) }), get: (it) => ({ icon: it.icon, name: it.name, price: it.price, unit: it.unit, desc: it.desc, owner: it.owner || 0 }), prefix: 'ch-' },
+      adpkg: { arr: 'adPackages', title: 'باقة ترويج', fields: [['name', 'الاسم', 'text'], ['price', LBL_PRICE, 'number'], ['desc', 'الوصف', 'text']], mk: (v, id) => ({ id, name: v.name, price: Number(v.price), desc: v.desc || '' }), get: (it) => ({ name: it.name, price: it.price, desc: it.desc }), prefix: 'ap-' }
+    },
+    async _openCollDialog(kind, id) {
+      const c = this._COLL[kind], arr = this.st[c.arr], cur = id ? arr.find((x) => x.id === id) : null;
+      const val = cur ? c.get(cur) : {};
+      const v = await UI.dialog({ title: (id ? '✏️ تعديل ' : '➕ إضافة ') + c.title, okText: '💾 حفظ', fields: c.fields.map(([k, label, type]) => ({ id: k, label, type: type === 'text' ? undefined : type, rows: type === 'textarea' ? 4 : undefined, value: String(val[k] == null ? '' : val[k]), required: k === 'name' || k === 'price', maxlength: 120 })) });
+      if (!v) return;
+      const price = Number.parseFloat(v.price);
+      if (!String(v.name || '').trim() || Number.isNaN(price) || price <= 0) return UI.toast('أدخل اسماً وسعراً أكبر من صفر', 'warn');
+      const item = c.mk(Object.assign({}, v, { name: String(v.name).trim() }), id || c.prefix + Date.now().toString(36));
+      this._upsert(arr, id, item);
+      await this._afterCfg();
+    },
+    _collTable(kind, s) {
+      const c = this._COLL[kind], list = s[c.arr].filter((x) => !(c.skip && c.skip(x)));
+      const cells = { plan: (x) => `<td><strong>${E(x.name)}</strong></td><td dir="ltr">${Number(x.price).toFixed(2)}$</td><td class="muted">${E((x.features || []).join('، '))}</td>`, channel: (x) => `<td><strong>${E(x.icon)} ${E(x.name)}</strong></td><td dir="ltr">${Number(x.price).toFixed(2)}$ / ${E(x.unit)}</td><td class="muted">${x.owner > 0 ? 'صاحبها #' + Number(x.owner) : 'للمنصة'}</td>`, adpkg: (x) => `<td><strong>${E(x.name)}</strong></td><td dir="ltr">${Number(x.price).toFixed(2)}$</td><td class="muted">${E(x.desc || '')}</td>` }[kind];
+      return `<div class="eco-row-between eco-mb"><strong>${c.title}:</strong><button type="button" class="${BTN_SM} btn-primary" data-eco="coll-modal" data-k="${kind}">➕ إضافة</button></div>`
+        + `<div class="eco-table-wrap"><table class="eco-table"><thead><tr><th>الاسم</th><th>السعر</th><th>تفاصيل</th><th>إجراءات</th></tr></thead><tbody>${list.map((x) => '<tr>' + cells(x) + `<td class="eco-nowrap"><button type="button" class="${BTN_SM}" data-eco="coll-modal" data-k="${kind}" data-id="${E(x.id)}" aria-label="تعديل">✏️</button> <button type="button" class="${BTN_SM} btn-danger" data-eco="coll-del" data-k="${kind}" data-id="${E(x.id)}" aria-label="حذف">🗑️</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">لا عناصر بعد.</td></tr>'}</tbody></table></div>`;
+    },
     /** يرفع إعداد المالك للخادم (هو المرجع)، ثم يعتمد النسخة المُنقّاة العائدة */
     pushCfg() {
       this._cfgQ = (this._cfgQ || Promise.resolve()).catch(() => false).then(async () => {
@@ -838,11 +869,11 @@
         + '<div><label class="lbl" for="eco-batch-qty">عدد الكروت المراد إنتاجها:</label><input id="eco-batch-qty" type="number" class="field" min="1" max="100" value="8" dir="ltr"></div>'
         + '<div><label class="lbl" for="eco-sheet-cols">تخطيط الورقة (عدد الرصات):</label>'
         + `<select id="eco-sheet-cols" class="field" data-eco-cols><option value="3"${cols === 3 ? ' selected' : ''}>3 رصات في الورقة</option><option value="4"${cols === 4 ? ' selected' : ''}>4 رصات في الورقة</option></select></div>`
-        + '<div class="eco-align-end"><button type="button" class="btn eco-btn-gold eco-btn-block" data-eco="gen-batch">⚡ إنتاج الكروت</button></div>'
+        + '<div class="eco-align-end"><button type="button" class="btn eco-btn-gold eco-btn-block" data-eco="gen-batch">⚡ إنتاج وعرض ورقة A4</button></div>'
         + '</div>'
         + '<p class="muted sm">🔐 أرقام الكروت تُحفظ في الخادم مشفّرة ولا يمكن استرجاعها: تظهر مرة واحدة عند الإنتاج، فانسخها أو اطبعها فوراً.</p>'
         + `<div class="eco-voucher-bar"><strong>✅ كروت الخادم: <span>${s.generatedVoucherCards.length}</span> · ظاهرة الآن: <span>${(this._fresh || []).length}</span></strong>`
-        + `<div class="comm-bar"><button type="button" class="${BTN_SM}" data-eco="copy-vouchers">📋 نسخ</button><button type="button" class="${BTN_SM} btn-primary" data-eco="print-vouchers">🖨️ طباعة A4</button></div></div>`
+        + `<div class="comm-bar"><button type="button" class="${BTN_SM}" data-eco="copy-vouchers">📋 نسخ</button><button type="button" class="${BTN_SM} btn-primary" data-eco="print-vouchers">🖨️ آخر دفعة (A4)</button></div></div>`
         + `<div class="comm-bar"><button type="button" class="btn" data-eco="cards-toggle" aria-expanded="${this._showCards ? 'true' : 'false'}">${this._showCards ? '🙈 إخفاء قائمة الكروت' : '📋 عرض قائمة الكروت (' + (s.generatedVoucherCards.length + (this._fresh || []).length) + ')'}</button></div>`
         + (this._showCards ? `<div class="eco-vouchers-grid${cols === 4 ? ' cols-4' : ''}" id="eco-vouchers-grid">${this.renderVoucherCardsHtml()}</div>` : '')
         + '</div>'
@@ -868,9 +899,11 @@
         return `<tr><td class="eco-ico-cell">${E(g.icon)}</td><td><strong>${E(g.name)}</strong></td><td dir="ltr">${Number(g.price).toFixed(2)}$</td>`
           + `<td class="eco-pos" dir="ltr">${sp.platCut.toFixed(2)}$</td><td class="eco-escrow" dir="ltr">${sp.creatorCut.toFixed(2)}$</td>${_crudBtns('gift', g.id)}</tr>`;
       }).join('');
-      return '<div class="ctl-card"><div class="eco-row-between"><label for="eco-comm-inp"><strong>نسبة عمولة المنصة من الهدايا (%):</strong></label>'
-        + `<div class="comm-bar"><input id="eco-comm-inp" type="number" class="field eco-num-sm" min="0" max="100" step="1" value="${pct}" dir="ltr">`
-        + `<button type="button" class="${BTN_SM} btn-success" data-eco="comm-save">حفظ النسبة</button><button type="button" class="${BTN_SM}" data-eco="comm-zero">0%</button></div></div></div>`
+      return '<div class="ctl-card"><div class="eco-card-hd"><strong>💹 العمولات وحد السحب</strong></div><div class="eco-grid-2">'
+        + `<div><label class="lbl" for="eco-comm-inp">عمولة الهدايا والقنوات (%)</label><input id="eco-comm-inp" type="number" class="field" min="0" max="90" step="1" value="${pct}" dir="ltr"></div>`
+        + `<div><label class="lbl" for="eco-addc-inp">عمولة متجر الإضافات (%)</label><input id="eco-addc-inp" type="number" class="field" min="0" max="90" step="1" value="${Number(s.addonCommissionPct) || 0}" dir="ltr"></div>`
+        + `<div><label class="lbl" for="eco-minpay-inp">أقل مبلغ للسحب ($)</label><input id="eco-minpay-inp" type="number" class="field" min="1" max="1000" step="1" value="${Number(s.minPayout) || 5}" dir="ltr"></div>`
+        + `<div class="eco-align-end"><button type="button" class="btn btn-success eco-btn-block" data-eco="comm-save">💾 حفظ</button></div></div></div>`
         + `<div class="eco-row-between eco-mb"><strong>قائمة الهدايا:</strong><button type="button" class="${BTN_SM} eco-btn-gold" data-eco="gift-modal">➕ إضافة هدية</button></div>`
         + `<div class="eco-table-wrap"><table class="eco-table"><thead><tr><th>الرمز</th><th>الاسم</th><th>السعر</th><th>حصة المنصة (${pct}%)</th><th>حصة الصانع</th><th>إجراءات</th></tr></thead>`
         + `<tbody>${rows}</tbody></table></div>`;
@@ -920,8 +953,13 @@
         + '<p class="muted sm">ابحث باسم المستخدم أو بريده أو رقمه، أو برقم مرجع الكرت أو آخر 3 أرقام منه، أو برقم حساب السحب، أو بنص الحركة.</p>'
         + '<div class="comm-bar"><input id="eco-search-inp" class="field" maxlength="60" placeholder="اسم / بريد / #رقم / مرجع كرت / حساب سحب">'
         + '<button type="button" class="btn btn-primary" data-eco="owner-search">🔎 بحث</button></div><div id="eco-search-res"></div></div>'
-        + `<div class="ctl-card"><div class="eco-card-hd"><strong>🏦 طلبات سحب الصناع المعلّقة</strong><span class="badge">${s.ownerPayouts.length}</span></div>${pend}</div>`;
+        + `<div class="ctl-card"><div class="eco-card-hd"><strong>🏦 طلبات سحب الصناع المعلّقة</strong><span class="badge">${s.ownerPayouts.length}</span></div>${pend}</div>`
+        + this._renderPaymentsTab(s);
     },
+    _renderStoreTab(s) {
+      return this._renderAddonsTab(s) + '<hr class="eco-hr">' + this._collTable('plan', s) + '<hr class="eco-hr">' + this._collTable('channel', s) + '<hr class="eco-hr">' + this._collTable('adpkg', s);
+    },
+    _renderAdsTab(s) { return this._renderRadTab(s) + '<hr class="eco-hr">' + this._renderGeoTab(s); },
     _renderAddonsTab(s) {
       const rows = s.addonsCatalog.map((a) => `<tr><td><strong>${E(a.name)}</strong></td><td dir="ltr">${Number(a.price).toFixed(2)}$</td><td>${a.dev > 0 ? '#' + Number(a.dev) : 'حصة المطورين'}</td><td class="muted">${E(a.desc || '')}</td>${_crudBtns('addon', a.id)}</tr>`).join('');
       return `<div class="eco-row-between eco-mb"><strong>إضافات المتجر المدفوعة (عمولة المنصة ${Number(s.addonCommissionPct)}%):</strong><button type="button" class="${BTN_SM} btn-primary" data-eco="addon-modal">➕ إضافة</button></div>`
@@ -946,21 +984,17 @@
       const sub = s.ownerSub || 'cards-gen';
       const pct = Number(s.platformCommissionPct) || 0;
       const SUBS = [
-        ['cards-gen', '🎟️ توليد وطباعة الكروت والباقات'],
-        ['geo', '🌍 الاستهداف الجغرافي والمنصات'],
-        ['gifts', '🎁 الهدايا ونسبة العمولة'],
-        ['payments', '💳 وسائل الدفع والحسابات'],
-        ['addons', '🧩 إضافات المتجر'],
-        ['reward-ads', '🎬 إعلانات المكافآت والفيديو'],
-        ['money', '🏦 السحب والبحث والحسابات']
+        ['cards-gen', '🎟️ الكروت والباقات'],
+        ['gifts', '🎁 الهدايا والعمولات'],
+        ['store', '🛒 المتجر والاشتراكات'],
+        ['ads', '📣 الإعلانات والاستهداف'],
+        ['money', '🏦 الدفع والسحب والحسابات']
       ];
       const RENDERERS = {
         'cards-gen': () => this._renderCardsTab(s),
-        geo: () => this._renderGeoTab(s),
         gifts: () => this._renderGiftsTab(s, pct),
-        payments: () => this._renderPaymentsTab(s),
-        addons: () => this._renderAddonsTab(s),
-        'reward-ads': () => this._renderRadTab(s),
+        store: () => this._renderStoreTab(s),
+        ads: () => this._renderAdsTab(s),
         money: () => this._renderMoneyTab(s)
       };
       const bodyHtml = (RENDERERS[sub] || RENDERERS.money)();
@@ -976,16 +1010,54 @@
       this.bindEvents(host);
     },
 
-    /** طباعة A4: صفحات ثابتة (3 أو 4 رصات × 8 صفوف) بفاصل صفحة بين كل ورقة، ولا تُطبع إلا الأرقام الظاهرة حديثاً */
-    printVouchers() {
+    /** مستند A4 مستقل (صفحات ثابتة: رصات × 8 صفوف، فاصل صفحة) يُعرض للمعاينة نفسه ويُرسل للطابعة نفسه */
+    _a4Doc(cards, cols) {
+      const per = cols * 8, pages = [];
+      for (let i = 0; i < cards.length; i += per) pages.push(cards.slice(i, i + per));
+      const card = (v) => `<div class="c"><div class="h"><span>🛡️ العيسائي برو</span><span class="pr">${Number(v.price).toFixed(2)}$</span></div>`
+        + `<div class="p">${E(v.pkgName)}${v.size ? ' • ' + E(v.size) : ''}</div><div class="pin"><small>رقم الكرت (9 أرقام)</small><b>${E(v.pin)}</b></div>`
+        + `<div class="f"><span>${v.duration ? 'المدة: ' + E(v.duration) : ''}</span><span dir="ltr">${E(v.ref)}</span></div></div>`;
+      const css = '@page{size:A4 portrait;margin:8mm}*{box-sizing:border-box}body{margin:0;font-family:Tajawal,Tahoma,Arial,sans-serif;background:#e5e7eb}'
+        + `.pg{width:194mm;height:281mm;margin:0 auto 6px;background:#fff;display:grid;grid-template-columns:repeat(${cols},1fr);grid-auto-rows:1fr;gap:4mm;break-after:page;page-break-after:always}`
+        + '.pg:last-child{break-after:auto;page-break-after:auto}.c{border:.3mm dashed #333;border-radius:2mm;padding:2.5mm;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;color:#111;font-size:8pt}'
+        + '.h{display:flex;justify-content:space-between;font-weight:700}.pr{background:#fef3c7;border-radius:1mm;padding:0 1.5mm}.p{font-weight:700}'
+        + `.pin{background:#f1f5f9;border:1px solid #cbd5e1;border-radius:1.5mm;padding:1.5mm;text-align:center}.pin small{display:block;font-size:6.5pt;color:#475569}.pin b{display:block;direction:ltr;font:700 ${cols === 3 ? 12 : 10}pt monospace;letter-spacing:1px}`
+        + '.f{display:flex;justify-content:space-between;font-size:6.5pt;color:#475569}@media print{body{background:#fff}.pg{margin:0}}';
+      return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كروت الشحن</title><style>${css}</style></head><body>${pages.map((pg) => `<section class="pg">${pg.map(card).join('')}</section>`).join('')}</body></html>`;
+    },
+    /** معاينة ورقة A4 كما ستُطبع، مع اختيار 3 أو 4 رصات وزر الطباعة (يستدعي الطابعة أو يحفظ PDF من نافذة الطباعة) */
+    openA4Preview() {
       const fresh = this._fresh || [];
-      if (!fresh.length) return UI.toast('لا أرقام ظاهرة للطباعة: أنتج دفعة جديدة أولاً.', 'warn', 5000);
-      let pr = document.getElementById('eco-print-root');
-      if (!pr) { pr = document.createElement('div'); pr.id = 'eco-print-root'; document.body.appendChild(pr); }
-      const cols = Number(this.st.sheetCols) === 3 ? 3 : 4, per = cols * 8, pages = [];
-      for (let i = 0; i < fresh.length; i += per) pages.push(fresh.slice(i, i + per));
-      pr.innerHTML = pages.map((pg) => `<section class="eco-print-page c${cols}">${pg.map((v) => this._voucherHtml(v, false)).join('')}</section>`).join('');
-      window.print();
+      if (!fresh.length) return UI.toast('لا أرقام ظاهرة: أنتج دفعة جديدة ثم تُعرض الورقة هنا.', 'warn', 5000);
+      let cols = Number(this.st.sheetCols) === 3 ? 3 : 4;
+      const ov = _createOverlay('<div class="dialog eco-a4-dlg" role="dialog" aria-modal="true" aria-label="معاينة ورقة A4">'
+        + `<h3>🖨️ معاينة الطباعة (A4) · ${fresh.length} كرتاً</h3>`
+        + '<div class="comm-bar"><label for="eco-a4-cols" class="sm">الرصات:</label><select id="eco-a4-cols" class="field eco-num-sm"><option value="3">3</option><option value="4">4</option></select>'
+        + `<span class="muted sm" id="eco-a4-n"></span></div><iframe class="eco-a4-frame" title="معاينة الطباعة" sandbox="allow-same-origin"></iframe>`
+        + '<p class="muted sm">«طباعة» تفتح نافذة الطابعة (ومنها «حفظ PDF»). على تطبيق الأندرويد يُشارَك ملف تفتحه في المتصفح أو تطبيق الطباعة.</p>'
+        + '<div class="dialog-actions"><button type="button" class="btn btn-primary" data-a4="print">🖨️ طباعة</button><button type="button" class="btn" data-gx>إغلاق</button></div></div>');
+      if (!ov) return;
+      const sel = ov.querySelector('#eco-a4-cols'), fr = ov.querySelector('iframe');
+      let doc = '';
+      const draw = () => {
+        cols = Number(sel.value) === 3 ? 3 : 4;
+        this.st.sheetCols = cols; this.save();
+        doc = this._a4Doc(fresh, cols);
+        ov.querySelector('#eco-a4-n').textContent = `${Math.ceil(fresh.length / (cols * 8))} ورقة`;
+        fr.onload = () => { try { fr.contentDocument.body.style.zoom = String(Math.min(1, (fr.clientWidth - 4) / 794)); } catch (_) { /* المعاينة تبقى كما هي */ } };
+        fr.srcdoc = doc;
+      };
+      sel.value = String(cols); sel.onchange = draw; draw();
+      const close = () => ov.remove();
+      ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+      ov.addEventListener('click', async (e) => {
+        if (e.target === ov || e.target.closest('[data-gx]')) return close();
+        if (!e.target.closest('[data-a4]')) return;
+        try {
+          if (window.Viewer && Viewer.hostPrint) await Viewer.hostPrint(doc, 'كروت الشحن');
+          else { const w = window.open('', '_blank'); if (!w) throw new Error('منع المتصفح النافذة'); w.document.write(doc); w.document.close(); w.focus(); w.print(); }
+        } catch (er) { UI.toast('تعذّرت الطباعة: ' + (er && er.message || ''), 'warn', 5000); }
+      });
     },
 
     // ---------- النوافذ المنبثقة التفاعلية ----------
@@ -1211,7 +1283,8 @@
           const qtyEl = host.querySelector('#eco-batch-qty');
           const r = await this.generateVoucherBatch(pkgEl ? pkgEl.value : '', qtyEl ? qtyEl.value : 1);
           if (!r.ok) return UI.toast(r.error, 'warn');
-          UI.toast(`🎟️ تم إنتاج ${r.created.length} كرت — أرقامها تظهر الآن فقط، اطبعها أو انسخها قبل إغلاق الصفحة`, 'success', 6000);
+          UI.toast(`🎟️ تم إنتاج ${r.created.length} كرت — أرقامها تظهر الآن فقط`, 'success', 5000);
+          this.openA4Preview();
           this.refreshHosts();
         },
         'copy-vouchers': async () => {
@@ -1220,15 +1293,15 @@
           try { if (navigator.clipboard) await navigator.clipboard.writeText(txt); } catch (_) { /* عرض مربع النسخ كبديل */ }
           await UI.dialog({ title: '📋 نسخ الكروت', okText: 'تم', hideCancel: true, fields: [{ id: 'c', type: 'textarea', rows: 8, mono: true, value: txt }] });
         },
-        'print-vouchers': () => this.printVouchers(),
+        'print-vouchers': () => this.openA4Preview(),
         'pkg-modal': (ds) => this._openPkgDialog(ds.id),
         'pkg-del': async (ds) => { this.delCardPkg(ds.id); await this._afterCfg('🗑️ تم الحذف'); },
         'geo-modal': (ds) => this._openGeoDialog(ds.id),
         'geo-del': async (ds) => { this.delGeo(ds.id); await this._afterCfg('🗑️ تم الحذف'); },
         'comm-save': async (_ds, _tgt, host) => {
-          const inp = host.querySelector('#eco-comm-inp');
-          if (inp && this.setCommission(inp.value)) await this._afterCfg(`✅ النسبة: ${this.st.platformCommissionPct}%`);
-          else UI.toast('أدخل نسبة بين 0 و 90', 'warn');
+          const g = (id) => { const e = host.querySelector(id); return e ? e.value : ''; };
+          if (this.setFees({ comm: g('#eco-comm-inp'), addon: g('#eco-addc-inp'), min: g('#eco-minpay-inp') })) await this._afterCfg();
+          else UI.toast('العمولتان بين 0 و 90 والحد الأدنى للسحب بين 1 و 1000', 'warn');
         },
         'comm-zero': async () => { this.setCommission(0); await this._afterCfg('✅ النسبة: 0%'); },
         'gift-modal': (ds) => this._openGiftDialog(ds.id),
@@ -1237,6 +1310,8 @@
         'pay-del': async (ds) => { this.delPayment(ds.id); await this._afterCfg('🗑️ تم الحذف'); },
         'rad-modal': (ds) => this.openRewardAdModal(ds.id || null),
         'rad-del': async (ds) => { await this.delRewardAd(ds.id); await this._afterCfg('🗑️ تم الحذف'); },
+        'coll-modal': (ds) => this._openCollDialog(ds.k, ds.id),
+        'coll-del': async (ds) => { const c = this._COLL[ds.k]; this.st[c.arr] = this.st[c.arr].filter((x) => x.id !== ds.id); this.pushCfg(); await this._afterCfg('🗑️ تم الحذف'); },
         'addon-modal': (ds) => this._openAddonDialog(ds.id),
         'addon-del': async (ds) => { this.delAddon(ds.id); await this._afterCfg('🗑️ تم الحذف'); },
         'card-revoke': async (ds) => {

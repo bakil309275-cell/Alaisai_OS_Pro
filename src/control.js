@@ -344,14 +344,24 @@
     },
 
     plans() { const p = (this.ch && this.ch.plans) || []; return p.length ? p : PLANS; },
+    /** مدد وأسعار إضافة بعينها إن حدّد لها المالك أسعاراً خاصة، وإلا الأسعار العامة */
+    plansFor(addon) { const pol = this.ch && this.ch.addons && this.ch.addons[addon], p = pol && pol.plans; return Array.isArray(p) && p.length ? p : this.plans(); },
+    dplansFor(addon) { const pol = this.draft && this.draft.addons && this.draft.addons[addon], p = pol && pol.plans; return Array.isArray(p) && p.length ? p : this.dplans(); },
     /** خطط المالك: المسودة إن وُجدت (قبل النشر) وإلا المنشور */
     dplans() { const p = (this.draft && this.draft.plans) || []; return p.length ? p : this.plans(); },
     /** سطر وصف المدة مع سعرها كما حدّده المالك */
     planText(p) { return p.label + (p.days ? ' (' + p.days + ' يوم)' : ' (دائم)') + (p.price ? ' — ' + p.price : ''); },
-    /** بطاقة أسعار الاشتراك التي تظهر للعميل أمام كل مدة (تُعرض فقط إن حدّد المالك سعراً لمدة واحدة على الأقل) */
-    priceCard() {
-      const pl = this.plans().filter((p) => p.price); if (!pl.length) return '';
-      return '<div class="ctl-card"><strong>💰 أسعار الاشتراك</strong>' + pl.map((p) => `<p class="sm"><b>${E(p.label)}</b>${p.days ? ' <span class="muted">(' + p.days + ' يوم)</span>' : ' <span class="muted">(دائم)</span>'} — <b>${E(p.price)}</b></p>`).join('') + '<p class="muted sm">الأسعار من مالك المنصة، وتُعرض أيضاً في نافذة طلب الاشتراك.</p></div>';
+    /** أسعار الاشتراك أشرطة: شريط لكل إضافة بالاشتراك (اسمها + مدد وأسعارها)، وشريط «كل الإضافات» للأسعار العامة.
+     *  only: إضافة واحدة (داخل نافذة الطلب)؛ withBtn: زر «طلب اشتراك» داخل كل شريط */
+    priceCard(only, withBtn) {
+      const ads = (this.ch && this.ch.addons) || {}, ids = only ? [only] : Object.keys(ads).filter((k) => k !== '*' && ads[k] && ads[k].sub);
+      if (!only && !ids.length) ids.push('*');
+      const chip = (p) => `<span class="ctl-chip"><b>${E(p.label)}</b><small>${p.days ? p.days + ' يوم' : 'دائم'}</small><em>${E(p.price)}</em></span>`;
+      const strips = ids.map((id) => {
+        const pl = this.plansFor(id).filter((p) => p.price); if (!pl.length) return '';
+        return `<div class="ctl-card ctl-strip"><header><strong>${E(id === '*' ? 'كل الإضافات' : id)}</strong>${withBtn ? `<button class="btn btn-sm btn-primary" data-c="subreq" data-a="${E(id === '*' ? '' : id)}">📨 اشتراك</button>` : ''}</header><div class="ctl-chips">${pl.map(chip).join('')}</div></div>`;
+      }).join('');
+      return strips ? '<div class="ctl-prices"><strong>💰 أسعار الاشتراك</strong>' + strips + '<p class="muted sm">الأسعار من مالك المنصة وقد تختلف من إضافة لأخرى.</p></div>' : '';
     },
     /** يجلب رموز الطلبات المقبولة من الخادم ويفعّلها تلقائياً (الرمز مربوط بحساب الجهاز أصلاً) */
     async syncCodes() {
@@ -369,18 +379,18 @@
       const c = (this.ch && this.ch.contact) || {}, a = this.st.acct || {}, pay = (this.ch && this.ch.pay) || [], aid = this.st.aid;
       const root = document.getElementById('dialog-root'), ov = document.createElement('div'); ov.className = 'dialog-overlay';
       ov.innerHTML = `<form class="dialog ctl-contact" role="dialog" aria-modal="true" aria-label="طلب اشتراك"><h3>🔑 طلب اشتراك${o.addon ? ' — ' + E(o.addon) : ''}</h3>
-        ${this.priceCard()}${pay.length ? '<div class="ctl-card"><strong>طرق الدفع</strong>' + pay.map((x) => `<p><b>${E(x.name)}:</b> <span dir="ltr">${E(x.details)}</span></p>`).join('') + '</div>' : '<p class="muted sm">لم يحدّد المالك طرق الدفع بعد؛ راسله للاستفسار.</p>'}
+        ${this.priceCard(o.addon || '*')}${pay.length ? '<div class="ctl-card"><strong>طرق الدفع</strong>' + pay.map((x) => `<p><b>${E(x.name)}:</b> <span dir="ltr">${E(x.details)}</span></p>`).join('') + '</div>' : '<p class="muted sm">لم يحدّد المالك طرق الدفع بعد؛ راسله للاستفسار.</p>'}
         <label class="lbl">الاسم</label><input class="field" name="name" maxlength="60" value="${E(a.name || '')}">
         <label class="lbl">رقم الهاتف</label><input class="field" name="phone" maxlength="25" dir="ltr" value="${E(a.phone || '')}">
         <label class="lbl">البريد (اختياري)</label><input class="field" name="email" maxlength="80" dir="ltr">
-        <label class="lbl">الخطة</label><select class="field" name="plan">${this.plans().map((p) => `<option value="${E(p.id)}">${E(p.label + (p.price ? ' — ' + p.price : ''))}</option>`).join('')}</select>
+        <label class="lbl">الخطة</label><select class="field" name="plan">${this.plansFor(o.addon || '*').map((p) => `<option value="${E(p.id)}">${E(p.label + (p.price ? ' — ' + p.price : ''))}</option>`).join('')}</select>
         <label class="lbl">إثبات الدفع (رقم الحوالة أو ملاحظة)</label><textarea class="field" name="proof" rows="3" maxlength="1000"></textarea>
         <label class="lbl">صورة الإيصال (اختياري)</label><input class="field" type="file" name="img" accept="image/*">
         <p class="muted sm">معرّف حسابك: <code dir="ltr">${E(aid)}</code> (يُرسل مع الطلب ويُربط به الرمز)</p>
         <div class="ctl-send">${this.api() ? '<button type="button" class="btn btn-primary" data-s="direct">📨 إرسال الطلب للمالك</button>' : ''}${c.whatsapp ? '<button type="button" class="btn" data-s="wa">واتساب</button><button type="button" class="btn" data-s="sms">رسالة SMS</button>' : ''}${c.email ? '<button type="button" class="btn" data-s="mail">بريد</button>' : ''}<button type="button" class="btn" data-s="copy">نسخ</button></div>
         <div class="dialog-actions"><button type="button" class="btn" data-s="x">إغلاق</button></div></form>`;
       root.appendChild(ov); const form = ov.querySelector('form'), f = form.elements, digits = (x) => String(x).replace(/[^\d]/g, '');
-      const text = () => `🔑 طلب اشتراك — ${o.addon || 'كل الإضافات'}\nالاسم: ${f.name.value}\nالهاتف: ${f.phone.value}\nالبريد: ${f.email.value}\nالخطة: ${(() => { const q = this.plans().find((p) => p.id === f.plan.value) || {}; return (q.label || '') + (q.price ? ' — ' + q.price : ''); })()}\nمعرّف الحساب: ${aid}\nالإثبات: ${f.proof.value}`;
+      const text = () => `🔑 طلب اشتراك — ${o.addon || 'كل الإضافات'}\nالاسم: ${f.name.value}\nالهاتف: ${f.phone.value}\nالبريد: ${f.email.value}\nالخطة: ${(() => { const q = this.plansFor(o.addon || '*').find((p) => p.id === f.plan.value) || {}; return (q.label || '') + (q.price ? ' — ' + q.price : ''); })()}\nمعرّف الحساب: ${aid}\nالإثبات: ${f.proof.value}`;
       form.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-s]'); if (!b) return; const s = b.dataset.s; if (s === 'x') return ov.remove();
         if (!f.name.value.trim() || !f.phone.value.trim()) return UI.toast('اكتب اسمك ورقم هاتفك', 'warn');
@@ -546,7 +556,7 @@
         h.innerHTML = '<div class="ctl-bar"><button class="btn" data-c="newitem">＋ إعلان أو منشور</button><button class="btn" data-c="folders">📂 المجلدات</button></div>' + (d.items.length ? grp(d.folders, 0) + (loose.length ? (d.folders.length ? '<h4>بلا مجلد</h4>' : '') + loose.map(row).join('') : '') : '<p class="muted">لا توجد عناصر بعد.</p>');
       } else if (this.sub === 'addons') {
         const ids = new Map([['*', 'كل الإضافات (افتراضي)']]); this.installedAddons().forEach((a) => ids.set(a.id, a.name)); Object.keys(d.addons).forEach((k) => { if (!ids.has(k)) ids.set(k, k); });
-        h.innerHTML = '<p class="muted">اضبط حالة كل إضافة: متاحة، تنبيه، أو موقوفة، مع فرض تسجيل حساب أو اشتراك. سياسة إضافة بعينها تغلب سياسة «الكل».</p>' + [...ids].map(([id, nm]) => { const p = d.addons[id]; return `<div class="admin-row"><span class="grow">${E(nm)} ${p ? `<span class="badge">${{ on: 'متاحة', off: 'موقوفة', warn: 'تنبيه' }[p.state]}</span>${p.account ? ' <span class="badge">حساب</span>' : ''}${p.sub ? ' <span class="badge">اشتراك</span>' : ''}` : '<span class="badge">بلا سياسة</span>'}</span><button class="btn btn-sm" data-c="editpol" data-id="${E(id)}">✏️ ضبط</button>${p ? `<button class="btn btn-sm btn-danger" data-c="delpol" data-id="${E(id)}" aria-label="إزالة">🗑</button>` : ''}</div>`; }).join('') +
+        h.innerHTML = '<p class="muted">اضبط حالة كل إضافة: متاحة، تنبيه، أو موقوفة، مع فرض تسجيل حساب أو اشتراك. سياسة إضافة بعينها تغلب سياسة «الكل».</p>' + [...ids].map(([id, nm]) => { const p = d.addons[id]; return `<div class="admin-row"><span class="grow">${E(nm)} ${p ? `<span class="badge">${{ on: 'متاحة', off: 'موقوفة', warn: 'تنبيه' }[p.state]}</span>${p.account ? ' <span class="badge">حساب</span>' : ''}${p.sub ? ' <span class="badge">اشتراك</span>' : ''}` : '<span class="badge">بلا سياسة</span>'}</span><button class="btn btn-sm" data-c="editpol" data-id="${E(id)}">✏️ ضبط</button>${p && p.sub ? `<button class="btn btn-sm" data-c="addonplans" data-id="${E(id)}">💰 ${p.plans && p.plans.length ? 'أسعارها الخاصة' : 'الأسعار'}</button>` : ''}${p ? `<button class="btn btn-sm btn-danger" data-c="delpol" data-id="${E(id)}" aria-label="إزالة">🗑</button>` : ''}</div>`; }).join('') +
           '<div class="ctl-bar"><button class="btn" data-c="addpol">＋ سياسة لإضافة أخرى بمعرّفها</button></div>';
       } else if (this.sub === 'subs') {
         const have = !!d.pub;
@@ -641,7 +651,7 @@
           { id: 'account', label: 'فرض تسجيل حساب (اسم ورقم)', type: 'select', options: [['0', 'لا'], ['1', 'نعم']], value: p.account ? '1' : '0' },
           { id: 'sub', label: 'فرض اشتراك (رمز موقَّع)', type: 'select', options: [['0', 'لا'], ['1', 'نعم']], value: p.sub ? '1' : '0' }] });
         if (!v) return; if (v.sub === '1' && !d.pub) UI.toast('أنشئ مفتاح الاشتراكات أولاً من تبويب الاشتراكات', 'warn');
-        d.addons[id] = { state: v.state, msg: v.msg.trim(), account: v.account === '1', sub: v.sub === '1' }; await this.saveDraft(); return this.body();
+        d.addons[id] = Object.assign({ state: v.state, msg: v.msg.trim(), account: v.account === '1', sub: v.sub === '1' }, p.plans && p.plans.length ? { plans: p.plans } : {}); await this.saveDraft(); return this.body();
       }
       if (a === 'delpol') { delete d.addons[ds.id]; await this.saveDraft(); return this.body(); }
       if (a === 'editcontact') {
@@ -670,6 +680,7 @@
       if (a === 'approve') return this.decide(ds.id, true);
       if (a === 'reject') return this.decide(ds.id, false);
       if (a === 'editplans') return this.editPlans();
+      if (a === 'addonplans') return this.editPlans(ds.id);
       if (a === 'reqview') { this.reqview = ds.v === 'done' ? 'done' : 'new'; return this.body(); }
       if (a === 'reqdel') {
         if (!(await UI.confirm('حذف هذا الطلب نهائياً؟' + (ds.st === 'approved' ? ' (إن لم يفتح المشترك التطبيق بعد فلن يصله الرمز تلقائياً)' : ''), { okText: 'حذف', danger: true }))) return;
@@ -736,11 +747,11 @@
       await Store.set(K_APIK, await Sec.seal(k, v.k.trim())); UI.toast('✅ تم تفعيل وضع المالك', 'success'); return true;
     },
     /** محرّر المدد والأسعار: إضافة أي مدة بأي عدد أيام وسعر، وتعديلها أو حذفها. الأسعار تصل للعملاء عند «نشر» */
-    editPlans() {
-      const d = this.draft, rows = this.dplans().map((x) => ({ id: x.id, label: x.label, days: x.days, price: x.price || '' }));
+    editPlans(addon) {
+      const d = this.draft, rows = (addon ? this.dplansFor(addon) : this.dplans()).map((x) => ({ id: x.id, label: x.label, days: x.days, price: x.price || '' }));
       const root = document.getElementById('dialog-root'), ov = document.createElement('div'); ov.className = 'dialog-overlay';
       const PRE = [['أسبوع', 7], ['شهر', 30], ['3 أشهر', 90], ['6 أشهر', 180], ['سنة', 365], ['مدى الحياة', 0]];
-      ov.innerHTML = '<form class="dialog" role="dialog" aria-modal="true" aria-label="المدد والأسعار" style="max-width:560px;max-height:90vh;overflow:auto"><h3>⏱ المدد والأسعار</h3><p class="muted sm">كل صف مدة اشتراك: الاسم، عدد الأيام (0 = دائم)، والسعر كما تريد أن يراه العميل (مثل: 5 دولار، أو 3000 ريال يمني). اترك السعر فارغاً لإخفائه.</p><div id="pl-rows"></div><div class="ctl-bar"><button type="button" class="btn" data-p="add">＋ مدة جديدة</button><select class="field" data-p="pre" aria-label="إضافة مدة جاهزة" style="max-width:190px"><option value="">＋ مدة جاهزة…</option>' + PRE.map((x, k) => `<option value="${k}">${E(x[0])}</option>`).join('') + '</select></div><div class="dialog-actions"><button type="button" class="btn" data-p="x">إلغاء</button><button type="submit" class="btn btn-primary">حفظ</button></div></form>';
+      ov.innerHTML = '<form class="dialog" role="dialog" aria-modal="true" aria-label="المدد والأسعار" style="max-width:560px;max-height:90vh;overflow:auto"><h3>⏱ المدد والأسعار' + (addon ? ' — ' + E(addon) : '') + '</h3>' + (addon ? '<p class="muted sm">أسعار خاصة بهذه الإضافة فقط. احذف كل الصفوف لتعود إلى الأسعار العامة.</p>' : '') + '<p class="muted sm">كل صف مدة اشتراك: الاسم، عدد الأيام (0 = دائم)، والسعر كما تريد أن يراه العميل (مثل: 5 دولار، أو 3000 ريال يمني). اترك السعر فارغاً لإخفائه.</p><div id="pl-rows"></div><div class="ctl-bar"><button type="button" class="btn" data-p="add">＋ مدة جديدة</button><select class="field" data-p="pre" aria-label="إضافة مدة جاهزة" style="max-width:190px"><option value="">＋ مدة جاهزة…</option>' + PRE.map((x, k) => `<option value="${k}">${E(x[0])}</option>`).join('') + '</select></div><div class="dialog-actions"><button type="button" class="btn" data-p="x">إلغاء</button><button type="submit" class="btn btn-primary">حفظ</button></div></form>';
       root.appendChild(ov); const form = ov.querySelector('form'), box = ov.querySelector('#pl-rows');
       const draw = () => { box.innerHTML = rows.map((r, i) => `<div class="ctl-card" data-i="${i}" style="display:grid;gap:6px;grid-template-columns:1fr 90px;"><input class="field" data-k="label" maxlength="30" placeholder="اسم المدة (مثل: شهر)" aria-label="اسم المدة" value="${E(r.label)}"><input class="field" data-k="days" type="number" min="0" max="36500" inputmode="numeric" placeholder="الأيام" aria-label="الأيام" dir="ltr" value="${E(r.days)}"><input class="field" data-k="price" maxlength="40" placeholder="السعر (اختياري)" aria-label="السعر" value="${E(r.price)}"><button type="button" class="btn btn-sm btn-danger" data-p="del" data-i="${i}">🗑 حذف المدة</button></div>`).join('') || '<p class="muted">لا مدد. أضف مدة.</p>'; };
       const sync = () => box.querySelectorAll('[data-i]').forEach((el) => { const r = rows[+el.dataset.i]; if (!r) return; el.querySelectorAll('[data-k]').forEach((inp) => { r[inp.dataset.k] = inp.value; }); });
@@ -762,8 +773,8 @@
           if (!/^\d{1,5}$/.test(days) || +days > 36500) return UI.toast('عدد الأيام يجب أن يكون رقماً (0 = دائم): ' + label, 'warn');
           out.push({ id: /^[\w-]{1,30}$/.test(r.id) ? r.id : nid(days), label, days: +days, price: String(r.price).trim().slice(0, 40) });
         }
-        if (!out.length) return UI.toast('أبقِ مدة واحدة على الأقل', 'warn');
-        d.plans = out; await this.saveDraft(); ov.remove(); UI.toast('حُفظت المدد والأسعار كمسودة. اضغط «🚀 نشر للجميع» ليراها العملاء', 'success', 5000); this.body();
+        if (!out.length && !addon) return UI.toast('أبقِ مدة واحدة على الأقل', 'warn');
+        if (addon) { const cur = d.addons[addon] || { state: 'on', msg: '', account: false, sub: true }; if (out.length) cur.plans = out; else delete cur.plans; d.addons[addon] = cur; } else d.plans = out; await this.saveDraft(); ov.remove(); UI.toast('حُفظت المدد والأسعار كمسودة. اضغط «🚀 نشر للجميع» ليراها العملاء', 'success', 5000); this.body();
       });
     },
     async ownerKeyApi() { try { const k = await Sync.deviceKey(false), sv = await Store.get(K_APIK); if (k && sv) return await Sec.open(k, sv); } catch (_) { /* لا شيء */ } return null; },
@@ -774,13 +785,13 @@
       const r = await this.call('/v1/admin/subreq?view=' + (done ? 'done' : 'new'), { base, key }); if (!r) { box.innerHTML = '<p class="muted">تعذّر الاتصال.</p>'; return; }
       this._req = r.items;
       const clear = done && r.items.length ? '<div class="ctl-bar"><button class="btn btn-sm btn-danger" data-c="reqclear">🧹 حذف كل المعالَج</button></div>' : '';
-      box.innerHTML = clear + (r.items.length ? r.items.map((x) => { const pl = this.plans().find((p) => p.id === x.plan) || {}; return `<div class="ctl-card"><header><strong>${E(x.name)}</strong> <span class="badge">${E(x.addon === '*' ? 'كل الإضافات' : x.addon)}</span> <span class="badge">${E((pl.label || x.plan || '') + (pl.price ? ' — ' + pl.price : ''))}</span> <span class="badge">${x.status === 'new' ? 'جديد' : x.status === 'approved' ? 'مقبول' : 'مرفوض'}</span><small>${fmt(x.ts)}</small></header><p dir="auto">📞 ${E(x.phone)} ${x.email ? '✉️ ' + E(x.email) : ''}\nمعرّف الحساب: ${E(x.aid)}\n${E(x.proof || '')}</p>${/^data:image\/(jpeg|png|webp);base64,/.test(x.proofimg || '') ? `<img class="comm-img" alt="إيصال" src="${E(x.proofimg)}">` : ''}${x.status === 'new' ? `<footer><button class="btn btn-sm btn-primary" data-c="approve" data-id="${x.id}">✅ قبول وإصدار رمز</button><button class="btn btn-sm" data-c="reject" data-id="${x.id}">رفض</button></footer>` : `<footer><button class="btn btn-sm btn-danger" data-c="reqdel" data-id="${x.id}" data-st="${x.status}">🗑 حذف الطلب</button></footer>`}</div>`; }).join('') : `<p class="muted">${done ? 'لا طلبات معالَجة.' : 'لا طلبات جديدة ✅'}</p>`);
+      box.innerHTML = clear + (r.items.length ? r.items.map((x) => { const pl = this.plansFor(x.addon).find((p) => p.id === x.plan) || {}; return `<div class="ctl-card"><header><strong>${E(x.name)}</strong> <span class="badge">${E(x.addon === '*' ? 'كل الإضافات' : x.addon)}</span> <span class="badge">${E((pl.label || x.plan || '') + (pl.price ? ' — ' + pl.price : ''))}</span> <span class="badge">${x.status === 'new' ? 'جديد' : x.status === 'approved' ? 'مقبول' : 'مرفوض'}</span><small>${fmt(x.ts)}</small></header><p dir="auto">📞 ${E(x.phone)} ${x.email ? '✉️ ' + E(x.email) : ''}\nمعرّف الحساب: ${E(x.aid)}\n${E(x.proof || '')}</p>${/^data:image\/(jpeg|png|webp);base64,/.test(x.proofimg || '') ? `<img class="comm-img" alt="إيصال" src="${E(x.proofimg)}">` : ''}${x.status === 'new' ? `<footer><button class="btn btn-sm btn-primary" data-c="approve" data-id="${x.id}">✅ قبول وإصدار رمز</button><button class="btn btn-sm" data-c="reject" data-id="${x.id}">رفض</button></footer>` : `<footer><button class="btn btn-sm btn-danger" data-c="reqdel" data-id="${x.id}" data-st="${x.status}">🗑 حذف الطلب</button></footer>`}</div>`; }).join('') : `<p class="muted">${done ? 'لا طلبات معالَجة.' : 'لا طلبات جديدة ✅'}</p>`);
     },
     async decide(id, ok) {
       const x = (this._req || []).find((q) => String(q.id) === String(id)); if (!x) return; const key = await this.ownerKeyApi(), base = this.draft.api; if (!base || !key) return;
       let code = '', note = '';
       if (ok) {
-        const pl = this.plans().find((p) => p.id === x.plan), a = await this.issue({ u: x.name, n: x.aid, a: x.addon, days: pl ? pl.days : 30, quiet: true }); if (!a) return; code = a.code;
+        const pl = this.plansFor(x.addon).find((p) => p.id === x.plan), a = await this.issue({ u: x.name, n: x.aid, a: x.addon, days: pl ? pl.days : 30, quiet: true }); if (!a) return; code = a.code;
       } else { const v = await UI.prompt('سبب الرفض (يصل للمشترك)', { label: 'السبب' }); if (v === null) return; note = v; }
       const r = await this.call('/v1/admin/subreq/' + x.id, { method: 'POST', base, key, body: { status: ok ? 'approved' : 'rejected', code, note } });
       if (!r || !r.ok) return UI.toast('تعذّر الحفظ على الخادم', 'error');

@@ -12,6 +12,7 @@ pkg = json.load(open(R + 'out/الخدمات الزراعية.alaisai-addon.json
 with sync_playwright() as p:
     b = p.chromium.launch(args=['--no-sandbox']); pg = b.new_context(viewport={'width': 400, 'height': 800}, service_workers='block').new_page()
     errs = []; pg.on('pageerror', lambda e: errs.append(str(e)) if 'Service worker' not in str(e) else None)
+    pg.route('**/control/channel.json*', lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps({'format': 'alaisai-channel', 'version': 1, 'seq': 1, 'updated': 1, 'pub': None, 'revoked': [], 'addons': {}, 'items': [], 'plans': []})))  # قناة المالك الحيّة قد تجعل الإضافة بالاشتراك فتُقفل؛ الاختبار يعزل نفسه عنها
     pg.goto('http://localhost:8765/index.html'); pg.wait_for_selector('.start-card'); pg.wait_for_timeout(500)
     pg.evaluate("""p=>{const a=Addons.validatePackage(p);Addons.put({name:p.id,files:a.files||p.files},'local');Addons.install(p.id)}""", pkg)
     pg.locator('.app-card', has_text='الخدمات').first.click(); pg.wait_for_timeout(1500)

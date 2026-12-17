@@ -440,17 +440,15 @@ html.in-pip video.pip-on{visibility:visible;position:fixed;inset:0;width:100vw;h
 .eco-vc-pin small{display:block;font-size:.68rem;color:#475569}
 .eco-vc-pin strong{font-family:monospace;font-size:1rem;letter-spacing:1.5px;color:#0f172a}
 .eco-vc-ft{display:flex;justify-content:space-between;font-size:.7rem;color:#475569}
-#eco-print-root{display:none}
-@media print{
-  @page{size:A4 portrait;margin:8mm}
-  body>*:not(#eco-print-root){display:none!important}
-  html,body{background:#fff!important;height:auto!important;overflow:visible!important}
-  #eco-print-root{display:block!important;position:static;width:100%}
-  .eco-print-page{display:grid;gap:4mm;height:280mm;grid-auto-rows:minmax(0,1fr);break-after:page;page-break-after:always}
-  .eco-print-page:last-child{break-after:auto;page-break-after:auto}
-  .eco-print-page.c3{grid-template-columns:repeat(3,1fr)}
-  .eco-print-page.c4{grid-template-columns:repeat(4,1fr)}
-  .eco-print-page .eco-vc-item{padding:2.5mm;gap:2mm;overflow:hidden;border:.3mm dashed #333;border-radius:2mm}
-  .eco-print-page.c4 .eco-vc-pin strong{font-size:.8rem;letter-spacing:.5px}
-}
+.eco-a4-dlg{max-width:760px;width:96vw}.eco-a4-frame{width:100%;height:58vh;border:1px solid var(--border);border-radius:10px;background:#e5e7eb}
 
+
+.ctl-acct .ctl-aid{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+.ctl-acct .comm-bar{margin:6px 0}
+.ctl-prices>strong{display:block;margin:12px 0 4px}
+.ctl-strip{margin:6px 0;padding:10px 12px}
+.ctl-strip header{justify-content:space-between}
+.ctl-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.ctl-chip{display:inline-flex;align-items:baseline;gap:6px;background:var(--panel);border:1px solid var(--border);border-radius:999px;padding:4px 11px;font-size:.84rem}
+.ctl-chip small{color:var(--muted)}.ctl-chip em{font-style:normal;font-weight:700;color:var(--accent)}
+.eco-hr{border:0;border-top:1px dashed var(--border);margin:16px 0}

@@ -471,9 +471,10 @@
     mineView(b) {
       const aid = Control.st.aid, subs = Object.entries(Control.st.subs || {}), pay = (Control.ch && Control.ch.pay) || [], rq = Control.st.rq || [];
       b.innerHTML = '<div id="comm-eco-sub"></div>'
-        + `<div class="ctl-card"><strong>معرّف حسابك</strong><p><code dir="ltr">${E(aid)}</code> <button class="btn btn-sm" data-c="copyaid">📋 نسخ</button></p><p class="muted sm">رمز الاشتراك الذي يرسله لك المالك مربوط بهذا المعرّف فلا يعمل عند غيرك.</p></div>`
-        + '<div class="comm-bar"><button class="btn btn-primary" data-c="subreq">📨 طلب اشتراك</button><button class="btn" data-c="entercode">🔑 إدخال رمز</button></div>' + Control.priceCard()
-        + (rq.length ? `<div class="ctl-card"><strong>⏳ طلبات بانتظار موافقة المالك (${rq.length})</strong><p class="muted sm">يُفعَّل الاشتراك تلقائياً عند القبول.</p><button class="btn btn-sm" data-c="syncq">🔄 تحقق الآن</button></div>` : '')
+        + `<div class="ctl-card ctl-acct"><header><strong>🔑 حسابي واشتراكاتي</strong></header><p class="ctl-aid"><span class="muted sm">المعرّف</span> <code dir="ltr">${E(aid)}</code> <button class="btn btn-sm" data-c="copyaid">📋 نسخ</button></p>`
+        + '<div class="comm-bar"><button class="btn btn-primary" data-c="subreq">📨 طلب اشتراك</button><button class="btn" data-c="entercode">🔑 إدخال رمز</button>' + (rq.length ? `<button class="btn" data-c="syncq">🔄 تحقق من الطلبات (${rq.length})</button>` : '') + '</div>'
+        + `<p class="muted sm">رمز الاشتراك الذي يرسله لك المالك مربوط بهذا المعرّف فلا يعمل عند غيرك.${rq.length ? ' طلباتك المعلّقة تُفعَّل تلقائياً عند قبول المالك.' : ''}</p></div>`
+        + Control.priceCard(null, true)
         + '<h4>اشتراكاتي</h4>' + (subs.length ? subs.map(([a, code]) => { const p = this.plan(code) || {}, exp = p.e ? p.e < Date.now() : false; return `<div class="ctl-card"><header><strong>${E(a === '*' ? 'كل الإضافات' : a)}</strong> <span class="badge">${exp ? '⛔ منتهٍ' : '✅ فعّال'}</span></header><p class="muted sm">${p.e ? (exp ? 'انتهى في ' : 'ينتهي في ') + day(p.e) : 'مدة مفتوحة'}</p>${exp ? `<button class="btn btn-sm btn-primary" data-c="subreq" data-a="${E(a)}">جدّد</button>` : ''}</div>`; }).join('') : this.empty('🔑', 'لا اشتراكات فعّالة', 'الإضافات المجانية تعمل دون اشتراك. اطلب اشتراكاً للإضافات المدفوعة.'))
         + (pay.length ? '<h4>طرق الدفع</h4><div class="ctl-card">' + pay.map((x) => `<p><b>${E(x.name)}:</b> <span dir="ltr">${E(x.details)}</span></p>`).join('') + '</div>' : '');
       const ecoSub = document.getElementById('comm-eco-sub');
