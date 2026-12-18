@@ -233,5 +233,11 @@
     new MutationObserver(() => { UI.eyes(); if (!q) q = requestAnimationFrame(tick); }).observe(document.documentElement, { childList: true, subtree: true });
     document.addEventListener('DOMContentLoaded', () => { UI.eyes(); tick(); });
   }
+  /** يعطّل الزر ويُظهر «جارٍ…» حتى ينتهي الطلب فلا يظن المستخدم أنه معطّل ولا ينقر مرتين */
+  UI.busy = async (btn, text, fn) => {
+    if (!btn || btn.dataset.busy) return;
+    const old = btn.innerHTML; btn.dataset.busy = '1'; btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = '⏳ ' + text;
+    try { return await fn(); } finally { delete btn.dataset.busy; if (btn.isConnected) { btn.disabled = false; btn.removeAttribute('aria-busy'); btn.innerHTML = old; } }
+  };
   window.UI = UI;
 })();

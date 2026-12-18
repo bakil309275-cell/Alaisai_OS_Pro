@@ -1444,7 +1444,10 @@
         const b = e.target.closest('[data-eco]');
         if (!b) return;
         const fn = actions[b.dataset.eco];
-        if (fn) fn(b.dataset, host._ecoTarget || '', host);
+        if (!fn) return;
+        if (b.dataset.busy) return;
+        const r = fn(b.dataset, host._ecoTarget || '', host);
+        if (r && typeof r.then === 'function' && /(-del|^comm-save|^comm-zero|^gen-batch|^owner-search|^owner-ledger)$/.test(b.dataset.eco)) UI.busy(b, 'جارٍ الحفظ… بانتظار الخادم', () => r);
       });
     }
   };

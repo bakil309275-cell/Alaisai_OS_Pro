@@ -32,6 +32,11 @@
     async init() {
       try { this.ch = await Store.get(K_CH); } catch (_) { this.ch = null; }
       try { this.st = Object.assign({ seen: {}, acct: null, subs: {}, rx: {}, counts: {}, q: [] }, await Store.get(K_CTRL)); } catch (_) { /* لا شيء */ }
+      if (!this._rqWatch) {
+        this._rqWatch = true;
+        const poll = () => { if (!document.hidden && (this.st.rq || []).length) this.syncCodes().then(() => { if (window.Community && Community.view === 'mine' && Community.sheet && Community.sheet.isConnected) Community.render(); }); };
+        document.addEventListener('visibilitychange', poll); setInterval(poll, 45000);
+      }
       if (!this.st.did) { this.st.did = 'd' + Array.from(crypto.getRandomValues(new Uint8Array(16))).map((x) => x.toString(16).padStart(2, '0')).join(''); await this.saveSt(); }
       if (!this.st.aid) { this.st.aid = 'a' + Array.from(crypto.getRandomValues(new Uint8Array(9))).map((x) => x.toString(16).padStart(2, '0')).join(''); await this.saveSt(); }
       this.badge();
@@ -364,18 +369,32 @@
       return strips ? '<div class="ctl-prices"><strong>💰 أسعار الاشتراك</strong>' + strips + '<p class="muted sm">الأسعار من مالك المنصة وقد تختلف من إضافة لأخرى.</p></div>' : '';
     },
     /** يجلب رموز الطلبات المقبولة من الخادم ويفعّلها تلقائياً (الرمز مربوط بحساب الجهاز أصلاً) */
-    async syncCodes() {
-      if (!this.api() || !(this.st.rq || []).length) return;
+    async syncCodes(manual) {
+      if (!this.api() || !(this.st.rq || []).length) { if (manual) UI.toast('لا طلبات معلّقة', 'info'); return { pending: 0, done: 0, failed: 0 }; }
+      const res = { pending: 0, done: 0, failed: 0 };
       for (const q of this.st.rq.slice()) {
-        const r = await this.call('/v1/sub/mine?id=' + q.id + '&rk=' + encodeURIComponent(q.rk)); if (!r || !r.status || r.status === 'new') continue;
+        const r = await this.call('/v1/sub/mine?id=' + q.id + '&rk=' + encodeURIComponent(q.rk));
+        if (!r) { res.failed++; continue; }
+        if (!r.status || r.status === 'new') { res.pending++; continue; }
+        res.done++;
         if (r.kind === 'buy' && /^pkg:/.test(r.item || '')) {
-          if (r.status === 'approved' && r.code) await this.deliverCard(r.code);
-          else if (r.status === 'rejected') UI.toast('رُفض طلبك' + (r.note ? ': ' + r.note : ''), 'warn', 6000);
-        } else if (r.status === 'approved' && r.code && (await this.verifyCode(r.code, q.addon)).ok) { this.st.subs[q.addon] = r.code; UI.toast('✅ فُعّل اشتراكك: ' + q.addon, 'success', 5000); }
-        else if (r.status === 'rejected') UI.toast('رُفض طلب اشتراك ' + q.addon + (r.note ? ': ' + r.note : ''), 'warn', 6000);
+          if (r.status === 'approved' && r.code) { this.alert('🎟 وصلك كرت الشحن', 'قبل المالك طلبك'); await this.deliverCard(r.code); }
+          else if (r.status === 'rejected') this.alert('رُفض طلبك', r.note || 'لم يقبل المالك الطلب', 'warn');
+        } else if (r.status === 'approved' && r.code && (await this.verifyCode(r.code, q.addon)).ok) { this.st.subs[q.addon] = r.code; this.alert('✅ فُعّل اشتراكك', q.addon === '*' ? 'كل الإضافات' : q.addon); }
+        else if (r.status === 'rejected') this.alert('رُفض طلب اشتراك ' + q.addon, r.note || '', 'warn');
         this.st.rq = this.st.rq.filter((x) => x.id !== q.id);
       }
       await this.saveSt(); this.badge();
+      if (manual) UI.toast(res.failed && !res.done && !res.pending ? 'تعذّر الاتصال بالخادم، حاول لاحقاً' : (res.done ? 'تم تحديث ' + res.done + ' طلب. ' : '') + (res.pending ? res.pending + ' بانتظار رد المالك.' : '') + (res.failed ? ' تعذّر التحقق من ' + res.failed + '.' : ''), res.failed ? 'warn' : 'success', 5000);
+      return res;
+    },
+    /** تنبيه داخل التطبيق + إشعار الجرس (إشعار النظام) حتى والتطبيق مفتوح أو في الخلفية */
+    async alert(title, body, tone) {
+      UI.toast(title + (body ? ': ' + body : ''), tone || 'success', 6000);
+      const tag = 'req-' + Date.now();
+      if (window.Perms && Perms.ln()) { try { await Perms.ln().schedule({ notifications: [{ id: Date.now() % 1e8, title: String(title).slice(0, 80), body: String(body || '').slice(0, 140), schedule: { at: new Date(Date.now() + 500) } }] }); } catch (_) { /* لا شيء */ } return; }
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      try { const reg = await navigator.serviceWorker.ready; await reg.showNotification(String(title).slice(0, 80), { body: String(body || '').slice(0, 140), tag, lang: 'ar', dir: 'rtl', icon: './assets/images/icon-192.png', data: { url: './' } }); } catch (_) { /* لا شيء */ }
     },
     /** يصل كرت الشحن من المالك: يُشحن تلقائياً إن كان الحساب مسجّلاً، وإلا يُعرض الرمز ليُدخل في المحفظة */
     async deliverCard(pin) {
@@ -403,7 +422,7 @@
         <p class="muted sm">بعد موافقة المالك يصلك الكرت أو الاشتراك هنا تلقائياً دون أي خطوة منك.</p>
         <div class="dialog-actions"><button type="button" class="btn btn-primary" data-s="send">📨 إرسال للمالك</button><button type="button" class="btn" data-s="x">إغلاق</button></div></form>`;
       root.appendChild(ov); const f = ov.querySelector('form').elements;
-      ov.addEventListener('click', async (e) => {
+      ov.addEventListener('click', (e) => { const bt = e.target.closest('[data-s]'); const job = async () => {
         const b = e.target.closest('[data-s]'); if (!b) return; const s = b.dataset.s; if (s === 'x') return ov.remove();
         if (s === 'copy') return navigator.clipboard.writeText(pm.account).then(() => UI.toast('تم نسخ الحساب', 'success'), () => UI.toast('تعذّر النسخ', 'error'));
         if (!f.name.value.trim() || !f.phone.value.trim()) return UI.toast('اكتب اسمك ورقم هاتفك', 'warn');
@@ -416,7 +435,7 @@
         if (!r || !r.ok) return UI.toast('تعذّر الإرسال (لا اتصال أو تجاوزت الحد)', 'error');
         this.st.rq = (this.st.rq || []).concat({ id: r.id, rk: r.rk, addon: isSub ? '*' : '' }).slice(-10); await this.saveSt();
         UI.toast('✅ وصل طلبك للمالك. سيصلك الكرت أو الاشتراك تلقائياً', 'success', 6000); ov.remove();
-      });
+      }; return bt && /^(send|direct)$/.test(bt.dataset.s) ? UI.busy(bt, 'جارٍ الإرسال… بانتظار الخادم', job) : job(); });
       ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); ov.remove(); } });
     },
     /** نافذة طلب الاشتراك: الاسم والهاتف والبريد والخطة وإثبات الدفع (نص/صورة) مع طرق الدفع التي حدّدها المالك */
@@ -436,7 +455,7 @@
         <div class="dialog-actions"><button type="button" class="btn" data-s="x">إغلاق</button></div></form>`;
       root.appendChild(ov); const form = ov.querySelector('form'), f = form.elements, digits = (x) => String(x).replace(/[^\d]/g, '');
       const text = () => `🔑 طلب اشتراك — ${o.addon || 'كل الإضافات'}\nالاسم: ${f.name.value}\nالهاتف: ${f.phone.value}\nالبريد: ${f.email.value}\nالخطة: ${(() => { const q = this.plansFor(o.addon || '*').find((p) => p.id === f.plan.value) || {}; return (q.label || '') + (q.price ? ' — ' + q.price : ''); })()}\nمعرّف الحساب: ${aid}\nالإثبات: ${f.proof.value}`;
-      form.addEventListener('click', async (e) => {
+      form.addEventListener('click', (e) => { const bt = e.target.closest('[data-s]'); const job = async () => {
         const b = e.target.closest('[data-s]'); if (!b) return; const s = b.dataset.s; if (s === 'x') return ov.remove();
         if (!f.name.value.trim() || !f.phone.value.trim()) return UI.toast('اكتب اسمك ورقم هاتفك', 'warn');
         this.st.acct = Object.assign({}, this.st.acct, { name: f.name.value.trim(), phone: f.phone.value.trim(), t: Date.now() }); await this.saveSt();
@@ -451,7 +470,7 @@
         if (s === 'sms') return window.open('sms:+' + digits(c.whatsapp) + '?body=' + encodeURIComponent(text()), '_self');
         if (s === 'mail') return window.open('mailto:' + encodeURIComponent(c.email) + '?subject=' + encodeURIComponent('طلب اشتراك') + '&body=' + encodeURIComponent(text()), '_self');
         try { await navigator.clipboard.writeText(text()); UI.toast('تم النسخ', 'success'); } catch (_) { UI.toast('تعذّر النسخ', 'error'); }
-      });
+      }; return bt && /^(send|direct)$/.test(bt.dataset.s) ? UI.busy(bt, 'جارٍ الإرسال… بانتظار الخادم', job) : job(); });
       ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); ov.remove(); } });
     },
     // ---------- نافذة التواصل (طلب/استفسار/إرسال ملفات إلى المالك) ----------
@@ -585,7 +604,7 @@
       v.innerHTML = `<div class="ctl-owner"><p class="muted">كل تعديل هنا مسودة على جهازك حتى تضغط «نشر»؛ عندها يصل لجميع المستخدمين خلال دقائق.</p>
         <div class="tabs sub" role="tablist">${tabs.map(([k, l]) => `<button class="btn" role="tab" aria-selected="${k === this.sub}" data-c="sub" data-k="${k}">${l}</button>`).join('')}</div><div id="ctl-body"></div>
         <div class="ctl-bar"><button class="btn btn-primary" data-c="publish">🚀 نشر للجميع</button><span class="muted sm">${this.draft.seq ? 'آخر نشر: ' + fmt(this.draft.updated) + ' (رقم ' + this.draft.seq + ')' : 'لم يُنشر شيء بعد'}</span></div></div>`;
-      v.onclick = (e) => { const b = e.target.closest('[data-c]'); if (b) this.act(b.dataset.c, b.dataset); };
+      v.onclick = (e) => { const b = e.target.closest('[data-c]'); if (!b) return; if (/^(approve|reject|loadreq|loadinbox|delmsg)$/.test(b.dataset.c)) return UI.busy(b, 'جارٍ التنفيذ… بانتظار الخادم', () => this.act(b.dataset.c, b.dataset)); this.act(b.dataset.c, b.dataset); };
       this.body();
     },
     async saveDraft() { try { await Store.set(K_DRAFT, this.draft); } catch (_) { /* لا شيء */ } },

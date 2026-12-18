@@ -1113,7 +1113,7 @@
       if (a === 'reportitem') { const i = Control.visible().find((x) => x.id === ds.id); return Control.reportDialog({ cat: 'بلاغ محتوى', postTitle: i ? i.title : '' }); }
       if (a === 'copyaid') { try { await navigator.clipboard.writeText(Control.st.aid); UI.toast('تم النسخ', 'success'); } catch (_) { UI.toast('تعذّر النسخ', 'error'); } return; }
       if (a === 'subreq') return Control.subRequest({ addon: ds.a || '' });
-      if (a === 'syncq') { await Control.syncCodes(); return this.render(); }
+      if (a === 'syncq') { const bt = this.sheet && this.sheet.querySelector('[data-c="syncq"]'); await UI.busy(bt, 'جارٍ التحقق من الخادم…', () => Control.syncCodes(true)); return this.render(); }
       if (a === 'entercode') {
         const v = await UI.dialog({ title: '🔑 تفعيل رمز اشتراك', okText: 'تفعيل', fields: [{ id: 'code', label: 'الرمز الذي أرسله المالك', type: 'textarea', rows: 3, mono: true, required: true }] }); if (!v) return;
         const p = this.plan(v.code.trim()), id = p && p.a; if (!id) return UI.toast('رمز غير صالح', 'error'); const r = await Control.verifyCode(v.code, id);
