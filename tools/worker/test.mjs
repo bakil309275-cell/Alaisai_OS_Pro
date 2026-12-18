@@ -95,6 +95,16 @@ await t('الاشتراكات: طلب → موافقة المالك → الطا
   const m = (await call('/v1/sub/mine?id=' + r.j.id + '&rk=' + r.j.rk)).j; assert.equal(m.status, 'approved'); assert.equal(m.code, 'abc.def');
 });
 
+await t('طلب شراء عبر جهة الدفع: يصل للمالك بالجهة والخدمة، والكرت يُسلَّم مرة واحدة', async () => {
+  const bad = await call('/v1/sub/request', { method: 'POST', body: { did: D1, aid: 'acct-123456', kind: 'buy', name: 'سالم', phone: '777', pm: 'الكريمي', item: 'bad' } }); assert.equal(bad.s, 400);
+  const r = await call('/v1/sub/request', { method: 'POST', body: { did: D1, aid: 'acct-123456', kind: 'buy', pm: 'الكريمي', item: 'pkg:cp-2', itemname: 'باقة التوفير', name: 'سالم', phone: '777', proof: 'ملاحظة', proofimg: IMGD } }); assert.equal(r.s, 200);
+  const l = (await call('/v1/admin/subreq', { auth: env.OWNER_KEY })).j.items.find((x) => x.id === r.j.id);
+  assert.equal(l.kind, 'buy'); assert.equal(l.pm, 'الكريمي'); assert.equal(l.item, 'pkg:cp-2'); assert.equal(l.itemname, 'باقة التوفير');
+  assert.equal((await call('/v1/admin/subreq/' + r.j.id, { method: 'POST', auth: env.OWNER_KEY, body: { status: 'approved', code: '123456789' } })).s, 200);
+  assert.equal((await call('/v1/sub/mine?id=' + r.j.id + '&rk=' + r.j.rk)).j.code, '123456789');
+  assert.equal((await call('/v1/sub/mine?id=' + r.j.id + '&rk=' + r.j.rk)).j.code, '');
+});
+
 // ----- 2.11: الملف الشخصي، وجهات النشر، الصفحات العامة، المتابعة، الصداقة -----
 const AV = 'data:image/jpeg;base64,' + Buffer.from('fakejpegbytes-fakejpegbytes').toString('base64');
 let UA, UB;

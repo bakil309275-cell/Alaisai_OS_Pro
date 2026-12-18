@@ -368,11 +368,56 @@
       if (!this.api() || !(this.st.rq || []).length) return;
       for (const q of this.st.rq.slice()) {
         const r = await this.call('/v1/sub/mine?id=' + q.id + '&rk=' + encodeURIComponent(q.rk)); if (!r || !r.status || r.status === 'new') continue;
-        if (r.status === 'approved' && r.code && (await this.verifyCode(r.code, q.addon)).ok) { this.st.subs[q.addon] = r.code; UI.toast('✅ فُعّل اشتراكك: ' + q.addon, 'success', 5000); }
+        if (r.kind === 'buy' && /^pkg:/.test(r.item || '')) {
+          if (r.status === 'approved' && r.code) await this.deliverCard(r.code);
+          else if (r.status === 'rejected') UI.toast('رُفض طلبك' + (r.note ? ': ' + r.note : ''), 'warn', 6000);
+        } else if (r.status === 'approved' && r.code && (await this.verifyCode(r.code, q.addon)).ok) { this.st.subs[q.addon] = r.code; UI.toast('✅ فُعّل اشتراكك: ' + q.addon, 'success', 5000); }
         else if (r.status === 'rejected') UI.toast('رُفض طلب اشتراك ' + q.addon + (r.note ? ': ' + r.note : ''), 'warn', 6000);
         this.st.rq = this.st.rq.filter((x) => x.id !== q.id);
       }
       await this.saveSt(); this.badge();
+    },
+    /** يصل كرت الشحن من المالك: يُشحن تلقائياً إن كان الحساب مسجّلاً، وإلا يُعرض الرمز ليُدخل في المحفظة */
+    async deliverCard(pin) {
+      const rd = window.Commerce ? await Commerce.redeemRecharge('', pin) : { ok: false };
+      if (rd.ok) return UI.toast('✅ وصلك كرت الشحن وأُضيف إلى محفظتك', 'success', 6000);
+      UI.dialog({ title: '🎟 وصلك كرت الشحن', message: 'أدخل هذا الرمز في «محفظتي ← شحن رصيد المحفظة»' + (rd.error ? '\n(' + rd.error + ')' : ''), okText: 'نسخ', cancelText: 'إغلاق', fields: [{ id: 'c', type: 'text', mono: true, value: pin }] }).then((v) => { if (v) navigator.clipboard.writeText(pin).then(() => UI.toast('تم النسخ', 'success'), () => {}); });
+    },
+    /** نافذة جهة الدفع: حساب المالك + اختيار الكرت أو الباقة + ملاحظة + صورة التحويل، ثم الطلب يُتابَع كطلبات الاشتراك */
+    buyRequest(pmId) {
+      const st = window.Commerce ? Commerce.st : null, pm = st && st.paymentMethods.find((x) => x.id === pmId); if (!pm) return;
+      const a = this.st.acct || {}, aid = this.st.aid, pk = (st.cardPackages || []).filter((p) => p.id);
+      const plans = this.plansFor('*');
+      const root = document.getElementById('dialog-root'), ov = document.createElement('div'); ov.className = 'dialog-overlay';
+      const opt = (v, t) => `<option value="${E(v)}">${E(t)}</option>`;
+      const pkOpts = pk.length ? '<optgroup label="كروت شحن المحفظة">' + pk.map((p) => opt('pkg:' + p.id, p.name + ' — ' + Number(p.price).toFixed(2) + '$')).join('') + '</optgroup>' : '';
+      const subOpts = plans.length ? '<optgroup label="اشتراكات الإضافات">' + plans.map((p) => opt('sub:' + p.id, p.label + (p.price ? ' — ' + p.price : ''))).join('') + '</optgroup>' : '';
+      ov.innerHTML = `<form class="dialog ctl-contact" role="dialog" aria-modal="true" aria-label="الدفع عبر ${E(pm.name)}"><h3>${E(pm.icon)} ${E(pm.name)}</h3>
+        <div class="notice eco-pay-instr"><strong>حوّل إلى حساب المالك:</strong> <span dir="auto" data-acct>${E(pm.account)}</span> <button type="button" class="btn btn-sm" data-s="copy">📋 نسخ</button></div>
+        <label class="lbl" for="buy-item">الكرت أو الباقة أو الخدمة</label>
+        <select class="field" id="buy-item" name="what">${pkOpts}${subOpts}</select>
+        <label class="lbl">الاسم</label><input class="field" name="name" maxlength="60" value="${E(a.name || '')}">
+        <label class="lbl">رقم الهاتف</label><input class="field" name="phone" maxlength="25" dir="ltr" value="${E(a.phone || '')}">
+        <label class="lbl">ملاحظة (اختياري)</label><textarea class="field" name="proof" rows="2" maxlength="1000" placeholder="رقم الحوالة أو اسم المرسل…"></textarea>
+        <label class="lbl">صورة إشعار التحويل</label><input class="field" type="file" name="img" accept="image/*">
+        <p class="muted sm">بعد موافقة المالك يصلك الكرت أو الاشتراك هنا تلقائياً دون أي خطوة منك.</p>
+        <div class="dialog-actions"><button type="button" class="btn btn-primary" data-s="send">📨 إرسال للمالك</button><button type="button" class="btn" data-s="x">إغلاق</button></div></form>`;
+      root.appendChild(ov); const f = ov.querySelector('form').elements;
+      ov.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-s]'); if (!b) return; const s = b.dataset.s; if (s === 'x') return ov.remove();
+        if (s === 'copy') return navigator.clipboard.writeText(pm.account).then(() => UI.toast('تم نسخ الحساب', 'success'), () => UI.toast('تعذّر النسخ', 'error'));
+        if (!f.name.value.trim() || !f.phone.value.trim()) return UI.toast('اكتب اسمك ورقم هاتفك', 'warn');
+        if (!f.img.files[0]) return UI.toast('أرفق صورة إشعار التحويل', 'warn');
+        if (!this.api()) return UI.toast('لا اتصال بخادم المالك', 'error');
+        let img = ''; try { img = await (await UI.loadScript('src/community.js'), window.Community).compress(f.img.files[0]); } catch (_) { return UI.toast('تعذّرت معالجة الصورة', 'error'); }
+        const item = f.what.value, label = f.what.selectedOptions[0].textContent, isSub = item.startsWith('sub:');
+        this.st.acct = Object.assign({}, this.st.acct, { name: f.name.value.trim(), phone: f.phone.value.trim(), t: Date.now() }); await this.saveSt();
+        const r = await this.call('/v1/sub/request', { method: 'POST', body: { did: this.st.did, aid, kind: 'buy', pm: pm.name, item, itemname: label, addon: isSub ? '*' : '', plan: isSub ? item.slice(4) : '', name: f.name.value, phone: f.phone.value, proof: f.proof.value, proofimg: img } });
+        if (!r || !r.ok) return UI.toast('تعذّر الإرسال (لا اتصال أو تجاوزت الحد)', 'error');
+        this.st.rq = (this.st.rq || []).concat({ id: r.id, rk: r.rk, addon: isSub ? '*' : '' }).slice(-10); await this.saveSt();
+        UI.toast('✅ وصل طلبك للمالك. سيصلك الكرت أو الاشتراك تلقائياً', 'success', 6000); ov.remove();
+      });
+      ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); ov.remove(); } });
     },
     /** نافذة طلب الاشتراك: الاسم والهاتف والبريد والخطة وإثبات الدفع (نص/صورة) مع طرق الدفع التي حدّدها المالك */
     subRequest(o = {}) {
@@ -785,12 +830,15 @@
       const r = await this.call('/v1/admin/subreq?view=' + (done ? 'done' : 'new'), { base, key }); if (!r) { box.innerHTML = '<p class="muted">تعذّر الاتصال.</p>'; return; }
       this._req = r.items;
       const clear = done && r.items.length ? '<div class="ctl-bar"><button class="btn btn-sm btn-danger" data-c="reqclear">🧹 حذف كل المعالَج</button></div>' : '';
-      box.innerHTML = clear + (r.items.length ? r.items.map((x) => { const pl = this.plansFor(x.addon).find((p) => p.id === x.plan) || {}; return `<div class="ctl-card"><header><strong>${E(x.name)}</strong> <span class="badge">${E(x.addon === '*' ? 'كل الإضافات' : x.addon)}</span> <span class="badge">${E((pl.label || x.plan || '') + (pl.price ? ' — ' + pl.price : ''))}</span> <span class="badge">${x.status === 'new' ? 'جديد' : x.status === 'approved' ? 'مقبول' : 'مرفوض'}</span><small>${fmt(x.ts)}</small></header><p dir="auto">📞 ${E(x.phone)} ${x.email ? '✉️ ' + E(x.email) : ''}\nمعرّف الحساب: ${E(x.aid)}\n${E(x.proof || '')}</p>${/^data:image\/(jpeg|png|webp);base64,/.test(x.proofimg || '') ? `<img class="comm-img" alt="إيصال" src="${E(x.proofimg)}">` : ''}${x.status === 'new' ? `<footer><button class="btn btn-sm btn-primary" data-c="approve" data-id="${x.id}">✅ قبول وإصدار رمز</button><button class="btn btn-sm" data-c="reject" data-id="${x.id}">رفض</button></footer>` : `<footer><button class="btn btn-sm btn-danger" data-c="reqdel" data-id="${x.id}" data-st="${x.status}">🗑 حذف الطلب</button></footer>`}</div>`; }).join('') : `<p class="muted">${done ? 'لا طلبات معالَجة.' : 'لا طلبات جديدة ✅'}</p>`);
+      box.innerHTML = clear + (r.items.length ? r.items.map((x) => { const pl = this.plansFor(x.addon).find((p) => p.id === x.plan) || {}; return `<div class="ctl-card"><header><strong>${E(x.name)}</strong> ${x.kind === 'buy' ? `<span class="badge">💳 ${E(x.pm)}</span> <span class="badge">${E(x.itemname || x.item)}</span>` : `<span class="badge">${E(x.addon === '*' ? 'كل الإضافات' : x.addon)}</span> <span class="badge">${E((pl.label || x.plan || '') + (pl.price ? ' — ' + pl.price : ''))}</span>`} <span class="badge">${x.status === 'new' ? 'جديد' : x.status === 'approved' ? 'مقبول' : 'مرفوض'}</span><small>${fmt(x.ts)}</small></header><p dir="auto">📞 ${E(x.phone)} ${x.email ? '✉️ ' + E(x.email) : ''}\nمعرّف الحساب: ${E(x.aid)}\n${E(x.proof || '')}</p>${/^data:image\/(jpeg|png|webp);base64,/.test(x.proofimg || '') ? `<img class="comm-img" alt="إيصال" src="${E(x.proofimg)}">` : ''}${x.status === 'new' ? `<footer><button class="btn btn-sm btn-primary" data-c="approve" data-id="${x.id}">${x.kind === 'buy' ? "✅ قبول وإرسال" : "✅ قبول وإصدار رمز"}</button><button class="btn btn-sm" data-c="reject" data-id="${x.id}">رفض</button></footer>` : `<footer><button class="btn btn-sm btn-danger" data-c="reqdel" data-id="${x.id}" data-st="${x.status}">🗑 حذف الطلب</button></footer>`}</div>`; }).join('') : `<p class="muted">${done ? 'لا طلبات معالَجة.' : 'لا طلبات جديدة ✅'}</p>`);
     },
     async decide(id, ok) {
       const x = (this._req || []).find((q) => String(q.id) === String(id)); if (!x) return; const key = await this.ownerKeyApi(), base = this.draft.api; if (!base || !key) return;
       let code = '', note = '';
-      if (ok) {
+      if (ok && x.kind === 'buy' && /^pkg:/.test(x.item)) {
+        const g = await Commerce._owner('/cards', 'POST', { pkg: x.item.slice(4), qty: 1 });
+        if (!g.ok || !g.cards || !g.cards[0]) return UI.toast(g.error || 'تعذّر إصدار الكرت', 'error'); code = g.cards[0].pin;
+      } else if (ok) {
         const pl = this.plansFor(x.addon).find((p) => p.id === x.plan), a = await this.issue({ u: x.name, n: x.aid, a: x.addon, days: pl ? pl.days : 30, quiet: true }); if (!a) return; code = a.code;
       } else { const v = await UI.prompt('سبب الرفض (يصل للمشترك)', { label: 'السبب' }); if (v === null) return; note = v; }
       const r = await this.call('/v1/admin/subreq/' + x.id, { method: 'POST', base, key, body: { status: ok ? 'approved' : 'rejected', code, note } });

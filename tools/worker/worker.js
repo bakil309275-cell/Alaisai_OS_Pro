@@ -38,6 +38,7 @@ const MIGRATE = [
   'ALTER TABLE users ADD COLUMN ver INTEGER DEFAULT 1',
   'ALTER TABLE users ADD COLUMN tv INTEGER DEFAULT 0',
   'CREATE TABLE IF NOT EXISTS emailv (uid INTEGER PRIMARY KEY, code TEXT, ts INTEGER, tries INTEGER DEFAULT 0, sent INTEGER DEFAULT 0, day INTEGER DEFAULT 0)',
+  "ALTER TABLE subreq ADD COLUMN kind TEXT DEFAULT 'sub'", 'ALTER TABLE subreq ADD COLUMN pm TEXT', 'ALTER TABLE subreq ADD COLUMN item TEXT', 'ALTER TABLE subreq ADD COLUMN itemname TEXT',
   "ALTER TABLE dchal ADD COLUMN plain TEXT DEFAULT ''", "ALTER TABLE dchal ADD COLUMN method TEXT DEFAULT ''", 'ALTER TABLE dchal ADD COLUMN owner_req INTEGER DEFAULT 0', 'ALTER TABLE dchal ADD COLUMN expires INTEGER DEFAULT 0',
 ];
 const TABLES = [
@@ -1402,15 +1403,19 @@ async function platform(req, env, p, u, c) {
   if (p === '/v1/sub/request' && m === 'POST') {
     const b = await body(req, 400000); if (!b || !DID.test(String(b.did))) return J({ error: 'bad' }, 400);
     const aid = str(b.aid, 40), addon = str(b.addon, 120), plan = str(b.plan, 30), name = str(b.name, 60), phone = str(b.phone, 25);
-    if (!/^[\w-]{6,40}$/.test(aid) || !name || !phone || (plan && !PLAN.test(plan))) return J({ error: 'أكمل الاسم والهاتف' }, 400);
+    const buy = b.kind === 'buy', pm = str(b.pm, 80), item = str(b.item, 60), itemname = str(b.itemname, 120);
+    if (!/^[\w-]{6,40}$/.test(aid) || !name || !phone || (plan && !PLAN.test(plan)) || (buy && (!pm || !/^(pkg|sub):[\w:*-]{1,50}$/.test(item)))) return J({ error: buy ? 'اختر الخدمة وأكمل الاسم والهاتف' : 'أكمل الاسم والهاتف' }, 400);
     if ((await one(env, 'SELECT COUNT(*) n FROM subreq WHERE did = ? AND ts > ?', b.did, now - 3600000)).n >= 5) return J({ error: 'rate' }, 429);
     const rk = b64(crypto.getRandomValues(new Uint8Array(18))), img = typeof b.proofimg === 'string' && b.proofimg.length < 260000 && IMG.test(b.proofimg) ? b.proofimg : '';
-    await q(env, 'INSERT INTO subreq (ts, did, rk, aid, addon, plan, name, phone, email, proof, proofimg) VALUES (?,?,?,?,?,?,?,?,?,?,?)', now, b.did, rk, aid, addon, plan, name, phone, str(b.email, 80), str(b.proof, 1000), img).run();
+    await q(env, 'INSERT INTO subreq (ts, did, rk, aid, addon, plan, name, phone, email, proof, proofimg, kind, pm, item, itemname) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', now, b.did, rk, aid, addon, plan, name, phone, str(b.email, 80), str(b.proof, 1000), img, buy ? 'buy' : 'sub', buy ? pm : '', buy ? item : '', buy ? itemname : '').run();
     return J({ ok: true, id: (await one(env, 'SELECT MAX(id) n FROM subreq WHERE rk = ?', rk)).n, rk });
   }
   if (p === '/v1/sub/mine' && m === 'GET') {
     const id = +u.searchParams.get('id'), rk = u.searchParams.get('rk') || ''; if (!(id > 0) || !/^[\w-]{10,40}$/.test(rk)) return J({ error: 'bad' }, 400);
-    const r = await one(env, 'SELECT id, status, code, note, addon, plan FROM subreq WHERE id = ? AND rk = ?', id, rk); return r ? J(r) : J({ error: 'not found' }, 404);
+    const r = await one(env, 'SELECT id, status, code, note, addon, plan, kind, item FROM subreq WHERE id = ? AND rk = ?', id, rk); if (!r) return J({ error: 'not found' }, 404);
+    // رمز كرت الشحن يُسلَّم لصاحب الطلب مرة واحدة ثم يُمسح من الخادم
+    if (r.kind === 'buy' && r.status === 'approved' && r.code && /^pkg:/.test(r.item || '')) await q(env, "UPDATE subreq SET code = '' WHERE id = ?", id).run();
+    return J(r);
   }
   // ----- أدوات المالك -----
   if (p.indexOf('/v1/admin/') === 0) {
@@ -1531,7 +1536,7 @@ async function platform(req, env, p, u, c) {
     if ((mm = /^\/v1\/admin\/delpost\/(\d{1,12})$/.exec(p)) && m === 'POST') { if (!(await one(env, 'SELECT id FROM posts WHERE id = ?', +mm[1]))) return J({ error: 'not found' }, 404); await dropFiles(env, +mm[1]); await q(env, 'DELETE FROM comments WHERE post = ?', +mm[1]).run(); await q(env, 'DELETE FROM reports WHERE post = ?', +mm[1]).run(); await q(env, 'DELETE FROM posts WHERE id = ?', +mm[1]).run(); return J({ ok: true }); }
     if ((mm = /^\/v1\/admin\/hide\/(\d{1,12})$/.exec(p)) && m === 'POST') { const b = await body(req); await q(env, 'UPDATE posts SET hidden = ? WHERE id = ?', b && b.off ? 0 : 1, +mm[1]).run(); return J({ ok: true }); }
     if ((mm = /^\/v1\/admin\/pin\/(\d{1,12})$/.exec(p)) && m === 'POST') { const b = await body(req); await q(env, 'UPDATE posts SET pin = ? WHERE id = ?', b && b.off ? 0 : 1, +mm[1]).run(); return J({ ok: true }); }
-    if (p === '/v1/admin/subreq' && m === 'GET') return J({ items: await rows(env, "SELECT id, ts, aid, addon, plan, name, phone, email, proof, proofimg, status, code, note FROM subreq WHERE status " + (u.searchParams.get('view') === 'done' ? "IN ('approved','rejected')" : "= 'new'") + ' ORDER BY id DESC LIMIT 100'), counts: { new: (await one(env, "SELECT COUNT(*) n FROM subreq WHERE status = 'new'")).n, done: (await one(env, "SELECT COUNT(*) n FROM subreq WHERE status IN ('approved','rejected')")).n } });
+    if (p === '/v1/admin/subreq' && m === 'GET') return J({ items: await rows(env, "SELECT id, ts, aid, addon, plan, name, phone, email, proof, proofimg, status, code, note, kind, pm, item, itemname FROM subreq WHERE status " + (u.searchParams.get('view') === 'done' ? "IN ('approved','rejected')" : "= 'new'") + ' ORDER BY id DESC LIMIT 100'), counts: { new: (await one(env, "SELECT COUNT(*) n FROM subreq WHERE status = 'new'")).n, done: (await one(env, "SELECT COUNT(*) n FROM subreq WHERE status IN ('approved','rejected')")).n } });
     if (p === '/v1/admin/subreq/clear' && m === 'POST') { await q(env, "DELETE FROM subreq WHERE status IN ('approved','rejected')").run(); return J({ ok: true }); }
     if ((mm = /^\/v1\/admin\/subreq\/(\d{1,12})$/.exec(p)) && m === 'POST') {
       const b = await body(req); if (b && b.del) { await q(env, 'DELETE FROM subreq WHERE id = ?', +mm[1]).run(); return J({ ok: true }); }

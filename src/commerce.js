@@ -1248,7 +1248,7 @@
           if (r.ok) { UI.toast(`🎉 تم الاشتراك في ${ch.name}`, 'success'); this.refreshHosts(); }
           else UI.toast(r.error, 'warn');
         },
-        'sel-pm': async (ds) => { this.st.selectedPayMethodId = ds.id; await this.save(); this.refreshHosts(); },
+        'sel-pm': async (ds) => { this.st.selectedPayMethodId = ds.id; await this.save(); this.refreshHosts(); Control.buyRequest(ds.id); },
         recharge: async (_ds, _tgt, host) => {
           const refEl = host.querySelector('#eco-pin-inp');
           const r = await this.redeemRecharge('', refEl ? refEl.value : '');
