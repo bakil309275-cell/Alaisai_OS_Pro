@@ -1,8 +1,8 @@
 {
  "format": "alaisai-channel",
  "version": 1,
- "seq": 17,
- "updated": 1797469593924,
+ "seq": 20,
+ "updated": 1797628534224,
  "api": "https://alaisai-pro-api.bakil309275.workers.dev",
  "contact": {
   "whatsapp": "",
@@ -22,7 +22,7 @@
    "state": "on",
    "msg": "",
    "account": false,
-   "sub": true
+   "sub": false
   }
  },
  "items": [],
