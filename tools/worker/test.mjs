@@ -105,6 +105,16 @@ await t('طلب شراء عبر جهة الدفع: يصل للمالك بالج�
   assert.equal((await call('/v1/sub/mine?id=' + r.j.id + '&rk=' + r.j.rk)).j.code, '');
 });
 
+await t('المساعد يجيب بالأسعار وجهات الدفع الحالية من إعدادات المالك دون ملفات يدوية', async () => {
+  env.CHANNEL_URL = 'http://127.0.0.1:1/channel.json';
+  const cfg = (await call('/v1/eco/config')).j;
+  const put = await call('/v1/eco/owner/config', { method: 'PUT', auth: env.OWNER_KEY, body: Object.assign({}, cfg, { packages: [{ id: 'cp-9', name: 'باقة اختبار', price: 7.5, size: '900 نقطة', duration: '30 يوم' }], payments: [{ id: 'p9', icon: '🏦', name: 'الكريمي', type: 'بنك', account: '3009998887' }] }) });
+  assert.ok(put.s === 200 || put.s === 204, 'put ' + put.s);
+  const r = await call('/v1/claude/ask', { method: 'POST', body: { q: 'كم سعر الباقات وما رقم حساب الكريمي؟' } });
+  assert.equal(r.s, 200); assert.match(r.j.a, /باقة اختبار بسعر 7\.5\$/); assert.match(r.j.a, /3009998887/);
+  await call('/v1/eco/owner/config', { method: 'PUT', auth: env.OWNER_KEY, body: cfg });
+});
+
 // ----- 2.11: الملف الشخصي، وجهات النشر، الصفحات العامة، المتابعة، الصداقة -----
 const AV = 'data:image/jpeg;base64,' + Buffer.from('fakejpegbytes-fakejpegbytes').toString('base64');
 let UA, UB;

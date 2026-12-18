@@ -5,7 +5,7 @@
 // ===== منصة العيسائي والاشتراكات (ملف واحد ليسهل لصقه في لوحة Cloudflare) =====
 // منصة العيسائي: حسابات، منشورات، تعليقات، بلاغات، وطلبات اشتراك. تُستدعى من worker.js.
 // الأمان: كلمات المرور PBKDF2 مملّحة، رموز الدخول HMAC بانتهاء، كل المدخلات تُقيَّد، حدود معدّل لكل حساب/جهاز.
-import { ECO_TABLES, eco } from './eco.js';
+import { ECO_TABLES, eco, ecoCfg } from './eco.js';
 const enc = new TextEncoder();
 // فحوص خطية الزمن (بدل تعابير نمطية قد تتراجع بشكل متسارع مع مدخلات طويلة)
 const isMail = (x) => { const s = String(x || ''); if (s.length > 254 || /\s/.test(s)) return false; const a = s.indexOf('@'), d = s.lastIndexOf('.'); return a > 0 && a === s.lastIndexOf('@') && d > a + 1 && d < s.length - 1; };
@@ -877,6 +877,32 @@ async function kbItems(env) {
   try { const r = await fetch(env.KB_URL || 'https://bakil309275-cell.github.io/Alaisai_OS_Pro/claude/knowledge/kb.json', { cf: { cacheTtl: 600, cacheEverything: true } }); if (r.ok) { const j = await r.json(); if (j && Array.isArray(j.items) && j.items.length) items = j.items; } } catch (_) { /* المضمَّن */ }
   KBC = { t: Date.now(), items }; return items;
 }
+// ----- معلومات حيّة: الأسعار وجهات الدفع تُبنى من إعدادات المالك الحالية عند السؤال (لا ملفات تُعدَّل يدوياً) -----
+let LIVEC = null;
+const money = (n) => (Math.round(+n * 100) / 100) + '$';
+async function liveFacts(env, c) {
+  if (LIVEC && Date.now() - LIVEC.t < 60000) return LIVEC.items;
+  const L = [];
+  try {
+    const cfg = await ecoCfg(env, c.one);
+    if (cfg.packages.length) L.push('كروت الشحن والباقات: ' + cfg.packages.map((p) => p.name + ' بسعر ' + money(p.price) + (p.size ? ' (' + p.size + ')' : '') + (p.duration ? ' لمدة ' + p.duration : '')).join('، ') + '.');
+    if (cfg.payments.length) L.push('جهات الدفع المتاحة: ' + cfg.payments.map((p) => p.name + (p.type ? ' (' + p.type + ')' : '') + ' — الحساب ' + p.account).join('، ') + '.');
+    if (cfg.minPayout) L.push('الحد الأدنى لطلب سحب أرباح المبدعين: ' + money(cfg.minPayout) + '.');
+    if (cfg.gifts.length) L.push('الهدايا: ' + cfg.gifts.slice(0, 12).map((g) => g.name + ' ' + money(g.price)).join('، ') + '.');
+  } catch (_) { /* تُترك المعلومة */ }
+  try {
+    const r = await fetch(env.CHANNEL_URL || 'https://bakil309275-cell.github.io/Alaisai_OS_Pro/control/channel.json', { cf: { cacheTtl: 60, cacheEverything: true } });
+    if (r.ok) {
+      const ch = await r.json(), fmt = (a) => a.filter((p) => p && p.label && p.price).map((p) => p.label + (p.days ? ' (' + p.days + ' يوم)' : ' (دائم)') + ' ' + p.price).join('، ');
+      if (Array.isArray(ch.plans) && fmt(ch.plans)) L.push('أسعار الاشتراك العامة لكل الإضافات: ' + fmt(ch.plans) + '.');
+      for (const [id, a] of Object.entries(ch.addons || {})) if (a && Array.isArray(a.plans) && fmt(a.plans)) L.push('أسعار اشتراك «' + String(id).slice(0, 40) + '»: ' + fmt(a.plans) + '.');
+      const paid = Object.entries(ch.addons || {}).filter(([, a]) => a && a.sub).map(([id]) => String(id).slice(0, 40));
+      if (paid.length) L.push('الإضافات التي تحتاج اشتراكاً: ' + paid.join('، ') + '.');
+    }
+  } catch (_) { /* تُترك المعلومة */ }
+  const items = L.length ? [{ id: 'live', t: 'الأسعار وجهات الدفع الحالية (الباقات، الكروت، الاشتراك، الكريمي، رقم الحساب)', kw: ['سعر', 'اسعار', 'كم سعر', 'كم يكلف', 'تكلفة', 'باقة', 'باقات', 'كرت', 'كروت', 'جهات الدفع', 'طرق الدفع', 'رقم حساب', 'حساب المالك', 'تحويل', 'الكريمي', 'مدة الاشتراك', 'كم الاشتراك', 'الحد الادنى للسحب', 'هدايا'], x: L.join('\n') + '\nهذه الأرقام محدّثة تلقائياً من إعدادات المالك.' }] : [];
+  LIVEC = { t: Date.now(), items }; return items;
+}
 function retrieve(items, query) {
   const qt = toks(query), qn = nz(query); if (!qt.length) return [];
   const sc = items.map((it) => { const tt = new Set(toks(it.t)), kt = new Set(it.kw.flatMap(toks)), body = nz(it.x); let s = 0;
@@ -1202,7 +1228,7 @@ async function platform(req, env, p, u, c) {
       await flag(env, c, { uid: key, ip, kind: g.kind, sev: g.sev, sugg: g.sugg, text, note: g.note + (me ? '' : ' (زائر غير مسجّل)') });
       if (g.sev >= 2) return J({ a: (CLAUDE.persona.refuse[g.kind] || CLAUDE.persona.refuse.default), refused: true });
     }
-    const items = await kbItems(env), hist = Array.isArray(b.h) ? b.h.filter((x) => x && typeof x.t === 'string').slice(-4) : [], lastU = [...hist].reverse().find((x) => x.r === 'u');
+    const items = (await kbItems(env)).concat(await liveFacts(env, c)), hist = Array.isArray(b.h) ? b.h.filter((x) => x && typeof x.t === 'string').slice(-4) : [], lastU = [...hist].reverse().find((x) => x.r === 'u');
     let hits = retrieve(items, text); if (!hits.length && lastU && toks(text).length <= 2 && !classify(lastU.t)) hits = retrieve(items, lastU.t + ' ' + text);
     await q(env, 'INSERT INTO clog (uid, ip, q, hit, ts) VALUES (?,?,?,?,?)', key, ip, text.slice(0, 200), hits.length ? hits[0].s : 0, now).run();
     if (g && g.sev === 1 && !hits.length) return J({ a: CLAUDE.persona.refuse.default, refused: true });
