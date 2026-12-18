@@ -109,6 +109,20 @@ public class MainActivity extends BridgeActivity {
     if (wv != null) wv.evaluateJavascript("window.dispatchEvent(new CustomEvent('alaisai-pip',{detail:" + isInPictureInPictureMode + "}))", null);
   }
 
+  // إغلاق النافذة العائمة بزر ✕ يوقف التطبيق (onStop) والنافذة ما زالت في نمط الصورة داخل الصورة؛ نوقف الفيديو نهائياً حتى لا يعود عند فتح التطبيق
+  private void pipClosed() {
+    wantPip = false;
+    WebView wv = getBridge().getWebView();
+    if (wv != null) wv.evaluateJavascript("window.dispatchEvent(new CustomEvent('alaisai-pip-close'))", null);
+  }
+
+  @Override
+  public void onStop() {
+    boolean dismissed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isInPictureInPictureMode();
+    if (dismissed) pipClosed();
+    super.onStop();
+  }
+
   @Override
   public void onDestroy() {
     if (pipRx != null) {

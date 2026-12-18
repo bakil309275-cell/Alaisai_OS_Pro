@@ -183,6 +183,11 @@
       ['pause', 'ended', 'emptied', 'volumechange'].forEach((n) => document.addEventListener(n, (e) => { if (e.target === this._pv) sync(); }, true));
       // زرّا السابق/التالي في النافذة العائمة (يرسلهما التطبيق الأصلي)
       window.addEventListener('alaisai-pip-act', (e) => this.pipGo(e && e.detail === 'next' ? 1 : -1));
+      // ✕ على النافذة العائمة = إيقاف نهائي: لا يستأنف الفيديو عند فتح التطبيق من جديد
+      window.addEventListener('alaisai-pip-close', () => {
+        document.querySelectorAll('video,audio').forEach((m) => { try { m.pause(); } catch (_) { /* لا شيء */ } });
+        document.documentElement.classList.remove('in-pip'); this._pv = null; sync();
+      });
       window.addEventListener('alaisai-pip', (e) => {
         const on = !!(e && e.detail), v = this._pv; document.documentElement.classList.toggle('in-pip', on);
         if (v) { v.classList.toggle('pip-on', on); if (on && v.paused && !v.ended) v.play().catch(() => {}); }

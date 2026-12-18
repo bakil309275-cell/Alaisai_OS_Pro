@@ -25,6 +25,9 @@ with sync_playwright() as p:
     check('زرّا السابق والتالي في النافذة العائمة ينقلان المقطع', page.evaluate("window.__go")==[1,-1], str(page.evaluate("window.__go")))
     page.evaluate("window.dispatchEvent(new CustomEvent('alaisai-pip',{detail:false}))")
     check('عند الخروج منها تعود الواجهة', page.evaluate("!document.documentElement.classList.contains('in-pip')"))
+    # ✕ على النافذة العائمة: إيقاف نهائي وإبلاغ التطبيق الأصلي بألا يدخل النافذة العائمة مجدداً
+    page.evaluate("window.__paused=0;const t=document.getElementById('tv');t.pause=()=>{window.__paused++};window.dispatchEvent(new CustomEvent('alaisai-pip',{detail:true}));window.dispatchEvent(new CustomEvent('alaisai-pip-close'))")
+    check('✕ على النافذة العائمة يوقف الفيديو ولا يعود', page.evaluate("window.__paused")>=1 and page.evaluate("!document.documentElement.classList.contains('in-pip')") and page.evaluate("window.__pip")[-1][0] is False, json.dumps(page.evaluate("window.__pip")))
     # رأس المنصة: موضع ✕ ثابت مهما تغيّرت الشارة
     page.evaluate("Community.open()"); page.wait_for_selector('.comm-head'); page.wait_for_timeout(600)
     pos=[]

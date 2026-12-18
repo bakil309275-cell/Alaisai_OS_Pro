@@ -48,6 +48,16 @@ S.append(dict(id='goods',folder='المنقولات والسلع الثمينة'
   dict(id='quotes',title='عروض الأسعار',single='عرض سعر',primary='to',sub=['what'],badge='price',fields=[F('to','المُرسَل إليه',req=True),F('what','السلعة'),F('price','السعر المعروض','money',half=True),F('valid','صالح حتى','date',half=True),F('note','ملاحظات','textarea',rows=2)])],
  book=dict(tab='الطلبات',single='طلب',nameLabel='اسم المشتري',itemLabel='السلعة',itemFrom='items',qtyLabel=None,dateLabel='تاريخ التسليم',statuses=['جديد','مؤكد','مباع','ملغي'],open=['جديد','مؤكد'],done='مباع',closed=['ملغي','مباع'],upcoming='تسليمات قادمة',empty='سجّل طلبات الشراء، وتابع الدفعات والتقسيط والمتبقي لكل مشترٍ.'),
  postKinds=['عرض خاص','سلعة جديدة','إعلان'],searchHint='ابحث عن سيارة أو مجوهرات أو سلعة أو مشترٍ…',active='أكثر المشترين تعاملاً'))
+S.append(dict(id='biz',folder='إدارة الأعمال',name='إدارة الأعمال',icon='🧾',emoji='🧾',intro='متوفر لدينا:',glyph='grid',
+ desc='إدارة أي نشاط تجاري: ورشة أو مصنع أو محل أو مكتب. أصناف وخدمات بتنبيه النفاد، مشتريات ومصروفات، أعمال وطلبات مع دفعات وسندات، كشوف حساب العملاء وسجل موحّد للعملاء، وكتالوج للمشاركة.',
+ pal=dict(a='#8a5a12',a2='#f0c57a',a3='#5fb0a0',plate='#3a2606',rail='#1a140a',card='#33250f'),
+ tagline='إدارة الأعمال',kinds=['ورشة','مصنع','محل تجاري','مكتب خدمات','مقاول','مورّد','نشاط آخر'],profileExtra=[F('lic','رقم السجل التجاري'),F('addr','العنوان')],
+ lists=[dict(id='items',title='الأصناف والخدمات',single='صنف',primary='name',sub=['cat','unit'],badge='price',filter='cat',stock=dict(qty='qty',min='min',exp='expiry'),
+   fields=[F('name','اسم الصنف أو الخدمة',req=True),F('cat','التصنيف','select',o=['منتج','قطعة غيار','مادة خام','خدمة','عمل يدوي','أخرى'],half=True),F('unit','الوحدة',half=True,ph='قطعة، متر، ساعة…'),F('qty','الكمية المتوفرة','number',half=True),F('min','حد التنبيه عند النفاد','number',half=True),F('cost','سعر التكلفة','money',half=True),F('price','سعر البيع','money',half=True),F('expiry','تاريخ الانتهاء (إن وجد)','date'),F('note','ملاحظات','textarea',rows=2)]),
+  dict(id='purchases',title='المشتريات والمصروفات',single='بند',primary='what',sub=['kind','supplier'],badge='amount',filter='kind',
+   fields=[F('what','البند',req=True,ph='مثال: خامات، إيجار، رواتب، وقود…'),F('kind','النوع','select',o=['مشتريات','مصروف تشغيل','رواتب','إيجار','نقل','أخرى'],half=True),F('supplier','المورّد أو الجهة',half=True),F('amount','المبلغ','money',half=True),F('paid','المدفوع','money',half=True),F('day','التاريخ','date'),F('note','ملاحظات','textarea',rows=2)])],
+ book=dict(tab='الأعمال والطلبات',single='عمل',nameLabel='اسم العميل',itemLabel='الصنف أو الخدمة',itemFrom='items',qtyLabel='الكمية',dateLabel='موعد التسليم',statuses=['جديد','قيد التنفيذ','مكتمل','ملغي'],open=['جديد','قيد التنفيذ'],done='مكتمل',closed=['ملغي','مكتمل'],upcoming='أعمال قادمة التسليم',empty='سجّل أعمال العملاء وطلباتهم ومبيعاتك، واحسب المتفق عليه والمدفوع والمتبقي مع سند لكل دفعة وكشف حساب لكل عميل.'),
+ postKinds=['عرض','إعلان','منتج جديد'],searchHint='ابحث عن صنف أو خدمة أو عميل أو مورّد…',active='أكثر العملاء تعاملاً'))
 def nrm(c):
     for l in c['lists']:
         for f in l['fields']:
