@@ -18,6 +18,9 @@
   const FREE_PLAN = { id: 'sub-free', name: FREE_NAME, price: 0, badge: 'مفعلة حالياً', tone: 'ok', features: ['تصفح المنصة والمجموعات والنشر الفوري', 'إمكانية ربح هدايا عبر مشاهدة الإعلانات'] };
 
   const DEFAULT_STATE = () => ({
+    agentLevels: ['الدولة', 'المحافظة', 'المديرية', 'العزلة', 'الشارع'],
+    bulkRules: [],
+    ownerAgents: [],
     vault: [],
     autoCharge: false,
     userBalance: 0,
@@ -319,6 +322,8 @@
       s.platformCommissionPct = Number(cfg.commissionPct) || 0;
       s.addonCommissionPct = Number(cfg.addonCommissionPct) || 0;
       s.minPayout = Number(cfg.minPayout) || 5;
+      s.agentLevels = Array.isArray(cfg.agentLevels) && cfg.agentLevels.length ? cfg.agentLevels : s.agentLevels;
+      s.bulkRules = (cfg.bulk || []).map((r) => ({ id: r.id, min: Number(r.min), free: Number(r.free) }));
       s.giftsCatalog = cfg.gifts || [];
       s.cardPackages = cfg.packages || [];
       s.paymentMethods = cfg.payments || [];
@@ -369,11 +374,12 @@
       return this._syncP;
     },
     async _syncOwner() {
-      const [sm, cd, po] = await Promise.all([this._owner('/summary'), this._owner('/cards'), this._owner('/payouts?st=pending')]);
+      const [sm, cd, po, ag] = await Promise.all([this._owner('/summary'), this._owner('/cards'), this._owner('/payouts?st=pending'), this._owner('/agents')]);
       const s = this.st;
       if (sm.ok) { s.ownerSummary = sm; s.ownerProfit = Number(sm.platformProfit) || 0; s.creatorsEscrow = (Number(sm.creatorsEarn) || 0) + (Number(sm.devPool) || 0); }
       if (cd.ok) s.generatedVoucherCards = (cd.items || []).map((c) => ({ pin: '••••••' + (c.hint || ''), ref: c.ref, pkgName: c.pkgname, price: Number(c.price) || 0, size: '', duration: '', used: !!c.used_by, revoked: !!c.revoked }));
       if (po.ok) s.ownerPayouts = po.items || [];
+      if (ag.ok) s.ownerAgents = (ag.items || []).map((a) => Object.assign({}, a, { lv: (() => { try { return JSON.parse(a.lv); } catch (_) { return []; } })() }));
     },
     /** استدعاء ما قبل الرسم: يطلب مزامنة محدودة التكرار دون انتظار */
     touch() { this.sync(false); },
@@ -565,7 +571,7 @@
         const r = await this._owner('/config', 'POST', {
           commissionPct: s.platformCommissionPct, addonCommissionPct: s.addonCommissionPct, minPayout: s.minPayout,
           gifts: s.giftsCatalog, packages: s.cardPackages, payments: s.paymentMethods, geo: s.geoTargets, adPackages: s.adPackages,
-          plans: s.subscriptionPlans.filter((p) => p.id !== 'sub-free'), channels: s.vipChannels, addons: s.addonsCatalog, rewardedAds: s.rewardedAds
+          plans: s.subscriptionPlans.filter((p) => p.id !== 'sub-free'), channels: s.vipChannels, addons: s.addonsCatalog, rewardedAds: s.rewardedAds, agentLevels: s.agentLevels, bulk: s.bulkRules
         });
         if (r.ok) { this.applyCfg(r); await this.save(); return true; }
         UI.toast('⚠️ لم يُحفظ على الخادم، أُعيدت القائمة كما هي: ' + r.error, 'warn', 6000);
@@ -864,7 +870,7 @@
         + '<div class="ctl-card eco-wallet-card">'
         + `<div class="eco-card-hd"><strong>💰 محفظتي والنقاط</strong><strong class="eco-money" dir="ltr">${s.userBalance.toFixed(2)}$</strong></div>`
         + `<p class="muted sm">الرصيد المتاح: <b>${E(this.getPoints().toLocaleString('en-US'))} نقطة</b> (كل 1$ = 100 نقطة) · يُستخدم لشحن الباقات والهدايا والترويج والإضافات.</p>`
-        + `<div class="comm-bar"><button type="button" class="btn btn-sm btn-primary" data-eco="vault-open">🎟 مشترياتي (${(s.vault || []).filter((v) => v.st === 'ok').length})</button><button type="button" class="btn btn-sm" data-eco="xfer-open">💸 تحويل نقاط لصديق</button></div>`
+        + `<div class="comm-bar"><button type="button" class="btn btn-sm btn-primary" data-eco="vault-open">🎟 مشترياتي (${(s.vault || []).filter((v) => v.st === 'ok').length})</button><button type="button" class="btn btn-sm" data-eco="xfer-open">💸 تحويل نقاط لصديق</button><button type="button" class="btn btn-sm" data-eco="agents-open">🏪 الوكلاء ونقاط البيع</button></div>`
         + this._myLedgerHtml(s)
         + '</div>'
         + '<div class="ctl-card">'
@@ -990,6 +996,69 @@
         + `<div class="eco-table-wrap"><table class="eco-table"><thead><tr><th>الأيقونة</th><th>الاسم</th><th>النوع</th><th>بيانات الحساب</th><th>إجراءات</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     },
 
+    /** المجاني عند الكميات: أعلى قاعدة min ≤ الكمية */
+    bulkFree(qty) { const r = (this.st.bulkRules || []).filter((x) => x.min <= qty).sort((a, b) => b.min - a.min)[0]; return r ? r.free : 0; },
+    _renderAgentsTab(s) {
+      const stl = { active: ['معتمد', 'eco-pos'], pending: ['بانتظار الاعتماد', ''], off: ['موقوف', 'eco-neg'] };
+      const rows = (s.ownerAgents || []).map((a) => `<div class="eco-addon-row"><div class="grow"><strong>${E(a.name)}</strong> <span class="badge ${stl[a.st] ? stl[a.st][1] : ''}">${E(stl[a.st] ? stl[a.st][0] : a.st)}</span><div class="muted sm" dir="auto">${E((a.lv || []).filter(Boolean).join(' › ') || 'بلا عنوان')} · <span dir="ltr">${E(a.phone)}</span>${a.uid ? ' · محفظة #' + Number(a.uid) : ''}${a.note ? ' · ' + E(a.note) : ''}</div></div>`
+        + (a.st === 'active' ? `<button type="button" class="${BTN_SM}" data-eco="agent-st" data-id="${Number(a.id)}" data-st="off">⏸ إيقاف</button>` : `<button type="button" class="${BTN_SM} btn-primary" data-eco="agent-st" data-id="${Number(a.id)}" data-st="active">✅ اعتماد</button>`)
+        + `<button type="button" class="${BTN_SM}" data-eco="agent-edit" data-id="${Number(a.id)}">✏️</button><button type="button" class="${BTN_SM}" data-eco="agent-del" data-id="${Number(a.id)}" aria-label="حذف">🗑</button></div>`).join('');
+      return '<div class="ctl-card"><div class="eco-card-hd"><strong>🎁 عروض الكميات (مجاني عند الشراء بالجملة)</strong></div>'
+        + '<p class="muted sm">سطر لكل قاعدة بصيغة «عدد الكروت:المجاني». مثال «10:1» يعني: من يشتري 10 كروت يحصل على كرت إضافي مجاناً. تظهر للعميل في نافذة الشراء.</p>'
+        + `<textarea id="eco-bulk-inp" class="field" rows="3" dir="ltr" placeholder="10:1&#10;50:8">${E((s.bulkRules || []).map((r) => r.min + ':' + r.free).join('\n'))}</textarea>`
+        + '<label class="lbl" for="eco-lv-inp">مستويات عنوان الوكلاء (سطر لكل مستوى، حتى 6)</label>'
+        + `<textarea id="eco-lv-inp" class="field" rows="5">${E((s.agentLevels || []).join('\n'))}</textarea>`
+        + '<div class="comm-bar"><button type="button" class="btn btn-success" data-eco="agents-save">💾 حفظ العروض والمستويات</button></div></div>'
+        + `<div class="eco-row-between eco-mb"><strong>الوكلاء ونقاط البيع (${(s.ownerAgents || []).length}):</strong><button type="button" class="${BTN_SM} btn-primary" data-eco="agent-edit" data-id="0">➕ إضافة وكيل</button></div>`
+        + (rows || '<p class="muted sm">لا وكلاء بعد. تصلك هنا طلبات «كن وكيلاً» لتعتمدها.</p>');
+    },
+    async _agentDialog(id) {
+      const s = this.st, cur = id ? (s.ownerAgents || []).find((a) => a.id === id) : null, lv = s.agentLevels || [];
+      const v = await UI.dialog({ title: cur ? '✏️ تعديل وكيل' : '➕ إضافة وكيل', okText: '💾 حفظ', fields: [{ id: 'name', label: 'اسم الوكيل / المحل', value: cur ? cur.name : '', required: true }, { id: 'phone', label: 'الهاتف', value: cur ? cur.phone : '', required: true }, { id: 'uid', label: 'رقم محفظته (اختياري)', value: cur && cur.uid ? String(cur.uid) : '' }].concat(lv.map((l, i) => ({ id: 'l' + i, label: l, value: cur && cur.lv ? cur.lv[i] || '' : '' }))).concat([{ id: 'note', label: 'ملاحظة (اختياري)', value: cur ? cur.note : '' }]) });
+      if (!v) return;
+      const r = await this._owner('/agents', 'POST', { id: id || 0, uid: Number(v.uid) || 0, name: v.name, phone: v.phone, note: v.note, st: cur ? cur.st : 'active', lv: lv.map((_, i) => v['l' + i] || '') });
+      if (!r.ok) return UI.toast(r.error, 'warn'); UI.toast('تم الحفظ', 'success'); await this._syncOwner(); this.refreshHosts();
+    },
+    /** دليل الوكلاء ونقاط البيع: تصفية متدرجة بالدولة ثم المحافظة… حسب المستويات التي حددها المالك */
+    async openAgents() {
+      const root = document.getElementById('dialog-root'); if (!root) return;
+      const ov = document.createElement('div'); ov.className = 'dialog-overlay';
+      ov.innerHTML = '<div class="dialog eco-agents" role="dialog" aria-modal="true" aria-label="الوكلاء"><h3>🏪 الوكلاء ونقاط البيع</h3><p class="muted">جارٍ التحميل…</p></div>'; root.appendChild(ov);
+      const d = await this._public('/agents'), box = ov.firstChild;
+      if (!d) { box.innerHTML = '<h3>🏪 الوكلاء ونقاط البيع</h3><p class="eco-neg">تعذّر الاتصال بالخادم.</p><div class="dialog-actions"><button type="button" class="btn" data-g="x">إغلاق</button></div>'; ov.onclick = (e) => { if (e.target.closest('[data-g=x]')) ov.remove(); }; return; }
+      const levels = d.levels || [], items = d.items || []; let path = [], q = '';
+      const draw = () => {
+        const inPath = items.filter((a) => path.every((p, i) => (a.lv[i] || '') === p) && (!q || (a.name + ' ' + a.lv.join(' ') + ' ' + a.note + ' ' + a.phone).toLowerCase().includes(q)));
+        const next = path.length < levels.length ? [...new Map(inPath.filter((a) => a.lv[path.length]).map((a) => [a.lv[path.length], 0])).keys()] : [];
+        const crumbs = path.map((p, i) => `<button type="button" class="btn btn-sm" data-g="up" data-i="${i}">${E(levels[i])}: ${E(p)} ✕</button>`).join(' ');
+        const chips = next.map((n) => `<button type="button" class="btn btn-sm btn-primary" data-g="pick" data-v="${E(n)}">${E(n)} (${inPath.filter((a) => a.lv[path.length] === n).length})</button>`).join(' ');
+        const cards = inPath.slice(0, 60).map((a) => `<div class="eco-vrow"><div><strong>${E(a.name)}</strong><div class="muted sm" dir="auto">${E(a.lv.filter(Boolean).join(' › '))}${a.note ? ' · ' + E(a.note) : ''}</div></div><div class="eco-vact"><a class="btn btn-sm btn-primary" href="tel:${E(a.phone.replace(/[^\d+]/g, ''))}">📞 اتصال</a><button type="button" class="btn btn-sm" data-g="cp" data-v="${E(a.phone)}">📋</button></div></div>`).join('');
+        box.innerHTML = `<h3>🏪 الوكلاء ونقاط البيع</h3><p class="muted sm">اشترِ كروت الشحن من أقرب وكيل لك. اختر منطقتك خطوة خطوة أو ابحث.</p>
+          <input type="search" class="field" id="eco-ag-q" placeholder="ابحث بالاسم أو المنطقة…" value="${E(q)}" aria-label="بحث في الوكلاء">
+          ${crumbs ? '<div class="eco-vact eco-mb">' + crumbs + '</div>' : ''}${next.length ? `<p class="muted sm">${E(levels[path.length])}:</p><div class="eco-vact eco-mb">${chips}</div>` : ''}
+          ${cards || '<p class="muted">' + (items.length ? 'لا وكلاء في هذا النطاق.' : 'لا وكلاء معتمدون بعد في منطقتك. يمكنك طلب الشراء مباشرة من المالك.') + '</p>'}
+          <div class="dialog-actions"><button type="button" class="btn btn-primary" data-g="apply">🤝 كن وكيلاً</button><button type="button" class="btn" data-g="x">إغلاق</button></div>`;
+        const qi = box.querySelector('#eco-ag-q'); qi.addEventListener('input', () => { q = qi.value.trim().toLowerCase(); const pos = qi.selectionStart; draw(); const n = box.querySelector('#eco-ag-q'); n.focus(); n.setSelectionRange(pos, pos); });
+      };
+      draw();
+      ov.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-g]'); if (!b) return; const a = b.dataset.g;
+        if (a === 'x') return ov.remove();
+        if (a === 'pick') { path.push(b.dataset.v); return draw(); }
+        if (a === 'up') { path = path.slice(0, +b.dataset.i); return draw(); }
+        if (a === 'cp') return navigator.clipboard.writeText(b.dataset.v).then(() => UI.toast('تم نسخ الرقم', 'success'), () => {});
+        if (a === 'apply') { ov.remove(); this.openAgentApply(); }
+      });
+    },
+    async openAgentApply() {
+      const lv = this.st.agentLevels || [], mine = await this._user('/agent/mine');
+      if (!mine.ok) return UI.toast(mine.error, 'warn', 5000);
+      const cur = mine.agent, stTxt = { active: 'أنت وكيل معتمد ✅', pending: 'طلبك قيد المراجعة ⏳', off: 'حسابك كوكيل موقوف' };
+      const v = await UI.dialog({ title: '🤝 اعتماد وكيل / نقطة بيع', message: (cur ? stTxt[cur.st] + '. ' : '') + 'يظهر اسمك وهاتفك وعنوانك للعملاء بعد موافقة المالك، فيشترون منك الكروت ويشحنون بها. (تعديل بياناتك يعيدها للمراجعة)', okText: cur ? 'تحديث الطلب' : 'إرسال الطلب', fields: [{ id: 'name', label: 'اسم المحل أو الوكيل', value: cur ? cur.name : '', required: true }, { id: 'phone', label: 'رقم الهاتف', value: cur ? cur.phone : '', required: true }].concat(lv.map((l, i) => ({ id: 'l' + i, label: l, value: cur && cur.lv ? cur.lv[i] || '' : '' }))).concat([{ id: 'note', label: 'ملاحظة (اختياري)', value: cur ? cur.note : '' }]) });
+      if (!v) return;
+      const r = await this._need(await this._user('/agent/apply', 'POST', { name: v.name, phone: v.phone, note: v.note, lv: lv.map((_, i) => v['l' + i] || '') }));
+      UI.toast(r.ok ? '✅ وصل طلبك للمالك وسيراجعه' : r.error, r.ok ? 'success' : 'warn', 5000);
+    },
     _renderRadTab(s) {
       const rows = s.rewardedAds.map((ad) => `<tr><td><strong>${E(ad.title)}</strong></td><td><span class="badge">${E(this.getMediaBadgeText(ad))}</span></td><td>${Number(ad.duration)} ث</td><td>${E(ad.rewardLabel)}</td>${_crudBtns('rad', ad.id)}</tr>`).join('');
       return `<div class="eco-row-between eco-mb"><strong>إعلانات المكافآت ورفع الفيديو:</strong><button type="button" class="${BTN_SM} eco-btn-purple" data-eco="rad-modal">➕ إضافة إعلان / فيديو</button></div>`
@@ -1063,6 +1132,7 @@
         ['gifts', '🎁 الهدايا والعمولات'],
         ['store', '🛒 المتجر والاشتراكات'],
         ['ads', '📣 الإعلانات والاستهداف'],
+        ['agents', '🏪 الوكلاء والعروض'],
         ['money', '🏦 الدفع والسحب والحسابات']
       ];
       const RENDERERS = {
@@ -1070,6 +1140,7 @@
         gifts: () => this._renderGiftsTab(s, pct),
         store: () => this._renderStoreTab(s),
         ads: () => this._renderAdsTab(s),
+        agents: () => this._renderAgentsTab(s),
         money: () => this._renderMoneyTab(s)
       };
       const bodyHtml = (RENDERERS[sub] || RENDERERS.money)();
@@ -1325,6 +1396,18 @@
         },
         'sel-pm': async (ds) => { this.st.selectedPayMethodId = ds.id; await this.save(); this.refreshHosts(); Control.buyRequest(ds.id); },
         'vault-open': () => this.openVault(),
+        'agents-open': () => this.openAgents(),
+        'agents-save': async (_ds, _tgt, host) => {
+          const g = (id) => { const e = host.querySelector(id); return e ? e.value : ''; };
+          const rules = g('#eco-bulk-inp').split(/\n/).map((l) => l.trim().split(':').map((x) => +x.replace(/[\u0660-\u0669]/g, (d) => d.charCodeAt(0) & 15))).filter((a) => a[0] >= 2 && a[1] >= 1);
+          const lv = g('#eco-lv-inp').split(/\n/).map((x) => x.trim()).filter(Boolean).slice(0, 6);
+          if (!lv.length) return UI.toast('اكتب مستوى عنوان واحداً على الأقل', 'warn');
+          this.st.bulkRules = rules.map((a, i) => ({ id: 'bk' + (i + 1), min: Math.floor(a[0]), free: Math.floor(a[1]) })); this.st.agentLevels = lv;
+          this.pushCfg(); await this._afterCfg('✅ حُفظت العروض والمستويات');
+        },
+        'agent-st': async (ds) => { const r = await this._owner('/agents/' + Number(ds.id), 'POST', { st: ds.st }); if (!r.ok) return UI.toast(r.error, 'warn'); await this._syncOwner(); this.refreshHosts(); UI.toast(ds.st === 'active' ? 'تم اعتماد الوكيل' : 'تم إيقاف الوكيل', 'success'); },
+        'agent-edit': (ds) => this._agentDialog(Number(ds.id) || 0),
+        'agent-del': async (ds) => { if (!(await UI.confirm('حذف هذا الوكيل نهائياً؟'))) return; const r = await this._owner('/agents/' + Number(ds.id), 'POST', { del: true }); if (!r.ok) return UI.toast(r.error, 'warn'); await this._syncOwner(); this.refreshHosts(); },
         'xfer-open': () => this.openTransfer(),
         recharge: async (_ds, _tgt, host) => {
           const refEl = host.querySelector('#eco-pin-inp');

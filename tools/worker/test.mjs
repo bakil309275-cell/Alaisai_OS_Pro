@@ -744,6 +744,26 @@ await t('المالية: تحويل نقاط لمحفظة صديق، وفحص ح
   await call('/v1/admin/subreq/' + rq.j.id, { method: 'POST', auth: env.OWNER_KEY, body: { del: true } });
   assert.equal((await call('/v1/sub/mine?id=' + rq.j.id + '&rk=' + rq.j.rk)).s, 404, 'طلب محذوف يعيد 404');
 });
+await t('الوكلاء: طلب اعتماد ثم تفعيل المالك، دليل عام بمستويات يحددها المالك، وقواعد المجاني بالكميات', async () => {
+  const cfg = (await call('/v1/eco/config')).j;
+  assert.deepEqual(cfg.agentLevels, ['الدولة', 'المحافظة', 'المديرية', 'العزلة', 'الشارع']);
+  const put = await call('/v1/eco/owner/config', { method: 'PUT', auth: OK, body: Object.assign({}, cfg, { agentLevels: ['الدولة', 'المدينة', ''], bulk: [{ id: 'b1', min: 10, free: 1 }, { id: 'b2', min: 1, free: 5 }] }) });
+  assert.deepEqual(put.j.agentLevels, ['الدولة', 'المدينة']); assert.equal(put.j.bulk.length, 1, 'قاعدة غير صالحة (min<2) تُهمل'); assert.equal(put.j.bulk[0].free, 1);
+  assert.equal((await call('/v1/eco/agent/apply', { method: 'POST', body: { name: 'س', phone: '1' } })).s, 401, 'يتطلب دخولاً');
+  assert.equal((await call('/v1/eco/agent/apply', { method: 'POST', auth: TA, body: { name: 'س', phone: '1' } })).s, 400);
+  assert.equal((await call('/v1/eco/agent/apply', { method: 'POST', auth: TA, body: { name: 'بقالة النور', phone: '777123456', lv: ['اليمن', 'تعز'], note: 'شارع جمال' } })).s, 200);
+  assert.equal((await call('/v1/eco/agents')).j.items.length, 0, 'غير معتمد لا يظهر');
+  assert.equal((await call('/v1/eco/owner/agents', { auth: TA })).s, 401);
+  const l = (await call('/v1/eco/owner/agents', { auth: OK })).j.items; assert.equal(l[0].st, 'pending');
+  assert.equal((await call('/v1/eco/owner/agents/' + l[0].id, { method: 'POST', auth: OK, body: { st: 'active' } })).s, 200);
+  let pub = (await call('/v1/eco/agents')).j; assert.equal(pub.items.length, 1); assert.deepEqual(pub.items[0].lv, ['اليمن', 'تعز']); assert.ok(!('uid' in pub.items[0]));
+  assert.equal((await call('/v1/eco/agent/apply', { method: 'POST', auth: TA, body: { name: 'بقالة النور', phone: '777123456', lv: ['اليمن', 'عدن'] } })).s, 200);
+  assert.equal((await call('/v1/eco/agents')).j.items.length, 0, 'تعديل البيانات يعيد المراجعة');
+  assert.equal((await call('/v1/eco/owner/agents', { method: 'POST', auth: OK, body: { name: 'وكيل المالك', phone: '711000000', lv: ['اليمن', 'صنعاء'], st: 'active' } })).s, 200);
+  assert.equal((await call('/v1/eco/agents')).j.items.length, 1);
+  await call('/v1/eco/owner/agents/' + l[0].id, { method: 'POST', auth: OK, body: { del: true } });
+  await call('/v1/eco/owner/config', { method: 'PUT', auth: OK, body: cfg });
+});
 await t('المالية: حذف كرت غير مستخدم يزيله، والمستخدم لا يُحذف، والأرقام العربية تُقبل، وحفظ الإعداد بـ POST', async () => {
   const r = await call('/v1/eco/owner/cards', { method: 'POST', auth: OK, body: { pkg: 'cp-3', qty: 2 } }); const [c1, c2] = r.j.cards;
   assert.equal((await call('/v1/eco/owner/cards/' + c1.ref + '/revoke', { method: 'POST', auth: OK })).j.ok, true);

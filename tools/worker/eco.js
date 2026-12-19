@@ -12,6 +12,8 @@ export const ECO_TABLES = [
   'CREATE TABLE IF NOT EXISTS eco_inv (uid INTEGER, gid TEXT, n INTEGER DEFAULT 0, PRIMARY KEY (uid, gid))',
   'CREATE TABLE IF NOT EXISTS eco_own (uid INTEGER, kind TEXT, id TEXT, ts INTEGER, PRIMARY KEY (uid, kind, id))',
   'CREATE TABLE IF NOT EXISTS eco_rw (uid INTEGER, ad TEXT, day TEXT, PRIMARY KEY (uid, ad, day))',
+  'CREATE TABLE IF NOT EXISTS eco_agent (id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER DEFAULT 0, name TEXT, phone TEXT, lv TEXT DEFAULT \'[]\', note TEXT DEFAULT \'\', st TEXT DEFAULT \'pending\', ts INTEGER)',
+  'CREATE INDEX IF NOT EXISTS eco_agent_st ON eco_agent (st, id)',
   'CREATE TABLE IF NOT EXISTS eco_ads (id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, business TEXT, text TEXT, region TEXT, price INTEGER, ts INTEGER, views INTEGER DEFAULT 0)',
 ];
 
@@ -39,6 +41,8 @@ const DEFAULT_CFG = () => ({
     { id: 'ap-3', name: 'باقة العلامة التجارية (أسبوع)', price: 20, desc: 'واجهة التطبيق وكل الإضافات' },
   ],
   geo: [{ id: 'geo-1', name: 'كل المستخدمين', type: 'منصة عامة', note: '' }, { id: 'geo-2', name: 'كل اليمن', type: 'دولة', note: '' }],
+  agentLevels: ['الدولة', 'المحافظة', 'المديرية', 'العزلة', 'الشارع'],
+  bulk: [],
 });
 // الحقول المسموحة لكل قائمة في إعداد المالك: s نص، n رقم، a مصفوفة نصوص
 const SPEC = {
@@ -46,6 +50,7 @@ const SPEC = {
   payments: { id: 's', icon: 's', name: 's', type: 's', account: 's' }, plans: { id: 's', name: 's', price: 'n', badge: 's', tone: 's', features: 'a' },
   channels: { id: 's', icon: 's', name: 's', price: 'n', unit: 's', desc: 's', owner: 'n' }, adPackages: { id: 's', name: 's', price: 'n', desc: 's' },
   addons: { id: 's', name: 's', price: 'n', desc: 's', dev: 'n' }, geo: { id: 's', name: 's', type: 's', note: 's' },
+  bulk: { id: 's', min: 'n', free: 'n' },
   rewardedAds: { id: 's', title: 's', sponsor: 's', mediaMode: 's', videoUrl: 's', videoName: 's', duration: 'n', rewardType: 's', giftId: 's', amount: 'n', rewardLabel: 's' },
 };
 const ID = /^[\w-]{1,40}$/, HTTPS_OR_EMPTY = /^(https:\/\/[^\s"'<>]{4,500})?$/;
@@ -68,6 +73,8 @@ export function ecoSanitize(raw, base) {
   for (const k of ['commissionPct', 'addonCommissionPct']) if (b[k] !== undefined) out[k] = Math.max(0, Math.min(90, Math.round(Number(b[k]) || 0)));
   if (b.minPayout !== undefined) out.minPayout = Math.max(1, Math.min(1000, Math.round(Number(b.minPayout) || 0)));
   for (const [k, spec] of Object.entries(SPEC)) if (Array.isArray(b[k])) out[k] = clean(b[k], spec);
+  if (Array.isArray(b.agentLevels)) out.agentLevels = b.agentLevels.map((x) => String(x || '').trim().slice(0, 24)).filter(Boolean).slice(0, 6);
+  out.bulk = (out.bulk || []).filter((r) => r.min >= 2 && r.free >= 1).map((r) => ({ ...r, min: Math.floor(r.min), free: Math.floor(r.free) })).slice(0, 8);
   return out;
 }
 
@@ -114,6 +121,11 @@ export async function eco(req, env, p, c, helpers) {
 
   // ---------- عام ----------
   if (p === '/v1/eco/config' && m === 'GET') return J(await ecoCfg(env, one));
+  const lvClean = (v, n) => (Array.isArray(v) ? v : []).slice(0, n).map((x) => String(x == null ? '' : x).trim().slice(0, 60));
+  if (p === '/v1/eco/agents' && m === 'GET') {
+    const cfg = await ecoCfg(env, one), list = await rows(env, "SELECT id, name, phone, lv, note FROM eco_agent WHERE st = 'active' ORDER BY id DESC LIMIT 500");
+    return J({ levels: cfg.agentLevels, items: list.map((a) => { let lv = []; try { lv = JSON.parse(a.lv); } catch (_) { /* فارغ */ } return { id: a.id, name: a.name, phone: a.phone, note: a.note, lv }; }) });
+  }
   if (p === '/v1/eco/ads' && m === 'GET') return J({ items: await rows(env, 'SELECT id, business, text, region, views FROM eco_ads WHERE ts > ? ORDER BY id DESC LIMIT 20', Date.now() - 7 * 86400000) });
 
   // ---------- المالك ----------
@@ -150,6 +162,22 @@ export async function eco(req, env, p, c, helpers) {
     }
     let mm = /^\/v1\/eco\/owner\/cards\/([\w-]{3,40})\/revoke$/.exec(p);
     if (mm && m === 'POST') { const hit = await one(env, 'SELECT 1 x FROM eco_card WHERE ref = ? AND used_by = 0', mm[1]); if (!hit) return J({ error: 'كرت غير موجود أو مستخدم (المستخدم يبقى في السجل المحاسبي)' }, 404); await q(env, 'DELETE FROM eco_card WHERE ref = ? AND used_by = 0', mm[1]).run(); return J({ ok: true }); }
+    if (p === '/v1/eco/owner/agents' && m === 'GET') return J({ items: await rows(env, 'SELECT a.id, a.uid, a.name, a.phone, a.lv, a.note, a.st, a.ts FROM eco_agent a ORDER BY (a.st = \'pending\') DESC, a.id DESC LIMIT 300') });
+    if (p === '/v1/eco/owner/agents' && m === 'POST') {
+      const b = await body(req, 3000), cfg = await ecoCfg(env, one); const name = str(b && b.name, 80), phone = str(b && b.phone, 25);
+      if (!name || !phone) return J({ error: 'الاسم والهاتف مطلوبان' }, 400);
+      const lv = JSON.stringify(lvClean(b.lv, cfg.agentLevels.length || 1)), st = ['active', 'pending', 'off'].includes(b.st) ? b.st : 'active', id = Math.floor(+b.id);
+      if (id > 0) await q(env, 'UPDATE eco_agent SET name = ?, phone = ?, lv = ?, note = ?, st = ? WHERE id = ?', name, phone, lv, str(b.note, 200), st, id).run();
+      else await q(env, 'INSERT INTO eco_agent (uid, name, phone, lv, note, st, ts) VALUES (?,?,?,?,?,?,?)', Math.max(0, Math.floor(+b.uid) || 0), name, phone, lv, str(b.note, 200), st, now).run();
+      return J({ ok: true });
+    }
+    mm = /^\/v1\/eco\/owner\/agents\/(\d{1,12})$/.exec(p);
+    if (mm && m === 'POST') {
+      const b = await body(req, 300); if (!b) return J({ error: 'bad' }, 400);
+      if (b.del) { await q(env, 'DELETE FROM eco_agent WHERE id = ?', +mm[1]).run(); return J({ ok: true }); }
+      if (!['active', 'pending', 'off'].includes(b.st)) return J({ error: 'bad' }, 400);
+      await q(env, 'UPDATE eco_agent SET st = ? WHERE id = ?', b.st, +mm[1]).run(); return J({ ok: true });
+    }
     if (p === '/v1/eco/owner/payouts' && m === 'GET') {
       const st = new URL(req.url).searchParams.get('st') || 'pending';
       return J({ items: (await rows(env, 'SELECT p.id, p.uid, p.amt, p.method, p.acct, p.st, p.note, p.ts, p.ts2, u.name FROM eco_pay p LEFT JOIN users u ON u.id = p.uid WHERE p.st = ? ORDER BY p.id DESC LIMIT 200', st)).map((x) => ({ ...x, amt: dollars(x.amt) })) });
@@ -205,6 +233,15 @@ export async function eco(req, env, p, c, helpers) {
     const ok = await post({ ref, pre: [q(env, 'UPDATE eco_card SET used_by = ?, used_at = ?, used_ref = ? WHERE pin_h = ? AND used_by = 0 AND revoked = 0', u.id, now, ref, h)], guard: { sql: 'EXISTS (SELECT 1 FROM eco_card WHERE pin_h = ? AND used_ref = ?)', args: [h, ref] }, ops: [{ uid: u.id, kind: 'redeem', bal: card.price, meta: card.pkgname + ' ' + card.ref }] });
     if (!ok) return J({ error: 'هذا الكرت مستخدم مسبقاً' }, 409);
     return J({ ok: true, amount: dollars(card.price), label: card.pkgname, bal: dollars((await wal(u.id)).bal) });
+  }
+  if (p === '/v1/eco/agent/mine' && m === 'GET') { const a = await one(env, 'SELECT id, name, phone, lv, note, st FROM eco_agent WHERE uid = ?', u.id); return J({ agent: a ? { ...a, lv: (() => { try { return JSON.parse(a.lv); } catch (_) { return []; } })() } : null }); }
+  if (p === '/v1/eco/agent/apply' && m === 'POST') {
+    const b = await body(req, 3000), cfg = await ecoCfg(env, one), name = str(b && b.name, 80), phone = str(b && b.phone, 25);
+    if (name.length < 2 || phone.length < 5) return J({ error: 'اكتب اسمك ورقم هاتفك' }, 400);
+    const lv = JSON.stringify(lvClean(b.lv, cfg.agentLevels.length || 1)), old = await one(env, 'SELECT id, st FROM eco_agent WHERE uid = ?', u.id);
+    if (old) await q(env, "UPDATE eco_agent SET name = ?, phone = ?, lv = ?, note = ?, st = CASE WHEN st = 'active' THEN 'pending' ELSE st END WHERE id = ?", name, phone, lv, str(b.note, 200), old.id).run();
+    else await q(env, 'INSERT INTO eco_agent (uid, name, phone, lv, note, st, ts) VALUES (?,?,?,?,?,?,?)', u.id, name, phone, lv, str(b.note, 200), 'pending', now).run();
+    return J({ ok: true, st: old && old.st === 'off' ? 'off' : 'pending' });
   }
   // فحص حالة كروتي (مستخدم/صالح) دون كشف شيء غير ما يعرفه حامل الرقم؛ الخاطئ يُحتسب محاولة كالشحن
   if (p === '/v1/eco/cards/check' && m === 'POST') {

@@ -422,7 +422,7 @@
         <div class="notice eco-pay-instr"><strong>حوّل إلى حساب المالك:</strong> <span dir="auto" data-acct>${E(pm.account)}</span> <button type="button" class="btn btn-sm" data-s="copy">📋 نسخ</button></div>
         <label class="lbl" for="buy-item">الكرت أو الباقة أو الخدمة</label>
         <select class="field" id="buy-item" name="what">${pkOpts}${subOpts}</select>
-        <div data-qty><label class="lbl" for="buy-qty">الكمية (عدد الكروت)</label><input class="field" id="buy-qty" name="qty" type="number" min="1" max="50" value="1" dir="ltr"><p class="muted sm">تصلك أرقام الكروت في «مشترياتي»: اشحن بها محفظتك أو أهدِها لصديق أو بِعها.</p></div>
+        <div data-qty><label class="lbl" for="buy-qty">الكمية (عدد الكروت)</label><input class="field" id="buy-qty" name="qty" type="number" min="1" max="50" value="1" dir="ltr"><p class="muted sm">تصلك أرقام الكروت في «مشترياتي»: اشحن بها محفظتك أو أهدِها لصديق أو بِعها.</p><p class="eco-pos sm" data-bulk hidden></p><button type="button" class="btn btn-sm" data-s="agents">🏪 أقرب وكيل لي</button></div>
         <label class="lbl">الاسم</label><input class="field" name="name" maxlength="60" value="${E(a.name || '')}">
         <label class="lbl">رقم الهاتف</label><input class="field" name="phone" maxlength="25" dir="ltr" value="${E(a.phone || '')}">
         <label class="lbl">ملاحظة (اختياري)</label><textarea class="field" name="proof" rows="2" maxlength="1000" placeholder="رقم الحوالة أو اسم المرسل…"></textarea>
@@ -432,6 +432,7 @@
       root.appendChild(ov); const f = ov.querySelector('form').elements;
       ov.addEventListener('click', (e) => { const bt = e.target.closest('[data-s]'); const job = async () => {
         const b = e.target.closest('[data-s]'); if (!b) return; const s = b.dataset.s; if (s === 'x') return ov.remove();
+        if (s === 'agents') return Commerce.openAgents();
         if (s === 'copy') return navigator.clipboard.writeText(pm.account).then(() => UI.toast('تم نسخ الحساب', 'success'), () => UI.toast('تعذّر النسخ', 'error'));
         if (!f.name.value.trim() || !f.phone.value.trim()) return UI.toast('اكتب اسمك ورقم هاتفك', 'warn');
         if (!f.img.files[0]) return UI.toast('أرفق صورة إشعار التحويل', 'warn');
@@ -445,7 +446,12 @@
         UI.toast('✅ وصل طلبك للمالك. سيصلك الكرت أو الاشتراك تلقائياً', 'success', 6000); ov.remove();
       }; return bt && /^(send|direct)$/.test(bt.dataset.s) ? UI.busy(bt, 'جارٍ الإرسال… بانتظار الخادم', job) : job(); });
       const qtyBox = ov.querySelector('[data-qty]'), syncQty = () => { qtyBox.hidden = !f.what.value.startsWith('pkg:'); };
-      f.what.addEventListener('change', syncQty); syncQty();
+      const bulkEl = ov.querySelector('[data-bulk]'), showBulk = () => {
+        const n = Math.min(50, Math.max(1, Math.floor(+f.qty.value) || 1)), fr = window.Commerce ? Commerce.bulkFree(n) : 0, rules = (window.Commerce && Commerce.st.bulkRules) || [];
+        bulkEl.hidden = !(fr || rules.length); bulkEl.textContent = fr ? '🎁 تحصل على ' + fr + ' كرت مجاناً مع هذه الكمية (الإجمالي ' + (n + fr) + ')' : 'عروض: ' + rules.map((r) => 'اشترِ ' + r.min + ' واحصل على ' + r.free + ' مجاناً').join('، ');
+      };
+      f.qty.addEventListener('input', showBulk); showBulk();
+      f.what.addEventListener('change', () => { syncQty(); }); syncQty();
       ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); ov.remove(); } });
     },
     /** نافذة طلب الاشتراك: الاسم والهاتف والبريد والخطة وإثبات الدفع (نص/صورة) مع طرق الدفع التي حدّدها المالك */
@@ -865,7 +871,7 @@
       const x = (this._req || []).find((q) => String(q.id) === String(id)); if (!x) return; const key = await this.ownerKeyApi(), base = this.draft.api; if (!base || !key) return;
       let code = '', note = '';
       if (ok && x.kind === 'buy' && /^pkg:/.test(x.item)) {
-        const g = await Commerce._owner('/cards', 'POST', { pkg: x.item.slice(4), qty: Math.min(50, Math.max(1, x.qty || 1)) });
+        const g = await Commerce._owner('/cards', 'POST', { pkg: x.item.slice(4), qty: Math.min(100, Math.max(1, x.qty || 1) + Commerce.bulkFree(Math.max(1, x.qty || 1))) });
         if (!g.ok || !g.cards || !g.cards.length) return UI.toast(g.error || 'تعذّر إصدار الكروت', 'error'); code = g.cards.map((k) => k.pin).join(',');
       } else if (ok) {
         const pl = this.plansFor(x.addon).find((p) => p.id === x.plan), a = await this.issue({ u: x.name, n: x.aid, a: x.addon, days: pl ? pl.days : 30, quiet: true }); if (!a) return; code = a.code;
