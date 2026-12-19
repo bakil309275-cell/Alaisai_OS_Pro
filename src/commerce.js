@@ -18,6 +18,8 @@
   const FREE_PLAN = { id: 'sub-free', name: FREE_NAME, price: 0, badge: 'مفعلة حالياً', tone: 'ok', features: ['تصفح المنصة والمجموعات والنشر الفوري', 'إمكانية ربح هدايا عبر مشاهدة الإعلانات'] };
 
   const DEFAULT_STATE = () => ({
+    vault: [],
+    autoCharge: false,
     userBalance: 0,
     userEarn: 0,
     minPayout: 5,
@@ -386,6 +388,78 @@
       if (!r.ok) return r;
       await this.sync(true);
       return { ok: true, amount: Number(r.amount) || 0, label: r.label, matchedVoucher: true };
+    },
+    /** «مشترياتي»: كروت وصلت من المالك أو اشتريتها تُحفظ هنا بحريّة (شحن لمحفظتك، أو نسخ/طباعة/مشاركة لتهديها أو تبيعها) */
+    addToVault(pins, label, amount) {
+      const have = new Set((this.st.vault || []).map((v) => v.pin));
+      (this.st.vault = this.st.vault || []);
+      pins.filter((p) => /^\d{9}$/.test(p) && !have.has(p)).forEach((pin) => this.st.vault.unshift({ pin, label: label || 'كرت شحن', amount: Number(amount) || 0, ts: Date.now(), st: 'ok' }));
+      this.st.vault = this.st.vault.slice(0, 300);
+      return this.save().then(() => this.refreshHosts());
+    },
+    _vaultText(list) { return (list || []).map((v) => v.label + ' — ' + v.pin).join('\n'); },
+    async checkVault() {
+      const pins = (this.st.vault || []).filter((v) => v.st === 'ok').map((v) => v.pin).slice(0, 30);
+      if (!pins.length) return { ok: true, n: 0 };
+      const r = await this._need(await this._user('/cards/check', 'POST', { pins }));
+      if (!r.ok) return r;
+      let used = 0; (r.cards || []).forEach((x) => { const v = this.st.vault.find((y) => y.pin === x.pin); if (v && x.st !== 'ok' && v.st === 'ok') { v.st = x.st; used++; } });
+      await this.save(); return { ok: true, n: pins.length, used };
+    },
+    openVault() {
+      const root = document.getElementById('dialog-root'); if (!root) return;
+      const ov = document.createElement('div'); ov.className = 'dialog-overlay';
+      const draw = () => {
+        const list = this.st.vault || [], ok = list.filter((v) => v.st === 'ok');
+        const rows = list.map((v) => `<div class="eco-vrow${v.st === 'ok' ? '' : ' used'}"><div><strong>${E(v.label)}</strong> ${v.amount ? '<small class="muted">' + v.amount.toFixed(2) + '$</small>' : ''}<div dir="ltr" class="eco-pin">${E(v.pin)}</div></div><div class="eco-vact">${v.st === 'ok' ? `<button type="button" class="btn btn-sm btn-primary" data-v="use" data-pin="${E(v.pin)}">⚡ شحن محفظتي</button><button type="button" class="btn btn-sm" data-v="copy1" data-pin="${E(v.pin)}">📋</button><button type="button" class="btn btn-sm" data-v="share1" data-pin="${E(v.pin)}">📤</button>` : `<span class="badge">${v.st === 'used' ? 'مستخدم' : 'غير صالح'}</span><button type="button" class="btn btn-sm" data-v="rm" data-pin="${E(v.pin)}" aria-label="حذف من القائمة">🗑</button>`}</div></div>`).join('');
+        ov.innerHTML = `<div class="dialog eco-vault" role="dialog" aria-modal="true" aria-label="مشترياتي"><h3>🎟 مشترياتي من الكروت</h3>
+          <p class="muted sm">الكرت يصلح لأي حساب وأي جهاز ويُستخدم مرة واحدة: اشحن به محفظتك، أو انسخه/اطبعه/شاركه لتهديه لصديق أو تبيعه. من استخدمه أولاً يظهر لك «مستخدم».</p>
+          <div class="comm-bar"><button type="button" class="btn btn-sm" data-v="copyall"${ok.length ? '' : ' disabled'}>📋 نسخ الكل</button><button type="button" class="btn btn-sm" data-v="print"${ok.length ? '' : ' disabled'}>🖨 طباعة</button><button type="button" class="btn btn-sm" data-v="shareall"${ok.length ? '' : ' disabled'}>📤 مشاركة الكل</button><button type="button" class="btn btn-sm" data-v="check">🔄 تحديث الحالة</button></div>
+          <label class="eco-auto"><input type="checkbox" data-v="auto"${this.st.autoCharge ? ' checked' : ''}> اشحن محفظتي تلقائياً بأي كرت يصلني من المالك</label>
+          ${rows || '<p class="muted">لا كروت بعد. تصلك هنا الكروت التي تشتريها من المالك أو وكلائه.</p>'}
+          <div class="dialog-actions"><button type="button" class="btn" data-v="x">إغلاق</button></div></div>`;
+      };
+      draw(); root.appendChild(ov);
+      const text = (arr) => this._vaultText(arr);
+      const html = (arr) => '<!doctype html><meta charset="utf-8"><title>كروت</title><body dir="rtl" style="font-family:sans-serif"><h2>كروت شحن</h2>' + arr.map((v) => `<div style="border:1px dashed #555;padding:10px;margin:8px 0;display:inline-block;min-width:200px;text-align:center"><div>${E(v.label)}</div><div dir="ltr" style="font-size:22px;font-weight:700;letter-spacing:2px">${E(v.pin)}</div></div>`).join('') + '</body>';
+      ov.addEventListener('change', async (e) => { if (e.target.dataset.v === 'auto') { this.st.autoCharge = e.target.checked; await this.save(); UI.toast(this.st.autoCharge ? 'سيُشحن رصيدك تلقائياً بما يصلك' : 'ستصلك الكروت لتقرر بنفسك', 'success'); } });
+      ov.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-v]'); if (!b || b.tagName === 'INPUT') return; const a = b.dataset.v, ok = (this.st.vault || []).filter((v) => v.st === 'ok'), one = (this.st.vault || []).find((v) => v.pin === b.dataset.pin);
+        if (a === 'x') return ov.remove();
+        if (a === 'copy1') return navigator.clipboard.writeText(one.pin).then(() => UI.toast('تم نسخ الرقم', 'success'), () => UI.toast('تعذّر النسخ', 'error'));
+        if (a === 'copyall') return navigator.clipboard.writeText(text(ok)).then(() => UI.toast('تم نسخ ' + ok.length + ' كرت', 'success'), () => UI.toast('تعذّر النسخ', 'error'));
+        if (a === 'share1' || a === 'shareall') { const t = a === 'share1' ? text([one]) : text(ok); if (navigator.share) { try { await navigator.share({ text: t }); } catch (_) { /* أُلغي */ } } else navigator.clipboard.writeText(t).then(() => UI.toast('نُسخ للمشاركة', 'success'), () => {}); return; }
+        if (a === 'print') { if (window.Viewer && Viewer.hostPrint) await Viewer.hostPrint(html(ok), 'كروت الشحن'); return; }
+        if (a === 'rm') { this.st.vault = this.st.vault.filter((v) => v.pin !== one.pin); await this.save(); return draw(); }
+        if (a === 'check') { const r = await UI.busy(b, 'جارٍ التحقق من الخادم…', () => this.checkVault()); if (!r.ok) UI.toast(r.error, 'warn'); else UI.toast(r.n ? (r.used ? 'تغيّرت حالة ' + r.used + ' كرت' : 'كل كروتك صالحة') : 'لا كروت صالحة للتحقق', 'success'); return draw(); }
+        if (a === 'use') { const r = await UI.busy(b, 'جارٍ الشحن… بانتظار الخادم', () => this.redeemRecharge('', one.pin)); if (!r.ok) { if (/مستخدم/.test(r.error || '')) { one.st = 'used'; await this.save(); } UI.toast(r.error, 'warn', 4500); return draw(); } one.st = 'used'; await this.save(); UI.toast('✅ أُضيف ' + r.amount.toFixed(2) + '$ إلى محفظتك', 'success'); this.refreshHosts(); return draw(); }
+      });
+    },
+    /** تحويل نقاط لصديق برقم محفظته (رقم الحساب العام) فيصله فوراً */
+    openTransfer() {
+      const my = this._me && this._me.uid;
+      const root = document.getElementById('dialog-root'); if (!root) return;
+      const ov = document.createElement('div'); ov.className = 'dialog-overlay';
+      ov.innerHTML = `<form class="dialog" role="dialog" aria-modal="true" aria-label="تحويل نقاط"><h3>💸 تحويل نقاط لصديق</h3>
+        <p class="muted sm">رصيدك: <b dir="ltr">${this.st.userBalance.toFixed(2)}$</b> (${this.getPoints().toLocaleString('en-US')} نقطة).${my ? ' رقم محفظتك لتعطيه لأصدقائك: <b dir="ltr">#' + E(my) + '</b> <button type="button" class="btn btn-sm" data-t="cp">📋</button>' : ''}</p>
+        <label class="lbl" for="xf-to">رقم محفظة الصديق</label><input class="field" id="xf-to" name="to" dir="ltr" inputmode="numeric" maxlength="12" placeholder="مثال: 1234">
+        <label class="lbl" for="xf-amt">المبلغ بالدولار (كل 1$ = 100 نقطة)</label><input class="field" id="xf-amt" name="amt" dir="ltr" inputmode="decimal" maxlength="8" placeholder="مثال: 2.50">
+        <div class="dialog-actions"><button type="button" class="btn btn-primary" data-t="go">💸 تحويل</button><button type="button" class="btn" data-t="x">إغلاق</button></div></form>`;
+      root.appendChild(ov); const f = ov.querySelector('form').elements;
+      ov.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-t]'); if (!b) return; const a = b.dataset.t;
+        if (a === 'x') return ov.remove();
+        if (a === 'cp') return navigator.clipboard.writeText(String(my)).then(() => UI.toast('تم نسخ رقم محفظتك', 'success'), () => {});
+        const to = Math.floor(+String(f.to.value).replace(/[\u0660-\u0669]/g, (d) => d.charCodeAt(0) & 15)), amt = +String(f.amt.value).replace(/[\u0660-\u0669]/g, (d) => d.charCodeAt(0) & 15);
+        if (!(to > 0)) return UI.toast('اكتب رقم محفظة الصديق', 'warn');
+        if (!(amt >= 0.1)) return UI.toast('المبلغ من 0.10$ فأكثر', 'warn');
+        await UI.busy(b, 'جارٍ التحويل… بانتظار الخادم', async () => {
+          const who = await this._need(await this._user('/lookup?id=' + to)); if (!who.ok) return UI.toast(who.error, 'warn');
+          const okc = await UI.dialog({ title: 'تأكيد التحويل', message: 'تحويل ' + amt.toFixed(2) + '$ إلى «' + who.name + '» (#' + to + ')؟', okText: 'تأكيد التحويل' }); if (!okc) return;
+          const r = await this._need(await this._user('/transfer', 'POST', { to, amount: amt })); if (!r.ok) return UI.toast(r.error, 'warn', 4500);
+          await this.sync(true); UI.toast('✅ تم تحويل ' + r.amount.toFixed(2) + '$ إلى ' + r.to + '، وصلت فوراً لمحفظته', 'success', 5000); ov.remove();
+        });
+      });
     },
     async sendGift(giftId, targetLabel, targetId) {
       const g = this.st.giftsCatalog.find((x) => x.id === giftId);
@@ -790,6 +864,7 @@
         + '<div class="ctl-card eco-wallet-card">'
         + `<div class="eco-card-hd"><strong>💰 محفظتي والنقاط</strong><strong class="eco-money" dir="ltr">${s.userBalance.toFixed(2)}$</strong></div>`
         + `<p class="muted sm">الرصيد المتاح: <b>${E(this.getPoints().toLocaleString('en-US'))} نقطة</b> (كل 1$ = 100 نقطة) · يُستخدم لشحن الباقات والهدايا والترويج والإضافات.</p>`
+        + `<div class="comm-bar"><button type="button" class="btn btn-sm btn-primary" data-eco="vault-open">🎟 مشترياتي (${(s.vault || []).filter((v) => v.st === 'ok').length})</button><button type="button" class="btn btn-sm" data-eco="xfer-open">💸 تحويل نقاط لصديق</button></div>`
         + this._myLedgerHtml(s)
         + '</div>'
         + '<div class="ctl-card">'
@@ -1249,6 +1324,8 @@
           else UI.toast(r.error, 'warn');
         },
         'sel-pm': async (ds) => { this.st.selectedPayMethodId = ds.id; await this.save(); this.refreshHosts(); Control.buyRequest(ds.id); },
+        'vault-open': () => this.openVault(),
+        'xfer-open': () => this.openTransfer(),
         recharge: async (_ds, _tgt, host) => {
           const refEl = host.querySelector('#eco-pin-inp');
           const r = await this.redeemRecharge('', refEl ? refEl.value : '');

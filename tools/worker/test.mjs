@@ -722,6 +722,28 @@ await t('المالية: حملة إعلانية تُخصم وتُنشر للج�
   const r = await call('/v1/eco/spend', { method: 'POST', auth: TA, body: { kind: 'ad', id: 'ap-1', business: 'متجر س', text: 'عرض', region: 'تعز' } });
   assert.equal(r.s, 200); const l = await call('/v1/eco/ads'); assert.equal(l.j.items.length, 1); assert.equal(l.j.items[0].region, 'تعز');
 });
+await t('المالية: تحويل نقاط لمحفظة صديق، وفحص حالة الكروت، وطلب بكمية', async () => {
+  await call('/v1/eco/owner/adjust', { method: 'POST', auth: OK, body: { uid: ecoUidA, amt: 10, to: 'bal', note: 'تحويل' } });
+  const a0 = (await wal(TA)).bal, b0 = (await wal(TB)).bal;
+  assert.equal((await call('/v1/eco/lookup?id=999999', { auth: TA })).s, 404);
+  assert.equal((await call('/v1/eco/lookup?id=' + ecoUidB, { auth: TA })).s, 200);
+  assert.equal((await call('/v1/eco/transfer', { method: 'POST', auth: TA, body: { to: ecoUidA, amount: 1 } })).s, 400, 'لا تحويل لنفسك');
+  assert.equal((await call('/v1/eco/transfer', { method: 'POST', auth: TA, body: { to: ecoUidB, amount: 0.01 } })).s, 400, 'حد أدنى');
+  assert.equal((await call('/v1/eco/transfer', { method: 'POST', auth: TA, body: { to: ecoUidB, amount: 1000 } })).s, 402, 'رصيد غير كافٍ');
+  const r = await call('/v1/eco/transfer', { method: 'POST', auth: TA, body: { to: ecoUidB, amount: 2.5 } }); assert.equal(r.s, 200);
+  assert.equal(Math.round(((await wal(TA)).bal - a0) * 100), -250); assert.equal(Math.round(((await wal(TB)).bal - b0) * 100), 250);
+  assert.equal(sumAll() + Number(sql.prepare("SELECT COALESCE(SUM(amt),0) s FROM eco_pay WHERE st='paid'").get().s), minted(), 'التحويل لا يخلق نقاطاً');
+  const pk = (await call('/v1/eco/config')).j.packages[0], g = await call('/v1/eco/owner/cards', { method: 'POST', auth: OK, body: { pkg: pk.id, qty: 2 } }); assert.equal(g.j.cards.length, 2);
+  const [c1, c2] = g.j.cards.map((x) => x.pin);
+  assert.equal((await call('/v1/eco/redeem', { method: 'POST', auth: TB, body: { pin: c1 } })).s, 200);
+  const ck = await call('/v1/eco/cards/check', { method: 'POST', auth: TA, body: { pins: [c1, c2, '000000001'] } });
+  assert.deepEqual(ck.j.cards.map((x) => x.st), ['used', 'ok', 'bad']);
+  assert.equal((await call('/v1/eco/cards/check', { method: 'POST', auth: TA, body: { pins: ['12'] } })).s, 400);
+  const rq = await call('/v1/sub/request', { method: 'POST', body: { did: D1, aid: 'acct-123456', kind: 'buy', pm: 'x', item: 'pkg:' + pk.id, itemname: pk.name, qty: 7, name: 'س', phone: '7' } });
+  assert.equal((await call('/v1/admin/subreq', { auth: env.OWNER_KEY })).j.items.find((x) => x.id === rq.j.id).qty, 7);
+  await call('/v1/admin/subreq/' + rq.j.id, { method: 'POST', auth: env.OWNER_KEY, body: { del: true } });
+  assert.equal((await call('/v1/sub/mine?id=' + rq.j.id + '&rk=' + rq.j.rk)).s, 404, 'طلب محذوف يعيد 404');
+});
 await t('المالية: حذف كرت غير مستخدم يزيله، والمستخدم لا يُحذف، والأرقام العربية تُقبل، وحفظ الإعداد بـ POST', async () => {
   const r = await call('/v1/eco/owner/cards', { method: 'POST', auth: OK, body: { pkg: 'cp-3', qty: 2 } }); const [c1, c2] = r.j.cards;
   assert.equal((await call('/v1/eco/owner/cards/' + c1.ref + '/revoke', { method: 'POST', auth: OK })).j.ok, true);

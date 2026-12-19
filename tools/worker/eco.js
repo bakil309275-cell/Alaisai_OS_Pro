@@ -206,6 +206,34 @@ export async function eco(req, env, p, c, helpers) {
     if (!ok) return J({ error: 'هذا الكرت مستخدم مسبقاً' }, 409);
     return J({ ok: true, amount: dollars(card.price), label: card.pkgname, bal: dollars((await wal(u.id)).bal) });
   }
+  // فحص حالة كروتي (مستخدم/صالح) دون كشف شيء غير ما يعرفه حامل الرقم؛ الخاطئ يُحتسب محاولة كالشحن
+  if (p === '/v1/eco/cards/check' && m === 'POST') {
+    const b = await body(req, 1000), pins = (b && Array.isArray(b.pins) ? b.pins : []).slice(0, 30).map((x) => String(x).replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) & 15)).replace(/\s+/g, ''));
+    if (!pins.length || pins.some((x) => !/^\d{9}$/.test(x))) return J({ error: 'أرقام كروت غير صالحة' }, 400);
+    if ((await one(env, 'SELECT COUNT(*) n FROM fail WHERE k = ? AND ts > ?', failKey(u.id), now - 3600000)).n >= 40) return J({ error: 'محاولات كثيرة، حاول بعد ساعة' }, 429);
+    const out = [], sec = secret(env);
+    for (const pin of pins) {
+      const card = await one(env, 'SELECT used_by, revoked FROM eco_card WHERE pin_h = ?', await pinHash(sec, pin));
+      if (!card || card.revoked) { await q(env, 'INSERT INTO fail (k, ts) VALUES (?,?)', failKey(u.id), now).run(); out.push({ pin, st: 'bad' }); } else out.push({ pin, st: card.used_by ? 'used' : 'ok' });
+    }
+    return J({ cards: out });
+  }
+  // تحويل نقاط من رصيد المحفظة إلى محفظة صديق برقمها (رقم الحساب العام، لا معرّف الجهاز السرّي)
+  if (p === '/v1/eco/lookup' && m === 'GET') {
+    const id = Math.floor(+new URL(req.url).searchParams.get('id'));
+    if ((await one(env, 'SELECT COUNT(*) n FROM fail WHERE k = ? AND ts > ?', 'ecol:' + u.id, now - 3600000)).n >= 30) return J({ error: 'محاولات كثيرة' }, 429);
+    await q(env, 'INSERT INTO fail (k, ts) VALUES (?,?)', 'ecol:' + u.id, now).run();
+    const t = id > 0 && id !== u.id ? await one(env, 'SELECT id, name, banned FROM users WHERE id = ?', id) : null;
+    return t && !t.banned ? J({ id: t.id, name: t.name }) : J({ error: 'لا توجد محفظة بهذا الرقم' }, 404);
+  }
+  if (p === '/v1/eco/transfer' && m === 'POST') {
+    const b = await body(req, 400), to = Math.floor(+(b && b.to)), amt = Math.round(+(b && b.amount) * 100);
+    if (!(to > 0) || to === u.id || !(amt >= 10 && amt <= 100000)) return J({ error: 'رقم محفظة أو مبلغ غير صالح (من 0.10$)' }, 400);
+    const target = await one(env, 'SELECT id, name, banned FROM users WHERE id = ?', to); if (!target || target.banned) return J({ error: 'لا توجد محفظة بهذا الرقم' }, 404);
+    if ((await one(env, "SELECT COUNT(*) n FROM eco_led WHERE uid = ? AND kind = 'xfer_out' AND ts > ?", u.id, now - 60000)).n >= 10) return J({ error: 'rate' }, 429);
+    const ref = 'x-' + rndRef(), ok = await post({ ref, ops: [{ uid: u.id, kind: 'xfer_out', bal: -amt, meta: 'تحويل إلى ' + target.name + ' #' + to }, { uid: to, kind: 'xfer_in', bal: amt, meta: 'تحويل من ' + u.name + ' #' + u.id }] });
+    return ok ? J({ ok: true, to: target.name, amount: dollars(amt), bal: dollars((await wal(u.id)).bal) }) : J({ error: 'الرصيد غير كافٍ' }, 402);
+  }
   if (p === '/v1/eco/gift' && m === 'POST') {
     const b = await body(req, 500); const to = Math.floor(+(b && b.to)), g = b && cfg.gifts.find((x) => x.id === b.gift);
     if (!g || !(to > 0) || to === u.id) return J({ error: 'هدية أو مستلم غير صالح' }, 400);

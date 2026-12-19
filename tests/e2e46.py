@@ -25,7 +25,7 @@ with sync_playwright() as p:
         return null;
       };
       window.Community = Object.assign(window.Community || {}, { st: { token: 'T' }, compress: async () => 'data:image/png;base64,iVBORw0KGgo=' + 'A'.repeat(30), call: async () => ({ _s: 404 }) });
-      Commerce.redeemRecharge = async (_a, pin) => { window.__redeemed = pin; return { ok: true }; };
+      Commerce.redeemRecharge = async (_a, pin) => { window.__redeemed = (window.__redeemed || []).concat(pin); return { ok: true, amount: 2 }; };
       await Commerce.init(); await Commerce.sync(true);
       const h = document.createElement('div'); h.id = 'sub-host'; document.body.appendChild(h); Commerce.renderSubSection(h);
     }""", CFG)
@@ -35,17 +35,23 @@ with sync_playwright() as p:
     ok('باقة التوفير' in dlg.inner_text(), 'قائمة الكرت/الباقة تتضمن باقات الشحن')
     dlg.locator('[data-s=send]').click(); pg.wait_for_timeout(200)
     ok(pg.evaluate('window.__sent.length') == 0, 'لا يُرسل بلا اسم وهاتف وصورة')
-    dlg.locator('[name=name]').fill('سالم'); dlg.locator('[name=phone]').fill('777123'); dlg.locator('[name=proof]').fill('حوالة 55')
+    dlg.locator('[name=qty]').fill('3'); dlg.locator('[name=name]').fill('سالم'); dlg.locator('[name=phone]').fill('777123'); dlg.locator('[name=proof]').fill('حوالة 55')
     dlg.locator('[data-s=send]').click(); pg.wait_for_timeout(200)
     ok(pg.evaluate('window.__sent.length') == 0, 'الصورة مطلوبة')
     dlg.locator('[name=img]').set_input_files('/tmp/e2e46.png'); dlg.locator('[data-s=send]').click(); pg.wait_for_timeout(500)
     s = pg.evaluate('window.__sent[0]')
-    ok(s and s['kind'] == 'buy' and s['pm'] == 'الكريمي' and s['item'] == 'pkg:cp-2' and s['proof'] == 'حوالة 55' and s['proofimg'].startswith('data:image/'), 'الطلب يحمل الجهة والخدمة والملاحظة وصورة التحويل')
+    ok(s and s['kind'] == 'buy' and s['pm'] == 'الكريمي' and s['item'] == 'pkg:cp-2' and s['proof'] == 'حوالة 55' and s['proofimg'].startswith('data:image/') and s['qty'] == 3, 'الطلب يحمل الجهة والخدمة والكمية والملاحظة وصورة التحويل')
     ok(pg.locator('.ctl-contact').count() == 0, 'تُغلق النافذة بعد الإرسال')
     ok(pg.evaluate('(Control.st.rq || []).length') == 1, 'الطلب يُتابَع كطلبات الاشتراك')
-    pg.evaluate("window.__mine = { status: 'approved', code: '123456789', kind: 'buy', item: 'pkg:cp-2', addon: '' }; Control.syncCodes()"); pg.wait_for_timeout(500)
-    ok(pg.evaluate('window.__redeemed') == '123456789', 'عند موافقة المالك يُشحن الكرت تلقائياً')
+    pg.evaluate("window.__mine = { status: 'approved', code: '123456789,223456789,323456789', kind: 'buy', item: 'pkg:cp-2', addon: '' }; window.__sync = Control.syncCodes(); 0"); pg.wait_for_selector('.dialog-overlay'); pg.wait_for_timeout(300)
+    ok(pg.evaluate('Commerce.st.vault.length') == 3 and not pg.evaluate('window.__redeemed'), 'الكروت تُحفظ في «مشترياتي» ولا تُشحن تلقائياً (خيار العميل)')
     ok(pg.evaluate('(Control.st.rq || []).length') == 0, 'يُزال الطلب من المتابعة بعد التسليم')
+    pg.locator('.dialog-overlay .btn-primary, .dialog-overlay [data-act=ok]').first.click(); pg.wait_for_selector('.eco-vault')
+    ok('223456789' in pg.locator('.eco-vault').inner_text(), 'نافذة مشترياتي تعرض أرقام الكروت')
+    pg.locator('.eco-vault [data-v=use]').first.click(); pg.wait_for_timeout(300)
+    ok(pg.evaluate('window.__redeemed.length') == 1 and pg.evaluate("Commerce.st.vault.filter(v => v.st === 'used').length") == 1, 'زر شحن محفظتي يشحن كرتاً واحداً فقط')
+    pg.evaluate('Commerce.st.autoCharge = true; Control.deliverCards("423456789", "pkg:cp-2"); 0'); pg.wait_for_timeout(300)
+    ok(pg.evaluate('window.__redeemed.length') == 2, 'مع تفعيل الشحن التلقائي يُشحن مباشرة')
     ok(not errs, 'لا أخطاء صفحة ' + str(errs))
     b.close()
 print('النتيجة:', 'نجح' if not bad else 'فشل'); raise SystemExit(bad)

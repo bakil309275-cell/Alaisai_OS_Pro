@@ -275,6 +275,7 @@
     async call(path, o = {}) {
       if (!o.base && !this.api()) return null;
       const x = await this.fetchApi(path, { method: o.method || 'GET', headers: Object.assign(o.body ? { 'Content-Type': 'application/json' } : {}, o.key ? { Authorization: 'Bearer ' + o.key } : {}), body: o.body ? JSON.stringify(o.body) : undefined }, 8000, o.base);
+      if (x && x.r.status === 404 && o.gone) return { gone: true };
       if (!x || !x.r.ok) return null; try { return await x.r.json(); } catch (_) { return null; }
     },
     async hello() {
@@ -373,19 +374,20 @@
       if (!this.api() || !(this.st.rq || []).length) { if (manual) UI.toast('لا طلبات معلّقة', 'info'); return { pending: 0, done: 0, failed: 0 }; }
       const res = { pending: 0, done: 0, failed: 0 };
       for (const q of this.st.rq.slice()) {
-        const r = await this.call('/v1/sub/mine?id=' + q.id + '&rk=' + encodeURIComponent(q.rk));
+        const r = await this.call('/v1/sub/mine?id=' + q.id + '&rk=' + encodeURIComponent(q.rk), { gone: true });
         if (!r) { res.failed++; continue; }
+        if (r.gone) { res.gone = (res.gone || 0) + 1; this.st.rq = this.st.rq.filter((x) => x.id !== q.id); continue; }
         if (!r.status || r.status === 'new') { res.pending++; continue; }
         res.done++;
         if (r.kind === 'buy' && /^pkg:/.test(r.item || '')) {
-          if (r.status === 'approved' && r.code) { this.alert('🎟 وصلك كرت الشحن', 'قبل المالك طلبك'); await this.deliverCard(r.code); }
+          if (r.status === 'approved' && r.code) { this.alert('🎟 وصلتك كروت الشحن', 'قبل المالك طلبك'); await this.deliverCards(r.code, r.item); }
           else if (r.status === 'rejected') this.alert('رُفض طلبك', r.note || 'لم يقبل المالك الطلب', 'warn');
         } else if (r.status === 'approved' && r.code && (await this.verifyCode(r.code, q.addon)).ok) { this.st.subs[q.addon] = r.code; this.alert('✅ فُعّل اشتراكك', q.addon === '*' ? 'كل الإضافات' : q.addon); }
         else if (r.status === 'rejected') this.alert('رُفض طلب اشتراك ' + q.addon, r.note || '', 'warn');
         this.st.rq = this.st.rq.filter((x) => x.id !== q.id);
       }
       await this.saveSt(); this.badge();
-      if (manual) UI.toast(res.failed && !res.done && !res.pending ? 'تعذّر الاتصال بالخادم، حاول لاحقاً' : (res.done ? 'تم تحديث ' + res.done + ' طلب. ' : '') + (res.pending ? res.pending + ' بانتظار رد المالك.' : '') + (res.failed ? ' تعذّر التحقق من ' + res.failed + '.' : ''), res.failed ? 'warn' : 'success', 5000);
+      if (manual) UI.toast(res.failed && !res.done && !res.pending && !res.gone ? 'تعذّر الاتصال بالخادم، حاول لاحقاً' : (res.gone ? res.gone + ' طلب أُنجز وحُذف من لدى المالك. ' : '') + (res.done ? 'تم تحديث ' + res.done + ' طلب. ' : '') + (res.pending ? res.pending + ' بانتظار رد المالك.' : '') + (res.failed ? ' تعذّر التحقق من ' + res.failed + '.' : ''), res.failed ? 'warn' : 'success', 5000);
       return res;
     },
     /** تنبيه داخل التطبيق + إشعار الجرس (إشعار النظام) حتى والتطبيق مفتوح أو في الخلفية */
@@ -396,11 +398,16 @@
       if (!('Notification' in window) || Notification.permission !== 'granted') return;
       try { const reg = await navigator.serviceWorker.ready; await reg.showNotification(String(title).slice(0, 80), { body: String(body || '').slice(0, 140), tag, lang: 'ar', dir: 'rtl', icon: './assets/images/icon-192.png', data: { url: './' } }); } catch (_) { /* لا شيء */ }
     },
-    /** يصل كرت الشحن من المالك: يُشحن تلقائياً إن كان الحساب مسجّلاً، وإلا يُعرض الرمز ليُدخل في المحفظة */
-    async deliverCard(pin) {
-      const rd = window.Commerce ? await Commerce.redeemRecharge('', pin) : { ok: false };
-      if (rd.ok) return UI.toast('✅ وصلك كرت الشحن وأُضيف إلى محفظتك', 'success', 6000);
-      UI.dialog({ title: '🎟 وصلك كرت الشحن', message: 'أدخل هذا الرمز في «محفظتي ← شحن رصيد المحفظة»' + (rd.error ? '\n(' + rd.error + ')' : ''), okText: 'نسخ', cancelText: 'إغلاق', fields: [{ id: 'c', type: 'text', mono: true, value: pin }] }).then((v) => { if (v) navigator.clipboard.writeText(pin).then(() => UI.toast('تم النسخ', 'success'), () => {}); });
+    /** تصل كروت الشحن من المالك: تُحفظ في «مشترياتي» ويخيَّر العميل بين الشحن الآن أو الاحتفاظ بها لنفسه أو لغيره */
+    async deliverCards(code, item) {
+      const pins = String(code).split(',').map((x) => x.trim()).filter((x) => /^\d{9}$/.test(x)); if (!pins.length || !window.Commerce) return;
+      const pk = ((Commerce.st.cardPackages || []).find((p) => 'pkg:' + p.id === item)) || {};
+      await Commerce.addToVault(pins, pk.name || 'كرت شحن', pk.price);
+      if (Commerce.st.autoCharge) {
+        let n = 0; for (const pin of pins) { const rd = await Commerce.redeemRecharge('', pin); if (!rd.ok) break; n++; const v = Commerce.st.vault.find((y) => y.pin === pin); if (v) v.st = 'used'; }
+        await Commerce.save(); if (n === pins.length) return UI.toast('✅ شُحنت محفظتك بـ ' + n + ' كرت (حسب إعدادك)', 'success', 6000);
+      }
+      UI.dialog({ title: '🎟 وصلتك ' + pins.length + ' كرت', message: 'حُفظت في «مشترياتي». يمكنك شحن محفظتك بها الآن، أو الاحتفاظ بها لتهديها لصديق أو تبيعها، فالكرت يعمل في أي جهاز وأي حساب.', okText: 'فتح مشترياتي', cancelText: 'لاحقاً' }).then((go) => { if (go) Commerce.openVault(); });
     },
     /** نافذة جهة الدفع: حساب المالك + اختيار الكرت أو الباقة + ملاحظة + صورة التحويل، ثم الطلب يُتابَع كطلبات الاشتراك */
     buyRequest(pmId) {
@@ -415,6 +422,7 @@
         <div class="notice eco-pay-instr"><strong>حوّل إلى حساب المالك:</strong> <span dir="auto" data-acct>${E(pm.account)}</span> <button type="button" class="btn btn-sm" data-s="copy">📋 نسخ</button></div>
         <label class="lbl" for="buy-item">الكرت أو الباقة أو الخدمة</label>
         <select class="field" id="buy-item" name="what">${pkOpts}${subOpts}</select>
+        <div data-qty><label class="lbl" for="buy-qty">الكمية (عدد الكروت)</label><input class="field" id="buy-qty" name="qty" type="number" min="1" max="50" value="1" dir="ltr"><p class="muted sm">تصلك أرقام الكروت في «مشترياتي»: اشحن بها محفظتك أو أهدِها لصديق أو بِعها.</p></div>
         <label class="lbl">الاسم</label><input class="field" name="name" maxlength="60" value="${E(a.name || '')}">
         <label class="lbl">رقم الهاتف</label><input class="field" name="phone" maxlength="25" dir="ltr" value="${E(a.phone || '')}">
         <label class="lbl">ملاحظة (اختياري)</label><textarea class="field" name="proof" rows="2" maxlength="1000" placeholder="رقم الحوالة أو اسم المرسل…"></textarea>
@@ -431,11 +439,13 @@
         let img = ''; try { img = await (await UI.loadScript('src/community.js'), window.Community).compress(f.img.files[0]); } catch (_) { return UI.toast('تعذّرت معالجة الصورة', 'error'); }
         const item = f.what.value, label = f.what.selectedOptions[0].textContent, isSub = item.startsWith('sub:');
         this.st.acct = Object.assign({}, this.st.acct, { name: f.name.value.trim(), phone: f.phone.value.trim(), t: Date.now() }); await this.saveSt();
-        const r = await this.call('/v1/sub/request', { method: 'POST', body: { did: this.st.did, aid, kind: 'buy', pm: pm.name, item, itemname: label, addon: isSub ? '*' : '', plan: isSub ? item.slice(4) : '', name: f.name.value, phone: f.phone.value, proof: f.proof.value, proofimg: img } });
+        const r = await this.call('/v1/sub/request', { method: 'POST', body: { did: this.st.did, aid, kind: 'buy', pm: pm.name, item, itemname: label, qty: isSub ? 1 : Math.min(50, Math.max(1, Math.floor(+f.qty.value) || 1)), addon: isSub ? '*' : '', plan: isSub ? item.slice(4) : '', name: f.name.value, phone: f.phone.value, proof: f.proof.value, proofimg: img } });
         if (!r || !r.ok) return UI.toast('تعذّر الإرسال (لا اتصال أو تجاوزت الحد)', 'error');
         this.st.rq = (this.st.rq || []).concat({ id: r.id, rk: r.rk, addon: isSub ? '*' : '' }).slice(-10); await this.saveSt();
         UI.toast('✅ وصل طلبك للمالك. سيصلك الكرت أو الاشتراك تلقائياً', 'success', 6000); ov.remove();
       }; return bt && /^(send|direct)$/.test(bt.dataset.s) ? UI.busy(bt, 'جارٍ الإرسال… بانتظار الخادم', job) : job(); });
+      const qtyBox = ov.querySelector('[data-qty]'), syncQty = () => { qtyBox.hidden = !f.what.value.startsWith('pkg:'); };
+      f.what.addEventListener('change', syncQty); syncQty();
       ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); ov.remove(); } });
     },
     /** نافذة طلب الاشتراك: الاسم والهاتف والبريد والخطة وإثبات الدفع (نص/صورة) مع طرق الدفع التي حدّدها المالك */
@@ -849,14 +859,14 @@
       const r = await this.call('/v1/admin/subreq?view=' + (done ? 'done' : 'new'), { base, key }); if (!r) { box.innerHTML = '<p class="muted">تعذّر الاتصال.</p>'; return; }
       this._req = r.items;
       const clear = done && r.items.length ? '<div class="ctl-bar"><button class="btn btn-sm btn-danger" data-c="reqclear">🧹 حذف كل المعالَج</button></div>' : '';
-      box.innerHTML = clear + (r.items.length ? r.items.map((x) => { const pl = this.plansFor(x.addon).find((p) => p.id === x.plan) || {}; return `<div class="ctl-card"><header><strong>${E(x.name)}</strong> ${x.kind === 'buy' ? `<span class="badge">💳 ${E(x.pm)}</span> <span class="badge">${E(x.itemname || x.item)}</span>` : `<span class="badge">${E(x.addon === '*' ? 'كل الإضافات' : x.addon)}</span> <span class="badge">${E((pl.label || x.plan || '') + (pl.price ? ' — ' + pl.price : ''))}</span>`} <span class="badge">${x.status === 'new' ? 'جديد' : x.status === 'approved' ? 'مقبول' : 'مرفوض'}</span><small>${fmt(x.ts)}</small></header><p dir="auto">📞 ${E(x.phone)} ${x.email ? '✉️ ' + E(x.email) : ''}\nمعرّف الحساب: ${E(x.aid)}\n${E(x.proof || '')}</p>${/^data:image\/(jpeg|png|webp);base64,/.test(x.proofimg || '') ? `<img class="comm-img" alt="إيصال" src="${E(x.proofimg)}">` : ''}${x.status === 'new' ? `<footer><button class="btn btn-sm btn-primary" data-c="approve" data-id="${x.id}">${x.kind === 'buy' ? "✅ قبول وإرسال" : "✅ قبول وإصدار رمز"}</button><button class="btn btn-sm" data-c="reject" data-id="${x.id}">رفض</button></footer>` : `<footer><button class="btn btn-sm btn-danger" data-c="reqdel" data-id="${x.id}" data-st="${x.status}">🗑 حذف الطلب</button></footer>`}</div>`; }).join('') : `<p class="muted">${done ? 'لا طلبات معالَجة.' : 'لا طلبات جديدة ✅'}</p>`);
+      box.innerHTML = clear + (r.items.length ? r.items.map((x) => { const pl = this.plansFor(x.addon).find((p) => p.id === x.plan) || {}; return `<div class="ctl-card"><header><strong>${E(x.name)}</strong> ${x.kind === 'buy' ? `<span class="badge">💳 ${E(x.pm)}</span> <span class="badge">${E(x.itemname || x.item)}${x.qty > 1 ? ' × ' + E(x.qty) : ''}</span>` : `<span class="badge">${E(x.addon === '*' ? 'كل الإضافات' : x.addon)}</span> <span class="badge">${E((pl.label || x.plan || '') + (pl.price ? ' — ' + pl.price : ''))}</span>`} <span class="badge">${x.status === 'new' ? 'جديد' : x.status === 'approved' ? 'مقبول' : 'مرفوض'}</span><small>${fmt(x.ts)}</small></header><p dir="auto">📞 ${E(x.phone)} ${x.email ? '✉️ ' + E(x.email) : ''}\nمعرّف الحساب: ${E(x.aid)}\n${E(x.proof || '')}</p>${/^data:image\/(jpeg|png|webp);base64,/.test(x.proofimg || '') ? `<img class="comm-img" alt="إيصال" src="${E(x.proofimg)}">` : ''}${x.status === 'new' ? `<footer><button class="btn btn-sm btn-primary" data-c="approve" data-id="${x.id}">${x.kind === 'buy' ? "✅ قبول وإرسال" : "✅ قبول وإصدار رمز"}</button><button class="btn btn-sm" data-c="reject" data-id="${x.id}">رفض</button></footer>` : `<footer><button class="btn btn-sm btn-danger" data-c="reqdel" data-id="${x.id}" data-st="${x.status}">🗑 حذف الطلب</button></footer>`}</div>`; }).join('') : `<p class="muted">${done ? 'لا طلبات معالَجة.' : 'لا طلبات جديدة ✅'}</p>`);
     },
     async decide(id, ok) {
       const x = (this._req || []).find((q) => String(q.id) === String(id)); if (!x) return; const key = await this.ownerKeyApi(), base = this.draft.api; if (!base || !key) return;
       let code = '', note = '';
       if (ok && x.kind === 'buy' && /^pkg:/.test(x.item)) {
-        const g = await Commerce._owner('/cards', 'POST', { pkg: x.item.slice(4), qty: 1 });
-        if (!g.ok || !g.cards || !g.cards[0]) return UI.toast(g.error || 'تعذّر إصدار الكرت', 'error'); code = g.cards[0].pin;
+        const g = await Commerce._owner('/cards', 'POST', { pkg: x.item.slice(4), qty: Math.min(50, Math.max(1, x.qty || 1)) });
+        if (!g.ok || !g.cards || !g.cards.length) return UI.toast(g.error || 'تعذّر إصدار الكروت', 'error'); code = g.cards.map((k) => k.pin).join(',');
       } else if (ok) {
         const pl = this.plansFor(x.addon).find((p) => p.id === x.plan), a = await this.issue({ u: x.name, n: x.aid, a: x.addon, days: pl ? pl.days : 30, quiet: true }); if (!a) return; code = a.code;
       } else { const v = await UI.prompt('سبب الرفض (يصل للمشترك)', { label: 'السبب' }); if (v === null) return; note = v; }

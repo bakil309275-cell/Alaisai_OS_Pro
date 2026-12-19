@@ -21,6 +21,8 @@ with sync_playwright() as p:
       st = 'fail'; let r2 = await Control.syncCodes(true); o.failed = r2.failed; o.t2 = window.__toasts.pop();
       // 3) قبول: تنبيه + جرس
       st = 'approved'; let r3 = await Control.syncCodes(true); o.done = r3.done; o.bell = window.__ln.length; o.left = Control.st.rq.length; o.sub = Control.st.subs['ز'];
+      // 3b) الطلب حُذف عند المالك (404): لا يبقى يفشل للأبد
+      Control.st.rq = [{ id: 9, rk: 'rk9', addon: 'ز' }]; Control.call = async () => ({ gone: true }); let r4 = await Control.syncCodes(true); o.gone = r4.gone; o.left2 = Control.st.rq.length; o.t3 = window.__toasts.pop();
       // 4) زر busy
       const bt = document.createElement('button'); bt.textContent = 'تحقق'; document.body.appendChild(bt);
       const pr = UI.busy(bt, 'جارٍ…', () => new Promise((r) => setTimeout(r, 200))); o.during = bt.textContent + '|' + bt.disabled; await pr; o.after = bt.textContent + '|' + bt.disabled;
@@ -29,6 +31,7 @@ with sync_playwright() as p:
     ok(r['pending'] == 1 and 'بانتظار رد المالك' in r['t1'], 'طلب لم يُردّ عليه: رسالة «بانتظار رد المالك»')
     ok(r['failed'] == 1 and 'تعذّر' in r['t2'], 'فشل الاتصال يُبلَّغ به صراحة')
     ok(r['done'] == 1 and r['left'] == 0 and r['sub'] == 'c.d', 'القبول يفعّل الاشتراك ويُزال الطلب')
+    ok(r['gone'] == 1 and r['left2'] == 0 and 'أُنجز' in r['t3'], 'طلب محذوف عند المالك يُنهى بدل أن يفشل التحقق دائماً')
     ok(r['bell'] == 1, 'يصل إشعار الجرس مع القبول')
     ok(r['during'].startswith('⏳') and r['during'].endswith('true') and r['after'] == 'تحقق|false', 'الزر يعرض «جارٍ…» ثم يعود')
     ok(not errs, 'لا أخطاء صفحة ' + str(errs))

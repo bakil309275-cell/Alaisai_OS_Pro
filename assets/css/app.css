@@ -452,3 +452,11 @@ html.in-pip video.pip-on{visibility:visible;position:fixed;inset:0;width:100vw;h
 .ctl-chip{display:inline-flex;align-items:baseline;gap:6px;background:var(--panel);border:1px solid var(--border);border-radius:999px;padding:4px 11px;font-size:.84rem}
 .ctl-chip small{color:var(--muted)}.ctl-chip em{font-style:normal;font-weight:700;color:var(--accent)}
 .eco-hr{border:0;border-top:1px dashed var(--border);margin:16px 0}
+
+/* مشترياتي (كروت الشحن) */
+.eco-vault { max-height: 85vh; overflow: auto; }
+.eco-vrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--line, rgba(128, 128, 128, .25)); }
+.eco-vrow.used { opacity: .55; }
+.eco-pin { font-size: 1.15rem; font-weight: 700; letter-spacing: 2px; }
+.eco-vact { display: flex; gap: 6px; flex-wrap: wrap; }
+.eco-auto { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
