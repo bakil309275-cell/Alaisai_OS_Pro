@@ -7,6 +7,10 @@ name = "alaisai-pro-api"
 main = "worker.js"
 compatibility_date = "2025-01-01"
 
+# نسخة احتياطية يومية للسجلات المالية (03:00 UTC) داخل D1: آخر 7 نسخ، تُنزَّل من لوحة المالك
+[triggers]
+crons = ["0 3 * * *"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "alaisai-pro-db"

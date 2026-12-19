@@ -12,7 +12,10 @@ export const ECO_TABLES = [
   'CREATE TABLE IF NOT EXISTS eco_inv (uid INTEGER, gid TEXT, n INTEGER DEFAULT 0, PRIMARY KEY (uid, gid))',
   'CREATE TABLE IF NOT EXISTS eco_own (uid INTEGER, kind TEXT, id TEXT, ts INTEGER, PRIMARY KEY (uid, kind, id))',
   'CREATE TABLE IF NOT EXISTS eco_rw (uid INTEGER, ad TEXT, day TEXT, PRIMARY KEY (uid, ad, day))',
-  'CREATE TABLE IF NOT EXISTS eco_agent (id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER DEFAULT 0, name TEXT, phone TEXT, lv TEXT DEFAULT \'[]\', note TEXT DEFAULT \'\', st TEXT DEFAULT \'pending\', ts INTEGER)',
+  'CREATE TABLE IF NOT EXISTS eco_agent (id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER DEFAULT 0, name TEXT, phone TEXT, lv TEXT DEFAULT \'[]\', note TEXT DEFAULT \'\', st TEXT DEFAULT \'pending\', ts INTEGER, vf INTEGER DEFAULT 0)',
+  'CREATE TABLE IF NOT EXISTS eco_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, kind TEXT, who TEXT, detail TEXT)',
+  'CREATE INDEX IF NOT EXISTS eco_audit_k ON eco_audit (kind, id)',
+  'CREATE TABLE IF NOT EXISTS eco_bak (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, kind TEXT, size INTEGER, data TEXT)',
   'CREATE INDEX IF NOT EXISTS eco_agent_st ON eco_agent (st, id)',
   'CREATE TABLE IF NOT EXISTS eco_ads (id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, business TEXT, text TEXT, region TEXT, price INTEGER, ts INTEGER, views INTEGER DEFAULT 0)',
 ];
@@ -43,6 +46,8 @@ const DEFAULT_CFG = () => ({
   geo: [{ id: 'geo-1', name: 'كل المستخدمين', type: 'منصة عامة', note: '' }, { id: 'geo-2', name: 'كل اليمن', type: 'دولة', note: '' }],
   agentLevels: ['الدولة', 'المحافظة', 'المديرية', 'العزلة', 'الشارع'],
   bulk: [],
+  xferMax: 100,
+  xferDaily: 200,
 });
 // الحقول المسموحة لكل قائمة في إعداد المالك: s نص، n رقم، a مصفوفة نصوص
 const SPEC = {
@@ -71,6 +76,7 @@ const clean = (list, spec) => (Array.isArray(list) ? list : []).slice(0, 60).map
 export function ecoSanitize(raw, base) {
   const out = { ...base }, b = raw && typeof raw === 'object' ? raw : {};
   for (const k of ['commissionPct', 'addonCommissionPct']) if (b[k] !== undefined) out[k] = Math.max(0, Math.min(90, Math.round(Number(b[k]) || 0)));
+  for (const k of ['xferMax', 'xferDaily']) if (b[k] !== undefined) out[k] = Math.max(1, Math.min(100000, Math.round(Number(b[k]) || 0)));
   if (b.minPayout !== undefined) out.minPayout = Math.max(1, Math.min(1000, Math.round(Number(b.minPayout) || 0)));
   for (const [k, spec] of Object.entries(SPEC)) if (Array.isArray(b[k])) out[k] = clean(b[k], spec);
   if (Array.isArray(b.agentLevels)) out.agentLevels = b.agentLevels.map((x) => String(x || '').trim().slice(0, 24)).filter(Boolean).slice(0, 6);
@@ -93,7 +99,38 @@ async function pinHash(secret, pin) {
   return [...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode('eco-pin:' + pin)))].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
+const AUDIT_LABELS = [
+  [/^\/v1\/eco\/owner\/config$/, 'تعديل إعدادات المتجر والمالية والحماية'], [/^\/v1\/eco\/owner\/cards$/, 'إصدار كروت'], [/^\/v1\/eco\/owner\/cards\/[\w-]+\/revoke$/, 'حذف كرت غير مستخدم'],
+  [/^\/v1\/eco\/owner\/payouts\/\d+$/, 'قرار على طلب سحب'], [/^\/v1\/eco\/owner\/adjust$/, 'تعديل رصيد يدوي'], [/^\/v1\/eco\/owner\/agents/, 'إدارة الوكلاء'],
+];
+/** كل عملية كتابة من المالك تُسجَّل (من فعل ماذا ومتى) دون أي أسرار، ويعرضها تبويب «الحماية والتدقيق» */
+// لقطة السجلات المالية (دون أرقام الكروت ولا أي مفتاح)
+export async function ecoSnapshot(env, c, ledgerMax) {
+  const T = (s) => c.rows(env, s);
+  return { ts: Date.now(), app: 'alaisai-eco', cfg: await ecoCfg(env, c.one), wallets: await T('SELECT uid, bal, earn FROM eco_w'), ledger: await T('SELECT ts, uid, kind, bal, earn, ref, seq, meta FROM eco_led ORDER BY id DESC LIMIT ' + ledgerMax),
+    cards: await T('SELECT ref, batch, pkgname, price, hint, ts, used_by, used_at, revoked FROM eco_card ORDER BY ts DESC LIMIT 5000'), payouts: await T('SELECT * FROM eco_pay ORDER BY id DESC LIMIT 5000'), agents: await T('SELECT * FROM eco_agent'), audit: await T('SELECT ts, kind, who, detail FROM eco_audit ORDER BY id DESC LIMIT 2000') };
+}
+// نسخة داخل D1 (سطر واحد ≤ ~1.5MB: نقلّص السجل عند الحاجة) مع الاحتفاظ بآخر 7 نسخ فقط
+export async function ecoBackup(env, c, kind) {
+  try {
+    let n = 5000, data = '';
+    for (; n >= 100; n = Math.floor(n / 2)) { data = JSON.stringify(await ecoSnapshot(env, c, n)); if (data.length < 1500000) break; }
+    if (data.length >= 1500000) return { ok: false };
+    const r = await c.q(env, 'INSERT INTO eco_bak (ts, kind, size, data) VALUES (?,?,?,?)', Date.now(), kind, data.length, data).run();
+    await c.q(env, 'DELETE FROM eco_bak WHERE id NOT IN (SELECT id FROM eco_bak ORDER BY id DESC LIMIT 7)').run();
+    await c.q(env, 'INSERT INTO eco_audit (ts, kind, who, detail) VALUES (?,?,?,?)', Date.now(), 'owner', kind === 'cron' ? 'النظام' : 'المالك', 'نسخة احتياطية ' + (kind === 'cron' ? 'مجدولة' : 'يدوية') + ' · ' + Math.round(data.length / 1024) + ' KB').run();
+    return { ok: true, size: data.length, id: r && r.meta ? r.meta.last_row_id : 0 };
+  } catch (_) { return { ok: false }; }
+}
 export async function eco(req, env, p, c, helpers) {
+  const res = await ecoRoute(req, env, p, c, helpers);
+  if (res && req.method !== 'GET' && p.startsWith('/v1/eco/owner/') && res.status < 300) {
+    const hit = AUDIT_LABELS.find(([re]) => re.test(p));
+    try { await c.q(env, 'INSERT INTO eco_audit (ts, kind, who, detail) VALUES (?,?,?,?)', Date.now(), 'owner', 'المالك', (hit ? hit[1] : 'عملية مالية') + ' — ' + req.method + ' ' + p.replace('/v1/eco/owner', '')).run(); } catch (_) { /* التدقيق لا يعطّل العملية */ }
+  }
+  return res;
+}
+async function ecoRoute(req, env, p, c, helpers) {
   if (p.indexOf('/v1/eco') !== 0) return null;
   const { J, q, rows, one, body, str, owner, now } = c, m = req.method, { who, secret } = helpers;
   const batch = (st) => env.DB.batch(st);
@@ -123,8 +160,8 @@ export async function eco(req, env, p, c, helpers) {
   if (p === '/v1/eco/config' && m === 'GET') return J(await ecoCfg(env, one));
   const lvClean = (v, n) => (Array.isArray(v) ? v : []).slice(0, n).map((x) => String(x == null ? '' : x).trim().slice(0, 60));
   if (p === '/v1/eco/agents' && m === 'GET') {
-    const cfg = await ecoCfg(env, one), list = await rows(env, "SELECT id, uid, name, phone, lv, note FROM eco_agent WHERE st = 'active' ORDER BY id DESC LIMIT 500");
-    return J({ levels: cfg.agentLevels, items: list.map((a) => { let lv = []; try { lv = JSON.parse(a.lv); } catch (_) { /* فارغ */ } return { id: a.id, name: a.name, phone: a.phone, note: a.note, lv, w: a.uid > 0 ? a.uid : 0 }; }) });
+    const cfg = await ecoCfg(env, one), list = await rows(env, "SELECT id, uid, name, phone, lv, note, vf FROM eco_agent WHERE st = 'active' ORDER BY id DESC LIMIT 500");
+    return J({ levels: cfg.agentLevels, items: list.map((a) => { let lv = []; try { lv = JSON.parse(a.lv); } catch (_) { /* فارغ */ } return { id: a.id, name: a.name, phone: a.phone, note: a.note, lv, w: a.uid > 0 ? a.uid : 0, vf: a.vf ? 1 : 0 }; }) });
   }
   if (p === '/v1/eco/ads' && m === 'GET') return J({ items: await rows(env, 'SELECT id, business, text, region, views FROM eco_ads WHERE ts > ? ORDER BY id DESC LIMIT 20', Date.now() - 7 * 86400000) });
 
@@ -162,7 +199,18 @@ export async function eco(req, env, p, c, helpers) {
     }
     let mm = /^\/v1\/eco\/owner\/cards\/([\w-]{3,40})\/revoke$/.exec(p);
     if (mm && m === 'POST') { const hit = await one(env, 'SELECT 1 x FROM eco_card WHERE ref = ? AND used_by = 0', mm[1]); if (!hit) return J({ error: 'كرت غير موجود أو مستخدم (المستخدم يبقى في السجل المحاسبي)' }, 404); await q(env, 'DELETE FROM eco_card WHERE ref = ? AND used_by = 0', mm[1]).run(); return J({ ok: true }); }
-    if (p === '/v1/eco/owner/agents' && m === 'GET') return J({ items: await rows(env, 'SELECT a.id, a.uid, a.name, a.phone, a.lv, a.note, a.st, a.ts FROM eco_agent a ORDER BY (a.st = \'pending\') DESC, a.id DESC LIMIT 300') });
+    if (p === '/v1/eco/owner/audit' && m === 'GET') {
+      const k = new URL(req.url).searchParams.get('kind'), n = Math.min(300, Math.max(1, Math.floor(+new URL(req.url).searchParams.get('limit')) || 60));
+      return J({ items: await rows(env, 'SELECT id, ts, kind, who, detail FROM eco_audit' + (k === 'alert' || k === 'owner' ? ' WHERE kind = ?' : '') + ' ORDER BY id DESC LIMIT ' + n, ...(k === 'alert' || k === 'owner' ? [k] : [])), alerts: (await one(env, "SELECT COUNT(*) n FROM eco_audit WHERE kind = 'alert'")).n });
+    }
+    // نسخة احتياطية للسجلات المالية (دون أرقام الكروت ولا أي مفتاح) يحمّلها المالك ويحفظها
+    if (p === '/v1/eco/owner/export' && m === 'GET') return J(await ecoSnapshot(env, c, 20000));
+    // نسخ مجدولة (cron يومي) محفوظة في D1 نفسها: آخر 7 نسخ، ويمكن طلب نسخة الآن
+    if (p === '/v1/eco/owner/backups' && m === 'GET') return J({ items: await rows(env, 'SELECT id, ts, kind, size FROM eco_bak ORDER BY id DESC LIMIT 30') });
+    if (p === '/v1/eco/owner/backups' && m === 'POST') { const r = await ecoBackup(env, c, 'manual'); return J(r.ok ? { ok: true, id: r.id, size: r.size } : { error: 'تعذّر حفظ النسخة' }, r.ok ? 200 : 500); }
+    mm = /^\/v1\/eco\/owner\/backups\/(\d{1,12})$/.exec(p);
+    if (mm && m === 'GET') { const r = await one(env, 'SELECT data FROM eco_bak WHERE id = ?', +mm[1]); if (!r) return J({ error: 'غير موجودة' }, 404); try { return J(JSON.parse(r.data)); } catch (_) { return J({ error: 'نسخة تالفة' }, 500); } }
+    if (p === '/v1/eco/owner/agents' && m === 'GET') return J({ items: await rows(env, 'SELECT a.id, a.uid, a.name, a.phone, a.lv, a.note, a.st, a.ts, a.vf FROM eco_agent a ORDER BY (a.st = \'pending\') DESC, a.id DESC LIMIT 300') });
     if (p === '/v1/eco/owner/agents' && m === 'POST') {
       const b = await body(req, 3000), cfg = await ecoCfg(env, one); const name = str(b && b.name, 80), phone = str(b && b.phone, 25);
       if (!name || !phone) return J({ error: 'الاسم والهاتف مطلوبان' }, 400);
@@ -175,6 +223,7 @@ export async function eco(req, env, p, c, helpers) {
     if (mm && m === 'POST') {
       const b = await body(req, 300); if (!b) return J({ error: 'bad' }, 400);
       if (b.del) { await q(env, 'DELETE FROM eco_agent WHERE id = ?', +mm[1]).run(); return J({ ok: true }); }
+      if (b.vf !== undefined) { await q(env, 'UPDATE eco_agent SET vf = ? WHERE id = ?', b.vf ? 1 : 0, +mm[1]).run(); return J({ ok: true }); }
       if (!['active', 'pending', 'off'].includes(b.st)) return J({ error: 'bad' }, 400);
       await q(env, 'UPDATE eco_agent SET st = ? WHERE id = ?', b.st, +mm[1]).run(); return J({ ok: true });
     }
@@ -268,8 +317,18 @@ export async function eco(req, env, p, c, helpers) {
     if (!(to > 0) || to === u.id || !(amt >= 10 && amt <= 100000)) return J({ error: 'رقم محفظة أو مبلغ غير صالح (من 0.10$)' }, 400);
     const target = await one(env, 'SELECT id, name, banned FROM users WHERE id = ?', to); if (!target || target.banned) return J({ error: 'لا توجد محفظة بهذا الرقم' }, 404);
     if ((await one(env, "SELECT COUNT(*) n FROM eco_led WHERE uid = ? AND kind = 'xfer_out' AND ts > ?", u.id, now - 60000)).n >= 10) return J({ error: 'rate' }, 429);
+    const lim = await ecoCfg(env, one), day = await one(env, "SELECT COALESCE(-SUM(bal), 0) s, COUNT(DISTINCT meta) n FROM eco_led WHERE uid = ? AND kind = 'xfer_out' AND ts > ?", u.id, now - 86400000);
+    if (amt > Math.round(lim.xferMax * 100)) return J({ error: 'الحد الأقصى للتحويل الواحد ' + lim.xferMax + '$' }, 400);
+    if (day.s + amt > Math.round(lim.xferDaily * 100)) return J({ error: 'تجاوزت الحد اليومي للتحويل (' + lim.xferDaily + '$). المتبقي لك اليوم ' + Math.max(0, dollars(Math.round(lim.xferDaily * 100) - day.s)) + '$' }, 429);
     const ref = 'x-' + rndRef(), ok = await post({ ref, ops: [{ uid: u.id, kind: 'xfer_out', bal: -amt, meta: 'تحويل إلى ' + target.name + ' #' + to }, { uid: to, kind: 'xfer_in', bal: amt, meta: 'تحويل من ' + u.name + ' #' + u.id }] });
-    return ok ? J({ ok: true, to: target.name, amount: dollars(amt), bal: dollars((await wal(u.id)).bal) }) : J({ error: 'الرصيد غير كافٍ' }, 402);
+    if (!ok) return J({ error: 'الرصيد غير كافٍ' }, 402);
+    // كشف النشاط غير المعتاد: يُسجَّل تنبيه للمالك دون منع العملية المشروعة
+    const rcv = await one(env, "SELECT COUNT(DISTINCT meta) n FROM eco_led WHERE uid = ? AND kind = 'xfer_in' AND ts > ?", to, now - 86400000), flags = [];
+    if (day.n + 1 >= 8) flags.push('المرسل حوّل إلى ' + (day.n + 1) + ' محافظ مختلفة خلال 24 ساعة');
+    if (rcv.n >= 5) flags.push('المستلم وصله تحويل من ' + rcv.n + ' محافظ مختلفة خلال 24 ساعة');
+    if (amt >= Math.round(lim.xferDaily * 50)) flags.push('تحويل كبير (' + dollars(amt) + '$ ≥ نصف الحد اليومي)');
+    if (flags.length) await q(env, 'INSERT INTO eco_audit (ts, kind, who, detail) VALUES (?,?,?,?)', now, 'alert', u.name + ' #' + u.id + ' ← ' + target.name + ' #' + to, flags.join('؛ ') + ' — ' + dollars(amt) + '$').run();
+    return J({ ok: true, to: target.name, amount: dollars(amt), bal: dollars((await wal(u.id)).bal) });
   }
   if (p === '/v1/eco/gift' && m === 'POST') {
     const b = await body(req, 500); const to = Math.floor(+(b && b.to)), g = b && cfg.gifts.find((x) => x.id === b.gift);

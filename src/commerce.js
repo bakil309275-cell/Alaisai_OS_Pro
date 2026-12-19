@@ -18,6 +18,12 @@
   const FREE_PLAN = { id: 'sub-free', name: FREE_NAME, price: 0, badge: 'مفعلة حالياً', tone: 'ok', features: ['تصفح المنصة والمجموعات والنشر الفوري', 'إمكانية ربح هدايا عبر مشاهدة الإعلانات'] };
 
   const DEFAULT_STATE = () => ({
+    xferMax: 100,
+    xferDaily: 200,
+    ownerAudit: [],
+    ownerBackups: [],
+    ownerAlerts: 0,
+    showAudit: false,
     walletId: 0,
     agentLevels: ['الدولة', 'المحافظة', 'المديرية', 'العزلة', 'الشارع'],
     bulkRules: [],
@@ -323,6 +329,7 @@
       s.platformCommissionPct = Number(cfg.commissionPct) || 0;
       s.addonCommissionPct = Number(cfg.addonCommissionPct) || 0;
       s.minPayout = Number(cfg.minPayout) || 5;
+      s.xferMax = Number(cfg.xferMax) || s.xferMax; s.xferDaily = Number(cfg.xferDaily) || s.xferDaily;
       s.agentLevels = Array.isArray(cfg.agentLevels) && cfg.agentLevels.length ? cfg.agentLevels : s.agentLevels;
       s.bulkRules = (cfg.bulk || []).map((r) => ({ id: r.id, min: Number(r.min), free: Number(r.free) }));
       s.giftsCatalog = cfg.gifts || [];
@@ -376,11 +383,13 @@
       return this._syncP;
     },
     async _syncOwner() {
-      const [sm, cd, po, ag] = await Promise.all([this._owner('/summary'), this._owner('/cards'), this._owner('/payouts?st=pending'), this._owner('/agents')]);
+      const [sm, cd, po, ag, au, bk] = await Promise.all([this._owner('/summary'), this._owner('/cards'), this._owner('/payouts?st=pending'), this._owner('/agents'), this._owner('/audit?limit=80'), this._owner('/backups')]);
       const s = this.st;
       if (sm.ok) { s.ownerSummary = sm; s.ownerProfit = Number(sm.platformProfit) || 0; s.creatorsEscrow = (Number(sm.creatorsEarn) || 0) + (Number(sm.devPool) || 0); }
       if (cd.ok) s.generatedVoucherCards = (cd.items || []).map((c) => ({ pin: '••••••' + (c.hint || ''), ref: c.ref, pkgName: c.pkgname, price: Number(c.price) || 0, size: '', duration: '', used: !!c.used_by, revoked: !!c.revoked }));
       if (po.ok) s.ownerPayouts = po.items || [];
+      if (bk && bk.ok) s.ownerBackups = bk.items || [];
+      if (au.ok) { s.ownerAudit = au.items || []; s.ownerAlerts = au.alerts || 0; }
       if (ag.ok) s.ownerAgents = (ag.items || []).map((a) => Object.assign({}, a, { lv: (() => { try { return JSON.parse(a.lv); } catch (_) { return []; } })() }));
     },
     /** استدعاء ما قبل الرسم: يطلب مزامنة محدودة التكرار دون انتظار */
@@ -452,7 +461,7 @@
       ov.innerHTML = `<form class="dialog" role="dialog" aria-modal="true" aria-label="تحويل نقاط"><h3>💸 تحويل نقاط لصديق</h3>
         <p class="muted sm">رصيدك: <b dir="ltr">${this.st.userBalance.toFixed(2)}$</b> (${this.getPoints().toLocaleString('en-US')} نقطة).${my ? ' رقم محفظتك لتعطيه لأصدقائك: <b dir="ltr">#' + E(my) + '</b> <button type="button" class="btn btn-sm" data-t="cp">📋</button>' : ''}</p>
         <label class="lbl" for="xf-to">رقم محفظة الصديق</label><input class="field" id="xf-to" name="to" dir="ltr" inputmode="numeric" maxlength="12" placeholder="مثال: 1234" value="${prefill ? Number(prefill) : ''}">
-        <label class="lbl" for="xf-amt">المبلغ بالدولار (كل 1$ = 100 نقطة)</label><input class="field" id="xf-amt" name="amt" dir="ltr" inputmode="decimal" maxlength="8" placeholder="مثال: 2.50">
+        <label class="lbl" for="xf-amt">المبلغ بالدولار (كل 1$ = 100 نقطة؛ الحد ${E(this.st.xferMax)}$ للعملية و${E(this.st.xferDaily)}$ يومياً)</label><input class="field" id="xf-amt" name="amt" dir="ltr" inputmode="decimal" maxlength="8" placeholder="مثال: 2.50">
         <div class="dialog-actions"><button type="button" class="btn btn-primary" data-t="go">💸 تحويل</button><button type="button" class="btn" data-t="x">إغلاق</button></div></form>`;
       root.appendChild(ov); const f = ov.querySelector('form').elements;
       ov.addEventListener('click', async (e) => {
@@ -572,7 +581,7 @@
       this._cfgQ = (this._cfgQ || Promise.resolve()).catch(() => false).then(async () => {
         const s = this.st;
         const r = await this._owner('/config', 'POST', {
-          commissionPct: s.platformCommissionPct, addonCommissionPct: s.addonCommissionPct, minPayout: s.minPayout,
+          commissionPct: s.platformCommissionPct, addonCommissionPct: s.addonCommissionPct, minPayout: s.minPayout, xferMax: s.xferMax, xferDaily: s.xferDaily,
           gifts: s.giftsCatalog, packages: s.cardPackages, payments: s.paymentMethods, geo: s.geoTargets, adPackages: s.adPackages,
           plans: s.subscriptionPlans.filter((p) => p.id !== 'sub-free'), channels: s.vipChannels, addons: s.addonsCatalog, rewardedAds: s.rewardedAds, agentLevels: s.agentLevels, bulk: s.bulkRules
         });
@@ -1002,11 +1011,27 @@
 
     /** المجاني عند الكميات: أعلى قاعدة min ≤ الكمية */
     bulkFree(qty) { const r = (this.st.bulkRules || []).filter((x) => x.min <= qty).sort((a, b) => b.min - a.min)[0]; return r ? r.free : 0; },
+    _renderSecTab(s) {
+      const fmt = (t) => new Date(t).toLocaleString('ar', { dateStyle: 'short', timeStyle: 'short' });
+      const list = (s.ownerAudit || []).map((r) => `<div class="eco-vrow${r.kind === 'alert' ? ' eco-alert' : ''}"><div><strong>${r.kind === 'alert' ? '⚠️ تنبيه' : '📝'} ${E(r.who)}</strong><div class="muted sm" dir="auto">${E(r.detail)}</div></div><small class="muted" dir="ltr">${E(fmt(r.ts))}</small></div>`).join('');
+      return '<div class="ctl-card"><div class="eco-card-hd"><strong>🛡️ حدود التحويل بين المحافظ</strong></div>'
+        + '<p class="muted sm">تحمي المحافظ من الاستغلال: حد للعملية الواحدة وحد يومي (24 ساعة) لكل حساب. التحويلات الكبيرة أو الكثيرة المتفرقة تمرّ لكنها تُسجَّل كتنبيه لك أدناه.</p>'
+        + `<label class="lbl" for="eco-xmax">الحد الأقصى للعملية الواحدة ($)</label><input class="field" id="eco-xmax" inputmode="decimal" dir="ltr" value="${E(s.xferMax)}">`
+        + `<label class="lbl" for="eco-xday">الحد اليومي لكل حساب ($)</label><input class="field" id="eco-xday" inputmode="decimal" dir="ltr" value="${E(s.xferDaily)}">`
+        + '<div class="comm-bar"><button type="button" class="btn btn-success" data-eco="sec-save">💾 حفظ الحدود</button></div></div>'
+        + '<div class="ctl-card"><div class="eco-card-hd"><strong>💾 نسخة احتياطية للحسابات</strong></div><p class="muted sm">ملف يضم المحافظ والحركات والكروت (دون أرقامها) وطلبات السحب والوكلاء وسجل التدقيق. احتفظ به في مكان آمن.</p>'
+        + '<div class="comm-bar"><button type="button" class="btn btn-primary" data-eco="owner-backup">⬇️ تنزيل النسخة الاحتياطية</button></div></div>'
+        + '<div class="ctl-card"><div class="eco-card-hd"><strong>🗄️ نسخ الخادم اليومية</strong></div><p class="muted sm">يحفظ الخادم نسخة تلقائية كل يوم (آخر 7 نسخ) داخل قاعدة البيانات. نزّل منها ما شئت، أو احفظ نسخة جديدة الآن.</p>'
+        + ((s.ownerBackups || []).map((b) => `<div class="eco-vrow"><div><strong>${b.kind === 'cron' ? '🕒 تلقائية' : '✋ يدوية'}</strong> <small class="muted">${Math.round(b.size / 1024)} KB</small><div class="muted sm" dir="ltr">${E(fmt(b.ts))}</div></div><button type="button" class="${BTN_SM}" data-eco="bak-get" data-id="${Number(b.id)}">⬇️</button></div>`).join('') || '<p class="muted sm">لا نسخ بعد. أول نسخة تلقائية تُحفظ عند أول تشغيل للجدولة.</p>')
+        + '<div class="comm-bar"><button type="button" class="btn btn-primary" data-eco="bak-now">💾 احفظ نسخة الآن</button></div></div>'
+        + `<div class="eco-row-between eco-mb"><strong>سجل التدقيق والتنبيهات (${(s.ownerAudit || []).length})</strong><button type="button" class="${BTN_SM}" data-eco="audit-toggle">${s.showAudit ? '🙈 إخفاء' : '👁 عرض'}</button></div>`
+        + (s.showAudit ? (list || '<p class="muted sm">لا سجلات بعد.</p>') : `<p class="muted sm">${s.ownerAlerts ? '⚠️ لديك ' + s.ownerAlerts + ' تنبيه نشاط غير معتاد. اضغط «عرض».' : 'لا تنبيهات. كل عملية تجريها تُسجَّل هنا.'}</p>`);
+    },
     _renderAgentsTab(s) {
       const stl = { active: ['معتمد', 'eco-pos'], pending: ['بانتظار الاعتماد', ''], off: ['موقوف', 'eco-neg'] };
-      const rows = (s.ownerAgents || []).map((a) => `<div class="eco-addon-row"><div class="grow"><strong>${E(a.name)}</strong> <span class="badge ${stl[a.st] ? stl[a.st][1] : ''}">${E(stl[a.st] ? stl[a.st][0] : a.st)}</span><div class="muted sm" dir="auto">${E((a.lv || []).filter(Boolean).join(' › ') || 'بلا عنوان')} · <span dir="ltr">${E(a.phone)}</span>${a.uid ? ' · محفظة #' + Number(a.uid) : ''}${a.note ? ' · ' + E(a.note) : ''}</div></div>`
+      const rows = (s.ownerAgents || []).map((a) => `<div class="eco-addon-row"><div class="grow"><strong>${E(a.name)}</strong>${a.vf ? ' <span class="badge eco-pos">✅ موثوق</span>' : ''} <span class="badge ${stl[a.st] ? stl[a.st][1] : ''}">${E(stl[a.st] ? stl[a.st][0] : a.st)}</span><div class="muted sm" dir="auto">${E((a.lv || []).filter(Boolean).join(' › ') || 'بلا عنوان')} · <span dir="ltr">${E(a.phone)}</span>${a.uid ? ' · محفظة #' + Number(a.uid) : ''}${a.note ? ' · ' + E(a.note) : ''}</div></div>`
         + (a.st === 'active' ? `<button type="button" class="${BTN_SM}" data-eco="agent-st" data-id="${Number(a.id)}" data-st="off">⏸ إيقاف</button>` : `<button type="button" class="${BTN_SM} btn-primary" data-eco="agent-st" data-id="${Number(a.id)}" data-st="active">✅ اعتماد</button>`)
-        + `<button type="button" class="${BTN_SM}" data-eco="agent-edit" data-id="${Number(a.id)}">✏️</button><button type="button" class="${BTN_SM}" data-eco="agent-del" data-id="${Number(a.id)}" aria-label="حذف">🗑</button></div>`).join('');
+        + `<button type="button" class="${BTN_SM}" data-eco="agent-vf" data-id="${Number(a.id)}" data-vf="${a.vf ? 0 : 1}" title="شارة موثوق">${a.vf ? '🏅 إلغاء التوثيق' : '🏅 توثيق'}</button><button type="button" class="${BTN_SM}" data-eco="agent-edit" data-id="${Number(a.id)}">✏️</button><button type="button" class="${BTN_SM}" data-eco="agent-del" data-id="${Number(a.id)}" aria-label="حذف">🗑</button></div>`).join('');
       return '<div class="ctl-card"><div class="eco-card-hd"><strong>🎁 عروض الكميات (مجاني عند الشراء بالجملة)</strong></div>'
         + '<p class="muted sm">سطر لكل قاعدة بصيغة «عدد الكروت:المجاني». مثال «10:1» يعني: من يشتري 10 كروت يحصل على كرت إضافي مجاناً. تظهر للعميل في نافذة الشراء.</p>'
         + `<textarea id="eco-bulk-inp" class="field" rows="3" dir="ltr" placeholder="10:1&#10;50:8">${E((s.bulkRules || []).map((r) => r.min + ':' + r.free).join('\n'))}</textarea>`
@@ -1036,7 +1061,7 @@
         const next = path.length < levels.length ? [...new Map(inPath.filter((a) => a.lv[path.length]).map((a) => [a.lv[path.length], 0])).keys()] : [];
         const crumbs = path.map((p, i) => `<button type="button" class="btn btn-sm" data-g="up" data-i="${i}">${E(levels[i])}: ${E(p)} ✕</button>`).join(' ');
         const chips = next.map((n) => `<button type="button" class="btn btn-sm btn-primary" data-g="pick" data-v="${E(n)}">${E(n)} (${inPath.filter((a) => a.lv[path.length] === n).length})</button>`).join(' ');
-        const cards = inPath.slice(0, 60).map((a) => `<div class="eco-vrow"><div><strong>${E(a.name)}</strong><div class="muted sm" dir="auto">${E(a.lv.filter(Boolean).join(' › '))}${a.note ? ' · ' + E(a.note) : ''}${a.w ? ' · محفظة #' + Number(a.w) : ''}</div></div><div class="eco-vact"><a class="btn btn-sm btn-primary" href="tel:${E(a.phone.replace(/[^\d+]/g, ''))}">📞 اتصال</a>${a.w ? `<button type="button" class="btn btn-sm" data-g="xfer" data-w="${Number(a.w)}">💸 حوّل له</button>` : ''}<button type="button" class="btn btn-sm" data-g="cp" data-v="${E(a.phone)}">📋</button></div></div>`).join('');
+        const cards = inPath.slice(0, 60).map((a) => `<div class="eco-vrow"><div><strong>${E(a.name)}</strong>${a.vf ? ' <span class="badge eco-pos" title="وكيل موثّق من المالك">✅ موثوق</span>' : ''}<div class="muted sm" dir="auto">${E(a.lv.filter(Boolean).join(' › '))}${a.note ? ' · ' + E(a.note) : ''}${a.w ? ' · محفظة #' + Number(a.w) : ''}</div></div><div class="eco-vact"><a class="btn btn-sm btn-primary" href="tel:${E(a.phone.replace(/[^\d+]/g, ''))}">📞 اتصال</a>${a.w ? `<button type="button" class="btn btn-sm" data-g="xfer" data-w="${Number(a.w)}">💸 حوّل له</button>` : ''}<button type="button" class="btn btn-sm" data-g="cp" data-v="${E(a.phone)}">📋</button></div></div>`).join('');
         box.innerHTML = `<h3>🏪 الوكلاء ونقاط البيع</h3><p class="muted sm">اشترِ كروت الشحن من أقرب وكيل لك. اختر منطقتك خطوة خطوة أو ابحث.</p>
           <input type="search" class="field" id="eco-ag-q" placeholder="ابحث بالاسم أو المنطقة…" value="${E(q)}" aria-label="بحث في الوكلاء">
           ${crumbs ? '<div class="eco-vact eco-mb">' + crumbs + '</div>' : ''}${next.length ? `<p class="muted sm">${E(levels[path.length])}:</p><div class="eco-vact eco-mb">${chips}</div>` : ''}
@@ -1138,6 +1163,7 @@
         ['store', '🛒 المتجر والاشتراكات'],
         ['ads', '📣 الإعلانات والاستهداف'],
         ['agents', '🏪 الوكلاء والعروض'],
+        ['sec', '🛡️ الحماية والتدقيق' + (s.ownerAlerts ? ' (' + s.ownerAlerts + ')' : '')],
         ['money', '🏦 الدفع والسحب والحسابات']
       ];
       const RENDERERS = {
@@ -1146,6 +1172,7 @@
         store: () => this._renderStoreTab(s),
         ads: () => this._renderAdsTab(s),
         agents: () => this._renderAgentsTab(s),
+        sec: () => this._renderSecTab(s),
         money: () => this._renderMoneyTab(s)
       };
       const bodyHtml = (RENDERERS[sub] || RENDERERS.money)();
@@ -1413,6 +1440,20 @@
           this.pushCfg(); await this._afterCfg('✅ حُفظت العروض والمستويات');
         },
         'agent-st': async (ds) => { const r = await this._owner('/agents/' + Number(ds.id), 'POST', { st: ds.st }); if (!r.ok) return UI.toast(r.error, 'warn'); await this._syncOwner(); this.refreshHosts(); UI.toast(ds.st === 'active' ? 'تم اعتماد الوكيل' : 'تم إيقاف الوكيل', 'success'); },
+        'agent-vf': async (ds) => { const r = await this._owner('/agents/' + Number(ds.id), 'POST', { vf: Number(ds.vf) }); if (!r.ok) return UI.toast(r.error, 'warn'); await this._syncOwner(); this.refreshHosts(); UI.toast(Number(ds.vf) ? 'مُنحت شارة «موثوق»' : 'أُلغيت الشارة', 'success'); },
+        'sec-save': async (_ds, _tgt, host) => {
+          const n = (id) => +String((host.querySelector(id) || {}).value || '').replace(/[\u0660-\u0669]/g, (d) => d.charCodeAt(0) & 15);
+          const mx = n('#eco-xmax'), dy = n('#eco-xday'); if (!(mx >= 1) || !(dy >= mx)) return UI.toast('الحد اليومي يجب ألا يقل عن حد العملية الواحدة', 'warn');
+          this.st.xferMax = mx; this.st.xferDaily = dy; this.pushCfg(); await this._afterCfg('✅ حُفظت حدود التحويل');
+        },
+        'bak-now': async () => { const r = await this._owner('/backups', 'POST', {}); if (!r.ok) return UI.toast(r.error || 'تعذّر حفظ النسخة', 'error'); await this._syncOwner(); this.refreshHosts(); UI.toast('✅ حُفظت نسخة على الخادم', 'success'); },
+        'bak-get': async (ds) => { const r = await this._owner('/backups/' + Number(ds.id)); if (!r.ok) return UI.toast(r.error || 'تعذّر التنزيل', 'error'); delete r.ok; if (window.Admin && Admin.download) Admin.download('alaisai_eco_server_backup_' + new Date(r.ts || Date.now()).toISOString().slice(0, 10) + '.json', JSON.stringify(r, null, 2)); UI.toast('⬇️ نُزّلت النسخة', 'success'); },
+        'audit-toggle': () => { this.st.showAudit = !this.st.showAudit; this.refreshHosts(); },
+        'owner-backup': async (ds, _t, host) => {
+          const r = await this._owner('/export'); if (!r.ok) return UI.toast(r.error || 'تعذّر إنشاء النسخة', 'error');
+          const day = new Date().toISOString().slice(0, 10); delete r.ok;
+          if (window.Admin && Admin.download) Admin.download('alaisai_eco_backup_' + day + '.json', JSON.stringify(r, null, 2)); UI.toast('✅ نُزّلت النسخة الاحتياطية للحسابات', 'success');
+        },
         'agent-edit': (ds) => this._agentDialog(Number(ds.id) || 0),
         'agent-del': async (ds) => { if (!(await UI.confirm('حذف هذا الوكيل نهائياً؟'))) return; const r = await this._owner('/agents/' + Number(ds.id), 'POST', { del: true }); if (!r.ok) return UI.toast(r.error, 'warn'); await this._syncOwner(); this.refreshHosts(); },
         'xfer-open': () => this.openTransfer(),
@@ -1614,7 +1655,7 @@
         if (!fn) return;
         if (b.dataset.busy) return;
         const r = fn(b.dataset, host._ecoTarget || '', host);
-        if (r && typeof r.then === 'function' && /(-del|^comm-save|^comm-zero|^gen-batch|^owner-search|^owner-ledger)$/.test(b.dataset.eco)) UI.busy(b, 'جارٍ الحفظ… بانتظار الخادم', () => r);
+        if (r && typeof r.then === 'function' && /(-del|^comm-save|^comm-zero|^gen-batch|^owner-search|^owner-ledger|^sec-save|^owner-backup|^bak-now|^bak-get|^agent-vf|^agent-st)$/.test(b.dataset.eco)) UI.busy(b, 'جارٍ الحفظ… بانتظار الخادم', () => r);
       });
     }
   };

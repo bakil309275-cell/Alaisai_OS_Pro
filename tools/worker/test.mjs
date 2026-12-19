@@ -733,7 +733,7 @@ await t('المالية: تحويل نقاط لمحفظة صديق، وفحص ح
   assert.equal((await call('/v1/eco/lookup?id=' + ecoUidB, { auth: TA })).s, 200);
   assert.equal((await call('/v1/eco/transfer', { method: 'POST', auth: TA, body: { to: ecoUidA, amount: 1 } })).s, 400, 'لا تحويل لنفسك');
   assert.equal((await call('/v1/eco/transfer', { method: 'POST', auth: TA, body: { to: ecoUidB, amount: 0.01 } })).s, 400, 'حد أدنى');
-  assert.equal((await call('/v1/eco/transfer', { method: 'POST', auth: TA, body: { to: ecoUidB, amount: 1000 } })).s, 402, 'رصيد غير كافٍ');
+  assert.equal((await call('/v1/eco/transfer', { method: 'POST', auth: TA, body: { to: ecoUidB, amount: 100 } })).s, 402, 'رصيد غير كافٍ');
   const r = await call('/v1/eco/transfer', { method: 'POST', auth: TA, body: { to: ecoUidB, amount: 2.5 } }); assert.equal(r.s, 200);
   assert.equal(Math.round(((await wal(TA)).bal - a0) * 100), -250); assert.equal(Math.round(((await wal(TB)).bal - b0) * 100), 250);
   assert.equal(sumAll() + Number(sql.prepare("SELECT COALESCE(SUM(amt),0) s FROM eco_pay WHERE st='paid'").get().s), minted(), 'التحويل لا يخلق نقاطاً');
@@ -747,6 +747,36 @@ await t('المالية: تحويل نقاط لمحفظة صديق، وفحص ح
   assert.equal((await call('/v1/admin/subreq', { auth: env.OWNER_KEY })).j.items.find((x) => x.id === rq.j.id).qty, 7);
   await call('/v1/admin/subreq/' + rq.j.id, { method: 'POST', auth: env.OWNER_KEY, body: { del: true } });
   assert.equal((await call('/v1/sub/mine?id=' + rq.j.id + '&rk=' + rq.j.rk)).s, 404, 'طلب محذوف يعيد 404');
+});
+await t('الحماية: حدود التحويل، تنبيهات النشاط غير المعتاد، سجل التدقيق، التوثيق، والنسخة الاحتياطية', async () => {
+  const cfg = (await call('/v1/eco/config')).j; assert.equal(cfg.xferMax, 100); assert.equal(cfg.xferDaily, 200);
+  await call('/v1/eco/owner/adjust', { method: 'POST', auth: OK, body: { uid: ecoUidA, amt: 50, to: 'bal', note: 'حماية' } });
+  await call('/v1/eco/owner/config', { method: 'PUT', auth: OK, body: Object.assign({}, cfg, { xferMax: 5, xferDaily: 8 }) });
+  const x = (amount) => call('/v1/eco/transfer', { method: 'POST', auth: TA, body: { to: ecoUidB, amount } });
+  assert.equal((await x(6)).s, 400, 'فوق حد العملية الواحدة');
+  assert.equal((await x(4.5)).s, 200, 'تحويل كبير يمرّ لكن يُنبَّه عليه');
+  assert.equal((await x(4)).s, 429, 'تجاوز الحد اليومي');
+  const al = (await call('/v1/eco/owner/audit?kind=alert', { auth: OK })).j; assert.ok(al.alerts >= 1 && /تحويل كبير/.test(al.items[0].detail), 'تنبيه تحويل كبير');
+  assert.equal((await call('/v1/eco/owner/audit', { auth: TA })).s, 401);
+  const au = (await call('/v1/eco/owner/audit?kind=owner', { auth: OK })).j.items; assert.ok(au.some((r) => /تعديل إعدادات/.test(r.detail)) && au.some((r) => /تعديل رصيد/.test(r.detail)), 'عمليات المالك مسجّلة');
+  assert.ok(!JSON.stringify(au).includes(OK), 'لا أسرار في السجل');
+  const ex = await call('/v1/eco/owner/export', { auth: OK }); assert.equal(ex.s, 200); assert.ok(Array.isArray(ex.j.ledger) && Array.isArray(ex.j.wallets) && !JSON.stringify(ex.j).includes('pin_h'), 'نسخة احتياطية دون أرقام الكروت');
+  assert.equal((await call('/v1/eco/owner/export', { auth: TA })).s, 401);
+  // النسخ الاحتياطية: يدوية + cron، آخر 7 فقط، ولا أرقام كروت
+  assert.equal((await call('/v1/eco/owner/backups', { method: 'POST', auth: TA })).s, 401);
+  assert.equal((await call('/v1/eco/owner/backups', { method: 'POST', auth: OK })).s, 200, 'نسخة يدوية');
+  for (let i = 0; i < 8; i++) await W.scheduled({}, env, { waitUntil: (pr) => pr.then?.(() => 0) });
+  await new Promise((r) => setTimeout(r, 300));
+  const bl = (await call('/v1/eco/owner/backups', { auth: OK })).j.items; assert.ok(bl.length >= 1 && bl.length <= 7, 'الاحتفاظ بآخر 7 نسخ فقط'); assert.ok(bl.some((b) => b.kind === 'cron'), 'نسخة cron');
+  const bk = await call('/v1/eco/owner/backups/' + bl[0].id, { auth: OK }); assert.equal(bk.s, 200); assert.ok(Array.isArray(bk.j.wallets) && !JSON.stringify(bk.j).includes('pin_h'), 'محتوى النسخة سليم ودون أرقام الكروت');
+  assert.equal((await call('/v1/eco/owner/backups/999999', { auth: OK })).s, 404);
+  await call('/v1/eco/owner/agents', { method: 'POST', auth: OK, body: { name: 'وكيل موثق', phone: '700000009', st: 'active' } });
+  const ag = (await call('/v1/eco/owner/agents', { auth: OK })).j.items.find((r) => r.name === 'وكيل موثق');
+  assert.equal((await call('/v1/eco/agents')).j.items.find((r) => r.name === 'وكيل موثق').vf, 0);
+  assert.equal((await call('/v1/eco/owner/agents/' + ag.id, { method: 'POST', auth: OK, body: { vf: 1 } })).s, 200);
+  assert.equal((await call('/v1/eco/agents')).j.items.find((r) => r.name === 'وكيل موثق').vf, 1, 'شارة موثوق');
+  await call('/v1/eco/owner/agents/' + ag.id, { method: 'POST', auth: OK, body: { del: true } });
+  await call('/v1/eco/owner/config', { method: 'PUT', auth: OK, body: cfg });
 });
 await t('الوكلاء: طلب اعتماد ثم تفعيل المالك، دليل عام بمستويات يحددها المالك، وقواعد المجاني بالكميات', async () => {
   const cfg = (await call('/v1/eco/config')).j;
