@@ -21,6 +21,7 @@ with sync_playwright() as p:
       Control.fetchApi = async (path) => path === '/v1/eco/config' ? R(cfg) : path === '/v1/eco/ads' ? R({ items: [] }) : { r: { ok: false, status: 404, json: async () => ({}) } };
       Control.call = async (path, o) => {
         if (path === '/v1/sub/request') { window.__sent.push(o.body); return { ok: true, id: 7, rk: 'rk-abcdefghij' }; }
+        if (path === '/v1/sub/ack') { window.__acks = (window.__acks || 0) + 1; return { ok: true }; }
         if (path.startsWith('/v1/sub/mine')) return window.__mine;
         return null;
       };
@@ -45,7 +46,7 @@ with sync_playwright() as p:
     ok(pg.evaluate('(Control.st.rq || []).length') == 1, 'الطلب يُتابَع كطلبات الاشتراك')
     pg.evaluate("window.__mine = { status: 'approved', code: '123456789,223456789,323456789', kind: 'buy', item: 'pkg:cp-2', addon: '' }; window.__sync = Control.syncCodes(); 0"); pg.wait_for_selector('.dialog-overlay'); pg.wait_for_timeout(300)
     ok(pg.evaluate('Commerce.st.vault.length') == 3 and not pg.evaluate('window.__redeemed'), 'الكروت تُحفظ في «مشترياتي» ولا تُشحن تلقائياً (خيار العميل)')
-    ok(pg.evaluate('(Control.st.rq || []).length') == 0, 'يُزال الطلب من المتابعة بعد التسليم')
+    ok(pg.evaluate('(Control.st.rq || []).length') == 0 and pg.evaluate('window.__acks') == 1, 'يُرسَل إقرار الاستلام ثم يُزال الطلب من المتابعة')
     pg.locator('.dialog-overlay .btn-primary, .dialog-overlay [data-act=ok]').first.click(); pg.wait_for_selector('.eco-vault')
     ok('223456789' in pg.locator('.eco-vault').inner_text(), 'نافذة مشترياتي تعرض أرقام الكروت')
     pg.locator('.eco-vault [data-v=use]').first.click(); pg.wait_for_timeout(300)

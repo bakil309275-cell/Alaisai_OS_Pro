@@ -1621,9 +1621,12 @@ async function platform(req, env, p, u, c) {
   if (p === '/v1/sub/mine' && m === 'GET') {
     const id = +u.searchParams.get('id'), rk = u.searchParams.get('rk') || ''; if (!(id > 0) || !/^[\w-]{10,40}$/.test(rk)) return J({ error: 'bad' }, 400);
     const r = await one(env, 'SELECT id, status, code, note, addon, plan, kind, item, qty FROM subreq WHERE id = ? AND rk = ?', id, rk); if (!r) return J({ error: 'gone' }, 404);
-    // رمز كرت الشحن يُسلَّم لصاحب الطلب مرة واحدة ثم يُمسح من الخادم
-    if (r.kind === 'buy' && r.status === 'approved' && r.code && /^pkg:/.test(r.item || '')) await q(env, "UPDATE subreq SET code = '' WHERE id = ?", id).run();
     return J(r);
+  }
+  // إقرار الاستلام: رموز كروت الشحن لا تُمسح من الخادم إلا بعد أن يؤكد جهاز صاحب الطلب أنه حفظها (فلا تضيع إن انقطع الاتصال أو أُغلق التطبيق)
+  if (p === '/v1/sub/ack' && m === 'POST') {
+    const b = await body(req, 300), id = Math.floor(+(b && b.id)), rk = String((b && b.rk) || ''); if (!(id > 0) || !/^[\w-]{10,40}$/.test(rk)) return J({ error: 'bad' }, 400);
+    await q(env, "UPDATE subreq SET code = '' WHERE id = ? AND rk = ? AND kind = 'buy' AND item LIKE 'pkg:%' AND status = 'approved'", id, rk).run(); return J({ ok: true });
   }
   // ----- أدوات المالك -----
   if (p.indexOf('/v1/admin/') === 0) {

@@ -380,7 +380,7 @@
         if (!r.status || r.status === 'new') { res.pending++; continue; }
         res.done++;
         if (r.kind === 'buy' && /^pkg:/.test(r.item || '')) {
-          if (r.status === 'approved' && r.code) { this.alert('🎟 وصلتك كروت الشحن', 'قبل المالك طلبك'); await this.deliverCards(r.code, r.item); }
+          if (r.status === 'approved' && r.code) { this.alert('🎟 وصلتك كروت الشحن', 'قبل المالك طلبك'); await this.deliverCards(r.code, r.item); const ack = await this.call('/v1/sub/ack', { method: 'POST', body: { id: q.id, rk: q.rk } }); if (!(ack && ack.ok)) { res.failed++; res.done--; continue; } }
           else if (r.status === 'rejected') this.alert('رُفض طلبك', r.note || 'لم يقبل المالك الطلب', 'warn');
         } else if (r.status === 'approved' && r.code && (await this.verifyCode(r.code, q.addon)).ok) { this.st.subs[q.addon] = r.code; this.alert('✅ فُعّل اشتراكك', q.addon === '*' ? 'كل الإضافات' : q.addon); }
         else if (r.status === 'rejected') this.alert('رُفض طلب اشتراك ' + q.addon, r.note || '', 'warn');

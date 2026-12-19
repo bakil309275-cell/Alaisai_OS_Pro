@@ -102,7 +102,11 @@ await t('طلب شراء عبر جهة الدفع: يصل للمالك بالج�
   assert.equal(l.kind, 'buy'); assert.equal(l.pm, 'الكريمي'); assert.equal(l.item, 'pkg:cp-2'); assert.equal(l.itemname, 'باقة التوفير');
   assert.equal((await call('/v1/admin/subreq/' + r.j.id, { method: 'POST', auth: env.OWNER_KEY, body: { status: 'approved', code: '123456789' } })).s, 200);
   assert.equal((await call('/v1/sub/mine?id=' + r.j.id + '&rk=' + r.j.rk)).j.code, '123456789');
-  assert.equal((await call('/v1/sub/mine?id=' + r.j.id + '&rk=' + r.j.rk)).j.code, '');
+  assert.equal((await call('/v1/sub/mine?id=' + r.j.id + '&rk=' + r.j.rk)).j.code, '123456789', 'لا يُمسح قبل الإقرار');
+  assert.equal((await call('/v1/sub/ack', { method: 'POST', body: { id: r.j.id, rk: 'wrong-key-123' } })).s, 200);
+  assert.equal((await call('/v1/sub/mine?id=' + r.j.id + '&rk=' + r.j.rk)).j.code, '123456789', 'مفتاح خاطئ لا يمسح');
+  assert.equal((await call('/v1/sub/ack', { method: 'POST', body: { id: r.j.id, rk: r.j.rk } })).s, 200);
+  assert.equal((await call('/v1/sub/mine?id=' + r.j.id + '&rk=' + r.j.rk)).j.code, '', 'بعد الإقرار يُمسح');
 });
 
 await t('المساعد يجيب بالأسعار وجهات الدفع الحالية من إعدادات المالك دون ملفات يدوية', async () => {

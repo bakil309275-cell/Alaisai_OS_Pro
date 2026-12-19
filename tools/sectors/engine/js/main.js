@@ -90,7 +90,7 @@ const A = {
   newInq: () => inqForm(), viewInq: (d) => viewInq(byId(DB.inquiries, d.id)),
   editMe, logo: setLogo, addC: (d) => contactForm(d.k), editC: (d) => contactForm(d.k, +d.i),
   splashPick, splashTest: () => showSplash(true), splashDel: async () => { await Alaisai.remove('splash'); DB.profile.splash.on = false; persist(); render(); toast('أُزيلت الصورة'); },
-  exportCatalog, shareMe: () => shareText(cardText(), DB.profile.name), export: exportBackup, import: importBackup, lockSet,
+  exportCatalog, shareMe: () => shareText(cardText(), DB.profile.name), export: exportBackup, finShare: () => shareText(finText(), 'التقرير المالي'), finPrint: () => printMatrix('التقرير المالي', [['البند', 'القيمة']].concat(finRows())), import: importBackup, lockSet,
 };
 document.addEventListener('click', async (e) => { const b = e.target.closest('[data-act]'); if (!b || e.target.closest('#sheet-root')) return; const a = A[b.dataset.act]; if (a) { e.preventDefault(); try { await a(b.dataset); } catch (err) { toast(err?.message || 'تعذّر تنفيذ الإجراء'); } } });
 document.addEventListener('input', (e) => {

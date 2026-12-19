@@ -197,6 +197,11 @@ const CFG = {
   "إعلان",
   "منتج جديد"
  ],
+ "fin": {
+  "list": "purchases",
+  "amount": "amount",
+  "paid": "paid"
+ },
  "searchHint": "ابحث عن صنف أو خدمة أو عميل أو مورّد…",
  "terms": {
   "active": "أكثر العملاء تعاملاً"
