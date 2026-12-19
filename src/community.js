@@ -471,7 +471,7 @@
     mineView(b) {
       const aid = Control.st.aid, subs = Object.entries(Control.st.subs || {}), pay = (Control.ch && Control.ch.pay) || [], rq = Control.st.rq || [];
       b.innerHTML = '<div id="comm-eco-sub"></div>'
-        + `<div class="ctl-card ctl-acct"><header><strong>🔑 حسابي واشتراكاتي</strong></header><p class="ctl-aid"><span class="muted sm">المعرّف</span> <code dir="ltr">${E(aid)}</code> <button class="btn btn-sm" data-c="copyaid">📋 نسخ</button></p>`
+        + `<div class="ctl-card ctl-acct"><header><strong>🔑 حسابي واشتراكاتي</strong></header>${window.Commerce && Commerce.st.walletId ? `<p class="ctl-aid"><span class="muted sm">رقم محفظتي</span> <code dir="ltr">#${Number(Commerce.st.walletId)}</code> <button class="btn btn-sm" data-c="widcopy">📋</button></p>` : ''}<p class="ctl-aid"><span class="muted sm">المعرّف</span> <code dir="ltr">${E(aid)}</code> <button class="btn btn-sm" data-c="copyaid">📋 نسخ</button></p>`
         + '<div class="comm-bar"><button class="btn btn-primary" data-c="subreq">📨 طلب اشتراك</button><button class="btn" data-c="entercode">🔑 إدخال رمز</button>' + (rq.length ? `<button class="btn" data-c="syncq">🔄 تحقق من الطلبات (${rq.length})</button>` : '') + '</div>'
         + `<p class="muted sm">رمز الاشتراك الذي يرسله لك المالك مربوط بهذا المعرّف فلا يعمل عند غيرك.${rq.length ? ' طلباتك المعلّقة تُفعَّل تلقائياً عند قبول المالك.' : ''}</p></div>`
         + Control.priceCard(null, true)
@@ -1120,6 +1120,7 @@
         if (!r.ok) return UI.toast(r.why, 'error'); Control.st.subs[id] = v.code.trim(); await Control.saveSt(); Control.badge(); UI.toast('✅ تم التفعيل', 'success'); return this.render();
       }
       if (a === 'gopen') { this.gcat = ds.v; this.gview = 'new'; return this.go('guard'); }
+      if (a === 'widcopy') return navigator.clipboard.writeText(String(Commerce.st.walletId)).then(() => UI.toast('تم نسخ رقم محفظتك', 'success'), () => UI.toast('تعذّر النسخ', 'error'));
       if (a === 'toggleusers') { this._showUsers = !this._showUsers; return this.render(); }
       if (a === 'rep') { const h = this.sheet && this.sheet.querySelector('#own-reports'); if (h) h.scrollIntoView({ block: 'start' }); else UI.toast('لا بلاغات حالياً ✅', 'info'); return; }
       if (a === 'subs') {

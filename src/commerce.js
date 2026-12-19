@@ -18,6 +18,7 @@
   const FREE_PLAN = { id: 'sub-free', name: FREE_NAME, price: 0, badge: 'مفعلة حالياً', tone: 'ok', features: ['تصفح المنصة والمجموعات والنشر الفوري', 'إمكانية ربح هدايا عبر مشاهدة الإعلانات'] };
 
   const DEFAULT_STATE = () => ({
+    walletId: 0,
     agentLevels: ['الدولة', 'المحافظة', 'المديرية', 'العزلة', 'الشارع'],
     bulkRules: [],
     ownerAgents: [],
@@ -346,6 +347,7 @@
     applyMe(me) {
       const s = this.st;
       this._me = me;
+      s.walletId = Number(me.uid) || s.walletId || 0;
       s.signedIn = true;
       s.userBalance = Number(me.bal) || 0;
       s.userEarn = Number(me.earn) || 0;
@@ -364,7 +366,7 @@
           const cfg = await this._public('/config'); if (cfg) this.applyCfg(cfg);
           const ads = await this._public('/ads'); if (ads && Array.isArray(ads.items)) this.st.activeAds = ads.items.map((a) => ({ id: 'ad-' + a.id, business: a.business, text: a.text, region: a.region, views: a.views, pkgPrice: 0 }));
           const me = await this._user('/me');
-          if (me.ok) this.applyMe(me); else if (me.status === 401) { this.st.signedIn = false; this.st.userBalance = 0; this.st.userEarn = 0; this._me = null; this.applyOwned(); }
+          if (me.ok) this.applyMe(me); else if (me.status === 401) { this.st.signedIn = false; this.st.userBalance = 0; this.st.userEarn = 0; this._me = null; this.st.walletId = 0; this.applyOwned(); }
           if (await Control.ownerKeyApi()) await this._syncOwner();
         } catch (_) { /* تبقى آخر حالة معروفة */ }
         const after = JSON.stringify([this.st.userBalance, this.st.userEarn, this.st.giftsCatalog, this.st.addonsCatalog, this.st.activeAds, this.st.generatedVoucherCards, this.st.ownerSummary, this.st.ownerPayouts, this.st.myPayouts, this.st.vipChannels, this.st.rewardedAds, this.st.paymentMethods, this.st.userGiftInventory]);
@@ -442,13 +444,14 @@
       });
     },
     /** تحويل نقاط لصديق برقم محفظته (رقم الحساب العام) فيصله فوراً */
-    openTransfer() {
-      const my = this._me && this._me.uid;
+    openTransfer(prefill) {
+      const my = this.st.walletId || (this._me && this._me.uid);
+      if (!this.st.signedIn) return UI.toast('سجّل دخولك أولاً من تبويب «حسابي» لتحوّل نقاطاً', 'warn', 5000);
       const root = document.getElementById('dialog-root'); if (!root) return;
       const ov = document.createElement('div'); ov.className = 'dialog-overlay';
       ov.innerHTML = `<form class="dialog" role="dialog" aria-modal="true" aria-label="تحويل نقاط"><h3>💸 تحويل نقاط لصديق</h3>
         <p class="muted sm">رصيدك: <b dir="ltr">${this.st.userBalance.toFixed(2)}$</b> (${this.getPoints().toLocaleString('en-US')} نقطة).${my ? ' رقم محفظتك لتعطيه لأصدقائك: <b dir="ltr">#' + E(my) + '</b> <button type="button" class="btn btn-sm" data-t="cp">📋</button>' : ''}</p>
-        <label class="lbl" for="xf-to">رقم محفظة الصديق</label><input class="field" id="xf-to" name="to" dir="ltr" inputmode="numeric" maxlength="12" placeholder="مثال: 1234">
+        <label class="lbl" for="xf-to">رقم محفظة الصديق</label><input class="field" id="xf-to" name="to" dir="ltr" inputmode="numeric" maxlength="12" placeholder="مثال: 1234" value="${prefill ? Number(prefill) : ''}">
         <label class="lbl" for="xf-amt">المبلغ بالدولار (كل 1$ = 100 نقطة)</label><input class="field" id="xf-amt" name="amt" dir="ltr" inputmode="decimal" maxlength="8" placeholder="مثال: 2.50">
         <div class="dialog-actions"><button type="button" class="btn btn-primary" data-t="go">💸 تحويل</button><button type="button" class="btn" data-t="x">إغلاق</button></div></form>`;
       root.appendChild(ov); const f = ov.querySelector('form').elements;
@@ -870,6 +873,7 @@
         + '<div class="ctl-card eco-wallet-card">'
         + `<div class="eco-card-hd"><strong>💰 محفظتي والنقاط</strong><strong class="eco-money" dir="ltr">${s.userBalance.toFixed(2)}$</strong></div>`
         + `<p class="muted sm">الرصيد المتاح: <b>${E(this.getPoints().toLocaleString('en-US'))} نقطة</b> (كل 1$ = 100 نقطة) · يُستخدم لشحن الباقات والهدايا والترويج والإضافات.</p>`
+        + (s.walletId ? `<div class="eco-wid"><span>🆔 رقم محفظتك (أعطه لمن يريد تحويل نقاط لك):</span> <b dir="ltr">#${Number(s.walletId)}</b> <button type="button" class="btn btn-sm" data-eco="wid-copy">📋 نسخ</button><button type="button" class="btn btn-sm" data-eco="wid-share">📤 مشاركة</button></div>` : '')
         + `<div class="comm-bar"><button type="button" class="btn btn-sm btn-primary" data-eco="vault-open">🎟 مشترياتي (${(s.vault || []).filter((v) => v.st === 'ok').length})</button><button type="button" class="btn btn-sm" data-eco="xfer-open">💸 تحويل نقاط لصديق</button><button type="button" class="btn btn-sm" data-eco="agents-open">🏪 الوكلاء ونقاط البيع</button></div>`
         + this._myLedgerHtml(s)
         + '</div>'
@@ -1032,7 +1036,7 @@
         const next = path.length < levels.length ? [...new Map(inPath.filter((a) => a.lv[path.length]).map((a) => [a.lv[path.length], 0])).keys()] : [];
         const crumbs = path.map((p, i) => `<button type="button" class="btn btn-sm" data-g="up" data-i="${i}">${E(levels[i])}: ${E(p)} ✕</button>`).join(' ');
         const chips = next.map((n) => `<button type="button" class="btn btn-sm btn-primary" data-g="pick" data-v="${E(n)}">${E(n)} (${inPath.filter((a) => a.lv[path.length] === n).length})</button>`).join(' ');
-        const cards = inPath.slice(0, 60).map((a) => `<div class="eco-vrow"><div><strong>${E(a.name)}</strong><div class="muted sm" dir="auto">${E(a.lv.filter(Boolean).join(' › '))}${a.note ? ' · ' + E(a.note) : ''}</div></div><div class="eco-vact"><a class="btn btn-sm btn-primary" href="tel:${E(a.phone.replace(/[^\d+]/g, ''))}">📞 اتصال</a><button type="button" class="btn btn-sm" data-g="cp" data-v="${E(a.phone)}">📋</button></div></div>`).join('');
+        const cards = inPath.slice(0, 60).map((a) => `<div class="eco-vrow"><div><strong>${E(a.name)}</strong><div class="muted sm" dir="auto">${E(a.lv.filter(Boolean).join(' › '))}${a.note ? ' · ' + E(a.note) : ''}${a.w ? ' · محفظة #' + Number(a.w) : ''}</div></div><div class="eco-vact"><a class="btn btn-sm btn-primary" href="tel:${E(a.phone.replace(/[^\d+]/g, ''))}">📞 اتصال</a>${a.w ? `<button type="button" class="btn btn-sm" data-g="xfer" data-w="${Number(a.w)}">💸 حوّل له</button>` : ''}<button type="button" class="btn btn-sm" data-g="cp" data-v="${E(a.phone)}">📋</button></div></div>`).join('');
         box.innerHTML = `<h3>🏪 الوكلاء ونقاط البيع</h3><p class="muted sm">اشترِ كروت الشحن من أقرب وكيل لك. اختر منطقتك خطوة خطوة أو ابحث.</p>
           <input type="search" class="field" id="eco-ag-q" placeholder="ابحث بالاسم أو المنطقة…" value="${E(q)}" aria-label="بحث في الوكلاء">
           ${crumbs ? '<div class="eco-vact eco-mb">' + crumbs + '</div>' : ''}${next.length ? `<p class="muted sm">${E(levels[path.length])}:</p><div class="eco-vact eco-mb">${chips}</div>` : ''}
@@ -1047,6 +1051,7 @@
         if (a === 'pick') { path.push(b.dataset.v); return draw(); }
         if (a === 'up') { path = path.slice(0, +b.dataset.i); return draw(); }
         if (a === 'cp') return navigator.clipboard.writeText(b.dataset.v).then(() => UI.toast('تم نسخ الرقم', 'success'), () => {});
+        if (a === 'xfer') { ov.remove(); return this.openTransfer(+b.dataset.w); }
         if (a === 'apply') { ov.remove(); this.openAgentApply(); }
       });
     },
@@ -1397,6 +1402,8 @@
         'sel-pm': async (ds) => { this.st.selectedPayMethodId = ds.id; await this.save(); this.refreshHosts(); Control.buyRequest(ds.id); },
         'vault-open': () => this.openVault(),
         'agents-open': () => this.openAgents(),
+        'wid-copy': () => navigator.clipboard.writeText(String(this.st.walletId)).then(() => UI.toast('تم نسخ رقم محفظتك', 'success'), () => UI.toast('تعذّر النسخ', 'error')),
+        'wid-share': async () => { const t = 'رقم محفظتي في العيسائي برو: ' + this.st.walletId + ' — حوّل لي نقاطاً من «محفظتي ← تحويل نقاط لصديق».'; if (navigator.share) { try { await navigator.share({ text: t }); } catch (_) { /* أُلغي */ } } else navigator.clipboard.writeText(t).then(() => UI.toast('نُسخت رسالة المشاركة', 'success'), () => {}); },
         'agents-save': async (_ds, _tgt, host) => {
           const g = (id) => { const e = host.querySelector(id); return e ? e.value : ''; };
           const rules = g('#eco-bulk-inp').split(/\n/).map((l) => l.trim().split(':').map((x) => +x.replace(/[\u0660-\u0669]/g, (d) => d.charCodeAt(0) & 15))).filter((a) => a[0] >= 2 && a[1] >= 1);

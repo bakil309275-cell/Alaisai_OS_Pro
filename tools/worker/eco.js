@@ -123,8 +123,8 @@ export async function eco(req, env, p, c, helpers) {
   if (p === '/v1/eco/config' && m === 'GET') return J(await ecoCfg(env, one));
   const lvClean = (v, n) => (Array.isArray(v) ? v : []).slice(0, n).map((x) => String(x == null ? '' : x).trim().slice(0, 60));
   if (p === '/v1/eco/agents' && m === 'GET') {
-    const cfg = await ecoCfg(env, one), list = await rows(env, "SELECT id, name, phone, lv, note FROM eco_agent WHERE st = 'active' ORDER BY id DESC LIMIT 500");
-    return J({ levels: cfg.agentLevels, items: list.map((a) => { let lv = []; try { lv = JSON.parse(a.lv); } catch (_) { /* فارغ */ } return { id: a.id, name: a.name, phone: a.phone, note: a.note, lv }; }) });
+    const cfg = await ecoCfg(env, one), list = await rows(env, "SELECT id, uid, name, phone, lv, note FROM eco_agent WHERE st = 'active' ORDER BY id DESC LIMIT 500");
+    return J({ levels: cfg.agentLevels, items: list.map((a) => { let lv = []; try { lv = JSON.parse(a.lv); } catch (_) { /* فارغ */ } return { id: a.id, name: a.name, phone: a.phone, note: a.note, lv, w: a.uid > 0 ? a.uid : 0 }; }) });
   }
   if (p === '/v1/eco/ads' && m === 'GET') return J({ items: await rows(env, 'SELECT id, business, text, region, views FROM eco_ads WHERE ts > ? ORDER BY id DESC LIMIT 20', Date.now() - 7 * 86400000) });
 

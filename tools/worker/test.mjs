@@ -761,6 +761,8 @@ await t('الوكلاء: طلب اعتماد ثم تفعيل المالك، دل
   assert.equal((await call('/v1/eco/agents')).j.items.length, 0, 'تعديل البيانات يعيد المراجعة');
   assert.equal((await call('/v1/eco/owner/agents', { method: 'POST', auth: OK, body: { name: 'وكيل المالك', phone: '711000000', lv: ['اليمن', 'صنعاء'], st: 'active' } })).s, 200);
   assert.equal((await call('/v1/eco/agents')).j.items.length, 1);
+  await call('/v1/eco/owner/agents', { method: 'POST', auth: OK, body: { name: 'وكيل بمحفظة', phone: '700000001', uid: ecoUidB, st: 'active' } });
+  assert.equal((await call('/v1/eco/agents')).j.items.find((x) => x.name === 'وكيل بمحفظة').w, ecoUidB, 'رقم محفظة الوكيل يظهر للعملاء');
   await call('/v1/eco/owner/agents/' + l[0].id, { method: 'POST', auth: OK, body: { del: true } });
   await call('/v1/eco/owner/config', { method: 'PUT', auth: OK, body: cfg });
 });

@@ -13,7 +13,7 @@ with sync_playwright() as p:
       await UI.loadScript('src/commerce.js'); window.__applied = [];
       Commerce.st.agentLevels = ['الدولة', 'المحافظة']; Commerce.st.bulkRules = [{ id: 'b', min: 10, free: 2 }]; Commerce.st.paymentMethods = [{ id: 'p1', icon: '🏦', name: 'الكريمي', type: 'بنك', account: '300' }]; Commerce.st.cardPackages = [{ id: 'cp-2', name: 'باقة', price: 2 }];
       Commerce._public = async (path) => path === '/agents' ? { levels: ['الدولة', 'المحافظة'], items: [
-        { id: 1, name: 'بقالة النور', phone: '777111', note: 'شارع جمال', lv: ['اليمن', 'تعز'] },
+        { id: 1, name: 'بقالة النور', phone: '777111', note: 'شارع جمال', lv: ['اليمن', 'تعز'], w: 4321 },
         { id: 2, name: 'مكتب السلام', phone: '777222', note: '', lv: ['اليمن', 'عدن'] },
         { id: 3, name: 'متجر الأمل', phone: '555333', note: '', lv: ['السعودية', 'جدة'] }] } : null;
       Commerce._user = async (path, m, body) => { if (path === '/agent/mine') return { ok: true, agent: null }; if (path === '/agent/apply') { window.__applied.push(body); return { ok: true }; } return { ok: false, status: 404, error: 'x' }; };
@@ -35,6 +35,14 @@ with sync_playwright() as p:
     a = pg.evaluate('window.__applied[0]')
     ok(a and a['name'] == 'بقالة س' and a['lv'] == ['اليمن', 'إب'], 'طلب «كن وكيلاً» يرسل الاسم والهاتف والعنوان بمستويات المالك')
     ok(pg.evaluate('Commerce.bulkFree(9)') == 0 and pg.evaluate('Commerce.bulkFree(10)') == 2 and pg.evaluate('Commerce.bulkFree(50)') == 2, 'قاعدة المجاني بالكمية')
+    pg.evaluate('Commerce.st.signedIn = true; Commerce.st.walletId = 77; Commerce.openAgents(); 0'); pg.wait_for_selector('.eco-agents .eco-vrow')
+    t = pg.locator('.eco-agents')
+    ok('محفظة #4321' in t.inner_text() and t.locator('[data-g=xfer]').count() == 1, 'الوكيل يعرض رقم محفظته وزر «حوّل له»')
+    t.locator('[data-g=xfer]').click(); pg.wait_for_selector('#xf-to')
+    ok(pg.locator('#xf-to').input_value() == '4321' and '#77' in pg.locator('.dialog').inner_text(), 'نافذة التحويل تُملأ برقم محفظة الوكيل وتعرض رقم محفظتي')
+    pg.locator('[data-t=x]').click()
+    pg.evaluate("Commerce.st.signedIn = true; Commerce.st.walletId = 55; const h = document.createElement('div'); h.id = 'wh'; document.body.appendChild(h); Commerce.renderSubSection(h); 0")
+    ok('#55' in pg.locator('#wh').inner_text() and pg.locator('#wh [data-eco=wid-copy]').count() == 1, 'بطاقة المحفظة تعرض رقم المحفظة مع نسخ ومشاركة')
     ok(not errs, 'لا أخطاء صفحة ' + str(errs))
     b.close()
 print('النتيجة:', 'نجح' if not bad else 'فشل'); raise SystemExit(bad)

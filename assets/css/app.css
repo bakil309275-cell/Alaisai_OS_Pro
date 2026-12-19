@@ -460,3 +460,5 @@ html.in-pip video.pip-on{visibility:visible;position:fixed;inset:0;width:100vw;h
 .eco-pin { font-size: 1.15rem; font-weight: 700; letter-spacing: 2px; }
 .eco-vact { display: flex; gap: 6px; flex-wrap: wrap; }
 .eco-auto { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.eco-wid { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; padding: 8px; border: 1px dashed var(--line, rgba(128, 128, 128, .4)); border-radius: 10px; }
+.eco-wid b { font-size: 1.2rem; letter-spacing: 1px; }
