@@ -199,7 +199,7 @@
           <button class="btn btn-danger" data-act="reset">🔄 إعادة ضبط المصنع</button></div>
         ${document.querySelector('meta[name="alaisai-project-zip"]') ? `<div class="panel"><h4>📦 حزمة كود المشروع</h4><p class="muted sm">تنزيل المجلد الكامل المحدّث لمشروع العيسائي برو بصيغة ZIP للرفع أو النسخ الاحتياطي.</p><a class="btn btn-primary" href="${E(document.querySelector('meta[name="alaisai-project-zip"]').content)}" download="Alaisai_OS_Pro-v${E(window.ALAISAI_VERSION || '2.20.0')}.zip">📦 تحميل المشروع مضغوطاً (.zip)</a></div>` : ''}
         <div class="panel"><h4>ℹ️ حول</h4><button class="btn" data-act="about">حول التطبيق وما الجديد</button>
-          <a class="btn" href="privacy.html" target="_blank" rel="noopener">سياسة الخصوصية</a><a class="btn" href="terms.html" target="_blank" rel="noopener">الشروط</a></div>
+          <a class="btn" href="privacy.html" target="_blank" rel="noopener">سياسة الخصوصية</a><a class="btn" href="terms.html" target="_blank" rel="noopener">الشروط</a><a class="btn" href="delete-account.html" target="_blank" rel="noopener">حذف الحساب</a></div>
         ${OS.installPrompt ? '<div class="panel"><h4>📲 التثبيت</h4><button class="btn btn-primary" data-act="install">تثبيت التطبيق على جهازك</button></div>' : ''}`;
       this.storagePanel(v);
     },

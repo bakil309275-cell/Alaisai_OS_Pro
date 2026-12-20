@@ -272,7 +272,7 @@ public class AlaisaiFcmService extends FirebaseMessagingService {
 
 if (mode === 'www') {
   const www = path.join(nat, 'www'); fs.rmSync(www, { recursive: true, force: true }); fs.mkdirSync(www, { recursive: true });
-  for (const f of ['index.html', '404.html', 'privacy.html', 'terms.html', 'manifest.json', 'sw.js', 'favicon.ico', 'release-manifest.json', 'assets', 'src', 'claude', 'catalog', 'control', 'addons', 'promo', 'store']) { const s = path.join(root, f); if (fs.existsSync(s)) fs.cpSync(s, path.join(www, f), { recursive: true }); }
+  for (const f of ['index.html', '404.html', 'privacy.html', 'terms.html', 'delete-account.html', 'manifest.json', 'sw.js', 'favicon.ico', 'release-manifest.json', 'assets', 'src', 'claude', 'catalog', 'control', 'addons', 'promo', 'store']) { const s = path.join(root, f); if (fs.existsSync(s)) fs.cpSync(s, path.join(www, f), { recursive: true }); }
   if (!fs.existsSync(path.join(www, 'index.html'))) { console.error('✗ index.html مفقود'); process.exit(1); } console.log('✓ نُسخت ملفات الموقع إلى native/www (الإصدار ' + ver + ')');
 } else if (mode === 'patch') {
   const mf = path.join(nat, 'android/app/src/main/AndroidManifest.xml'), gr = path.join(nat, 'android/app/build.gradle');

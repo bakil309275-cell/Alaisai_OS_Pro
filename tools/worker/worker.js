@@ -5,7 +5,7 @@
 // ===== منصة العيسائي والاشتراكات (ملف واحد ليسهل لصقه في لوحة Cloudflare) =====
 // منصة العيسائي: حسابات، منشورات، تعليقات، بلاغات، وطلبات اشتراك. تُستدعى من worker.js.
 // الأمان: كلمات المرور PBKDF2 مملّحة، رموز الدخول HMAC بانتهاء، كل المدخلات تُقيَّد، حدود معدّل لكل حساب/جهاز.
-import { ECO_TABLES, eco, ecoCfg, ecoBackup } from './eco.js';
+import { ECO_TABLES, eco, ecoCfg, ecoBackup, ecoErase } from './eco.js';
 import { PUSH_TABLES, push as pushRoute, pushTo } from './push.js';
 const enc = new TextEncoder();
 // فحوص خطية الزمن (بدل تعابير نمطية قد تتراجع بشكل متسارع مع مدخلات طويلة)
@@ -128,6 +128,7 @@ async function eraseUser(env, id) {
   await q(env, 'DELETE FROM follows WHERE a = ? OR b = ?', id, id).run(); await q(env, 'DELETE FROM friends WHERE a = ? OR b = ?', id, id).run(); await q(env, 'DELETE FROM gmem WHERE uid = ?', id).run();
   await q(env, 'DELETE FROM dm WHERE frm = ? OR too = ?', id, id).run(); await q(env, 'DELETE FROM pres WHERE uid = ?', id).run();
   await q(env, 'DELETE FROM udev WHERE uid = ?', id).run(); await q(env, 'DELETE FROM dchal WHERE uid = ?', id).run(); await q(env, 'DELETE FROM pwreset WHERE uid = ?', id).run(); await q(env, 'DELETE FROM cflags WHERE uid = ? AND kind IN (\'newdevice\',\'owner-denied\',\'code-guess\',\'denied-device\',\'support\',\'pwreset\')', id).run();
+  await ecoErase(env, { q, one }, id);
   await q(env, 'DELETE FROM users WHERE id = ?', id).run();
 }
 const fenc = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
@@ -1792,6 +1793,7 @@ async function ensure(env) {
   if (ready) return;
   for (const s of [
     'CREATE TABLE IF NOT EXISTS devices (did TEXT PRIMARY KEY, first INTEGER, last INTEGER, ver TEXT)',
+    'CREATE TABLE IF NOT EXISTS tdev (did TEXT PRIMARY KEY, note TEXT DEFAULT \'\', ts INTEGER)',
     'CREATE TABLE IF NOT EXISTS reactions (item TEXT, kind TEXT, did TEXT, ts INTEGER, PRIMARY KEY (item, kind, did))',
     'CREATE INDEX IF NOT EXISTS reactions_did ON reactions (did, ts)',
     'CREATE TABLE IF NOT EXISTS inbox (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, did TEXT, kind TEXT, name TEXT, phone TEXT, subject TEXT, text TEXT, addon TEXT)',
@@ -1802,11 +1804,13 @@ async function ensure(env) {
 function same(a, b) { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
 function owner(req, env) { const k = env.OWNER_KEY; if (!k || k.length < 16) return false; const m = /^Bearer (.+)$/.exec(req.headers.get('authorization') || ''); return !!m && same(m[1], k); }
 // users = الحسابات المسجلة فعلاً (لا الأجهزة)؛ online = أجهزة نشطة آخر 10 دقائق؛ devices = كل الأجهزة التي فتحت التطبيق يوماً
-const totals = async (env, now) => ({ users: (await one(env, 'SELECT COUNT(*) n FROM users WHERE banned = 0')).n, online: (await one(env, 'SELECT COUNT(*) n FROM devices WHERE last > ?', now - 600000)).n, devices: (await one(env, 'SELECT COUNT(*) n FROM devices')).n });
+/** أجهزة الاختبار (CI والمتصفحات الآلية وما يسمّيه المالك) لا تُحتسب في الإحصاءات */
+const NT = 'did NOT IN (SELECT did FROM tdev)';
+const totals = async (env, now) => ({ users: (await one(env, 'SELECT COUNT(*) n FROM users WHERE banned = 0')).n, online: (await one(env, 'SELECT COUNT(*) n FROM devices WHERE ' + NT + ' AND last > ?', now - 600000)).n, devices: (await one(env, 'SELECT COUNT(*) n FROM devices WHERE ' + NT)).n });
 // تفصيل للمالك: من أصل الأجهزة النشطة، كم جهازاً يخص حساباً وكم بلا حساب
 const KNOWN = 'did IN (SELECT did FROM udev WHERE ok = 1 UNION SELECT did FROM users WHERE did IS NOT NULL)';
 async function audience(env, now) {
-  const c = async (w, ...a) => (await one(env, 'SELECT COUNT(*) n FROM devices WHERE ' + w, ...a)).n;
+  const c = async (w, ...a) => (await one(env, 'SELECT COUNT(*) n FROM devices WHERE ' + NT + ' AND ' + w, ...a)).n;
   return { onlineAcct: await c('last > ? AND ' + KNOWN, now - 600000), onlineAnon: await c('last > ? AND NOT ' + KNOWN, now - 600000),
     active24: await c('last > ?', now - 864e5), active7: await c('last > ?', now - 7 * 864e5), active7Acct: await c('last > ? AND ' + KNOWN, now - 7 * 864e5), active7Anon: await c('last > ? AND NOT ' + KNOWN, now - 7 * 864e5),
     accountsActive7: (await one(env, 'SELECT COUNT(DISTINCT uid) n FROM udev WHERE last > ?', now - 7 * 864e5)).n };
@@ -1853,6 +1857,7 @@ export default {
       if (p === '/v1/hello' && req.method === 'POST') {
         const b = await body(req); if (!b || !DID.test(String(b.did))) return J({ error: 'bad' }, 400);
         await retry(() => q(env, 'INSERT INTO devices (did, first, last, ver) VALUES (?,?,?,?) ON CONFLICT(did) DO UPDATE SET last = excluded.last, ver = excluded.ver', b.did, now, now, str(b.ver, 12)).run()); // upsert متكرر الأمان
+        if (b.test) { try { await q(env, 'INSERT OR IGNORE INTO tdev (did, note, ts) VALUES (?,?,?)', b.did, 'auto', now).run(); } catch (_) { /* لا شيء */ } }
         if (Math.random() < 0.02) { await q(env, 'DELETE FROM devices WHERE last < ?', now - 400 * 864e5).run(); await q(env, 'DELETE FROM inbox WHERE ts < ?', now - 180 * 864e5).run(); }
         return J(await totals(env, now));
       }

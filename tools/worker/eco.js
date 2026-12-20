@@ -106,6 +106,19 @@ const AUDIT_LABELS = [
 ];
 /** كل عملية كتابة من المالك تُسجَّل (من فعل ماذا ومتى) دون أي أسرار، ويعرضها تبويب «الحماية والتدقيق» */
 // لقطة السجلات المالية (دون أرقام الكروت ولا أي مفتاح)
+/** عند حذف الحساب: تُمحى بياناته المالية الشخصية (المحفظة، المخزون، الملكيات، الوكالة، الإعلانات، رموز الإشعارات)،
+ * ويبقى السجل المحاسبي مجرّداً من أي بيانات تعريفية (الحركات بمعرّف رقمي يتيم، وحساب الاستلام في طلبات السحب يُفرَّغ). */
+export async function ecoErase(env, c, uid) {
+  const run = async (sql) => { try { await c.q(env, sql, uid).run(); } catch (_) { /* الجدول غير موجود بعد */ } };
+  for (const t of ['eco_w', 'eco_inv', 'eco_own', 'eco_rw', 'eco_ads', 'eco_agent', 'push_tok']) await run('DELETE FROM ' + t + ' WHERE uid = ?');
+  await run("UPDATE eco_pay SET acct = '', note = '' WHERE uid = ?");
+  // السجل المحاسبي يبقى بلا أسماء: تُفرَّغ ملاحظات حركاته، ويُستبدل اسمه في حركات الآخرين (تحويل/هدية)
+  await run("UPDATE eco_led SET meta = '' WHERE uid = ?");
+  try {
+    const u = await c.one(env, 'SELECT name FROM users WHERE id = ?', uid), nm = u && u.name ? String(u.name) : '';
+    if (nm.length >= 2) await c.q(env, "UPDATE eco_led SET meta = REPLACE(REPLACE(meta, ?, 'حساب محذوف'), ' #' || ?, '') WHERE meta LIKE '%' || ? || '%'", nm, String(uid), nm).run();
+  } catch (_) { /* لا شيء */ }
+}
 export async function ecoSnapshot(env, c, ledgerMax) {
   const T = (s) => c.rows(env, s);
   return { ts: Date.now(), app: 'alaisai-eco', cfg: await ecoCfg(env, c.one), wallets: await T('SELECT uid, bal, earn FROM eco_w'), ledger: await T('SELECT ts, uid, kind, bal, earn, ref, seq, meta FROM eco_led ORDER BY id DESC LIMIT ' + ledgerMax),
@@ -200,6 +213,17 @@ async function ecoRoute(req, env, p, c, helpers) {
     }
     let mm = /^\/v1\/eco\/owner\/cards\/([\w-]{3,40})\/revoke$/.exec(p);
     if (mm && m === 'POST') { const hit = await one(env, 'SELECT 1 x FROM eco_card WHERE ref = ? AND used_by = 0', mm[1]); if (!hit) return J({ error: 'كرت غير موجود أو مستخدم (المستخدم يبقى في السجل المحاسبي)' }, 404); await q(env, 'DELETE FROM eco_card WHERE ref = ? AND used_by = 0', mm[1]).run(); return J({ ok: true }); }
+    if (p === '/v1/eco/owner/testdev') {
+      if (m === 'GET') return J({ count: (await one(env, 'SELECT COUNT(*) n FROM tdev')).n, auto: (await one(env, "SELECT COUNT(*) n FROM tdev WHERE note IN ('auto','oneshot')")).n });
+      if (m === 'POST') {
+        const b = await body(req, 4000); if (!b) return J({ error: 'bad' }, 400);
+        if (b.bulk === 'oneshot') { const r = await c.q(env, "INSERT OR IGNORE INTO tdev (did, note, ts) SELECT did, 'oneshot', ? FROM devices WHERE last - first < 60000 AND last < ? AND did NOT IN (SELECT did FROM udev) AND did NOT IN (SELECT did FROM users WHERE did IS NOT NULL)", now, now - 864e5).run(); return J({ ok: true, added: (r && r.meta && r.meta.changes) || 0 }); }
+        if (b.bulk === 'clear') { const r = await c.q(env, "DELETE FROM tdev WHERE note IN ('auto','oneshot')").run(); return J({ ok: true, removed: (r && r.meta && r.meta.changes) || 0 }); }
+        if (!/^[A-Za-z0-9_-]{16,64}$/.test(String(b.did))) return J({ error: 'معرّف الجهاز غير صالح' }, 400);
+        if (b.test) await c.q(env, "INSERT OR REPLACE INTO tdev (did, note, ts) VALUES (?,?,?)", b.did, 'manual', now).run(); else await c.q(env, 'DELETE FROM tdev WHERE did = ?', b.did).run();
+        return J({ ok: true, test: !!b.test });
+      }
+    }
     if (p === '/v1/eco/owner/push-status' && m === 'GET') return J(await pushStatus(env, c));
     if (p === '/v1/eco/owner/audit' && m === 'GET') {
       const k = new URL(req.url).searchParams.get('kind'), n = Math.min(300, Math.max(1, Math.floor(+new URL(req.url).searchParams.get('limit')) || 60));

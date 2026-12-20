@@ -1,5 +1,11 @@
 # سجل التغييرات
 
+## 2.33.0 — 2026-12-21
+
+- المرحلة د: `privacy.html` مُحدَّثة (لا جمع تلقائي، FCM، Cloudflare، المحفظة، الاحتفاظ والحذف، التواصل)، و`delete-account.html` جديدة، وإضافتها للتخزين دون اتصال والخريطة.
+- الخادم: `ecoErase` عند حذف الحساب (المحفظة، المخزون، الملكيات، الوكالة، الإعلانات، رموز FCM؛ تفريغ حساب السحب؛ تجريد اسم المحذوف من السجل المحاسبي). جدول `tdev` وأوامر المالك `/v1/eco/owner/testdev` (وسم يدوي/جماعي/تراجع) واستبعاد الموسومة من `totals/audience`، ووسم تلقائي لـ `navigator.webdriver`.
+- أدوات: `tools/size-report.mjs` (ميزانية 330KB gzip لتحميل البدء)، `tools/worker/loadtest.mjs`، `docs/PLAY_READINESS.md`، وتحديث `store/listing.md` (Data safety والتقييم العمري). اختبارات: `tests/e2e54.py` + اختباران للخادم (60).
+
 ## 2.32.0 — 2026-12-21
 
 - GitFlash: وجهة «العيسائي كلاود» (API: projects/manifest/upload-folder/delete-many/publish/check/download-link) بتوازٍ وgzip وإعادة محاولة وإيقاف. المفتاح مشفّر (`gfcloud`) ويُمسح مع بيانات الجهاز. اختبار `tests/e2e53.py`.

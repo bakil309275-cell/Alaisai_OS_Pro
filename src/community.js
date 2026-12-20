@@ -842,7 +842,7 @@
         <label class="lbl" for="ed-b">نبذة / سيرة / قصة</label><textarea id="ed-b" class="field" name="bio" rows="5" maxlength="600" placeholder="عرّف الناس بك أو بنشاطك ومنتجاتك وخدماتك">${E(me.bio || '')}</textarea>
         <div class="comm-bar"><button class="btn btn-primary" type="submit">💾 حفظ</button><button type="button" class="btn" data-c="go" data-v="me">إلغاء</button></div>
         <div class="ctl-card" id="my-dev"><strong>📱 أجهزتي الموثوقة</strong><p class="muted sm">جارٍ التحميل…</p></div>
-        <div class="ctl-card" style="border-color:var(--danger)"><strong>🗑 حذف الحساب</strong><p class="muted sm">يحذف حسابك نهائياً مع منشوراتك وتعليقاتك وملفاتك ومجموعاتك وصداقاتك من الخادم. لا يمكن التراجع.</p><button type="button" class="btn btn-danger" data-c="delacc">🗑 حذف حسابي نهائياً</button></div></form>`;
+        <div class="ctl-card" style="border-color:var(--danger)"><strong>🗑 حذف الحساب</strong><p class="muted sm">يحذف حسابك نهائياً مع منشوراتك وتعليقاتك وملفاتك ومجموعاتك وصداقاتك ومحفظتك ورصيدك ومشترياتك وإشعاراتك من الخادم. لا يمكن التراجع ولا يُسترد الرصيد.</p><button type="button" class="btn btn-danger" data-c="delacc">🗑 حذف حسابي نهائياً</button></div></form>`;
       const f = b.querySelector('form'); f.elements.kind.value = me.kind || 'person';
       f.elements.img.onchange = async () => { const fl = f.elements.img.files[0]; if (!fl) return; try { this.edit.av = await this.compress(fl, 192, 60000, true); document.getElementById('ed-prev').innerHTML = `<img class="comm-av big" alt="" src="${E(this.edit.av)}">`; } catch (_) { UI.toast('تعذّرت معالجة الصورة', 'error'); } };
       f.querySelector('[data-rmav]').onclick = () => { this.edit.av = ''; document.getElementById('ed-prev').innerHTML = `<span class="comm-av big">${E(f.elements.name.value.trim().slice(0, 1) || '؟')}</span>`; };
@@ -1129,7 +1129,7 @@
         Control.sub = 'subs'; Admin.tab = 'control'; await Admin.open(); for (let i = 0; i < 20 && !Admin.owner; i++) await new Promise((r) => setTimeout(r, 150)); if (Admin.owner) Admin.setTab('control'); return;
       }
       if (a === 'delacc') {
-        if (!(await UI.confirm('حذف حسابك نهائياً مع كل منشوراتك وملفاتك وبياناتك على الخادم؟ لا يمكن التراجع.', { okText: 'متابعة', danger: true }))) return;
+        if (!(await UI.confirm('حذف حسابك نهائياً مع كل منشوراتك وملفاتك ومحفظتك ورصيدك وبياناتك على الخادم؟ لا يمكن التراجع ولا يُسترد الرصيد.', { okText: 'متابعة', danger: true }))) return;
         const v = await UI.dialog({ title: '🗑 تأكيد حذف الحساب', okText: 'احذف حسابي نهائياً', danger: true, fields: [{ id: 'p', label: 'أدخل كلمة المرور للتأكيد', type: 'password', required: true, autocomplete: 'current-password' }] }); if (!v) return;
         const r = await this.call('/v1/me/delete', { method: 'POST', body: { password: v.p } }); if (!r || !r.ok) return UI.toast(r && r.error ? r.error : 'تعذّر الحذف: لا اتصال بالخادم', 'error');
         this.edit = null; await this.act('logout', {}); UI.toast('تم حذف حسابك وبياناتك نهائياً', 'success', 5000); return this.go('me');

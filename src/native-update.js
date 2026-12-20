@@ -9,7 +9,7 @@
   if (!NATIVE) return;
   window.addEventListener('load', () => { if (window.UI && UI.loadScript) UI.loadScript('src/native-perms.js').catch(() => {}); });
   const REMOTE = (window.NATIVE_REMOTE || 'https://bakil309275-cell.github.io/Alaisai_OS_Pro/').replace(/\/?$/, '/'), OTA = 'alaisai-ota'; window.NativeUpdate.remote = REMOTE;
-  const OK = /^(index\.html|manifest\.json|privacy\.html|terms\.html|assets\/|src\/|catalog\/|addons\/|promo\/|store\/)/;
+  const OK = /^(index\.html|manifest\.json|privacy\.html|terms\.html|delete-account\.html|assets\/|src\/|catalog\/|addons\/|promo\/|store\/)/;
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) { /* لا شيء */ } return null; };
 
   // تراجع آمن: إن بقي علم الإقلاع (لم يعش التطبيق 10 ثوانٍ بعد تحديث) نحذف التحديثات ونعود للمضمَّن

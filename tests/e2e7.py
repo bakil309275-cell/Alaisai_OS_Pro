@@ -15,7 +15,7 @@ try:
   with sync_playwright() as p:
     b=seeded(p.chromium.launch(args=['--no-sandbox']))
     def newpage():
-        ctx=b.new_context(viewport={'width':390,'height':800},service_workers='block'); ctx.route('**/control/channel.json*',route); pg=ctx.new_page(); pg.on('pageerror',lambda e:errs.append(str(e))); pg.goto(BASE); pg.wait_for_selector('.app-card'); pg.wait_for_timeout(1500); return pg
+        ctx=b.new_context(viewport={'width':390,'height':800},service_workers='block'); ctx.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>false})"); ctx.route('**/control/channel.json*',route); pg=ctx.new_page(); pg.on('pageerror',lambda e:errs.append(str(e))); pg.goto(BASE); pg.wait_for_selector('.app-card'); pg.wait_for_timeout(1500); return pg
     errs=[]; A=newpage(); B=newpage()
     check('الجهازان سُجّلا في الخلفية', A.evaluate("Control.st.devices")>=2 or B.evaluate("Control.st.devices")>=2, str(A.evaluate("Control.st")))
     A.locator('#news-btn').click(); A.wait_for_selector('.ctl-rx'); 

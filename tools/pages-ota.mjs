@@ -9,7 +9,7 @@ if (!dir || !['prepare', 'verify'].includes(mode)) {
 }
 
 const site = path.resolve(dir);
-const base = ['index.html', '404.html', 'privacy.html', 'terms.html', 'manifest.json', 'sw.js', 'favicon.ico', 'robots.txt', 'llms.txt', 'release-manifest.json', 'sitemap.xml', '.nojekyll', 'assets', 'src', 'claude', 'catalog', 'control', 'promo', '.well-known'];
+const base = ['index.html', '404.html', 'privacy.html', 'terms.html', 'delete-account.html', 'manifest.json', 'sw.js', 'favicon.ico', 'robots.txt', 'llms.txt', 'release-manifest.json', 'sitemap.xml', '.nojekyll', 'assets', 'src', 'claude', 'catalog', 'control', 'promo', '.well-known'];
 const ota = /^(index\.html|manifest\.json|privacy\.html|terms\.html|assets\/|src\/|catalog\/|addons\/|promo\/|store\/)/;
 const bundlePath = /^addons\/[\w.-]{1,90}\.alaisai-addon\.json$/;
 const readJSON = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));

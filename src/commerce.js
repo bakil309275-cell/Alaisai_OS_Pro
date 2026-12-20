@@ -384,8 +384,8 @@
       return this._syncP;
     },
     async _syncOwner() {
-      const [sm, cd, po, ag, au, bk, ps] = await Promise.all([this._owner('/summary'), this._owner('/cards'), this._owner('/payouts?st=pending'), this._owner('/agents'), this._owner('/audit?limit=80'), this._owner('/backups'), this._owner('/push-status')]);
-      const s = this.st;
+      const [sm, cd, po, ag, au, bk, ps, td] = await Promise.all([this._owner('/summary'), this._owner('/cards'), this._owner('/payouts?st=pending'), this._owner('/agents'), this._owner('/audit?limit=80'), this._owner('/backups'), this._owner('/push-status'), this._owner('/testdev')]);
+      const s = this.st; s.ownerTd = td && td.ok ? td : null;
       if (sm.ok) { s.ownerSummary = sm; s.ownerProfit = Number(sm.platformProfit) || 0; s.creatorsEscrow = (Number(sm.creatorsEarn) || 0) + (Number(sm.devPool) || 0); }
       if (cd.ok) s.generatedVoucherCards = (cd.items || []).map((c) => ({ pin: '••••••' + (c.hint || ''), ref: c.ref, pkgName: c.pkgname, price: Number(c.price) || 0, size: '', duration: '', used: !!c.used_by, revoked: !!c.revoked }));
       if (po.ok) s.ownerPayouts = po.items || [];
@@ -1024,6 +1024,8 @@
         + '<div class="ctl-card"><div class="eco-card-hd"><strong>💾 نسخة احتياطية للحسابات</strong></div><p class="muted sm">ملف يضم المحافظ والحركات والكروت (دون أرقامها) وطلبات السحب والوكلاء وسجل التدقيق. احتفظ به في مكان آمن.</p>'
         + '<div class="comm-bar"><button type="button" class="btn btn-primary" data-eco="owner-backup">⬇️ تنزيل النسخة الاحتياطية</button></div></div>'
         + '<div class="ctl-card"><div class="eco-card-hd"><strong>🔔 إشعارات أندرويد (Firebase)</strong></div>' + (s.ownerPush ? (s.ownerPush.configured ? `<p class="sm">✅ مفعّلة على الخادم • أجهزة المالك: <b>${Number(s.ownerPush.owner)}</b> • أجهزة المستخدمين: <b>${Number(s.ownerPush.users)}</b></p>` : '<p class="sm">⚠️ غير مفعّلة: أضف السر <code>FCM_SERVICE_ACCOUNT</code> في Cloudflare لتصل الإشعارات والتطبيق مغلق.</p>') : '<p class="muted sm">تعذّر جلب الحالة.</p>') + '<p class="muted sm">تصلك على الهاتف: تنبيهات الأمان، طلبات الشراء والاشتراك الجديدة، طلبات السحب وطلبات الوكالة. ويصل المستخدم: التحويلات الواردة وقبول/رفض طلباته.</p></div>'
+        + '<div class="ctl-card"><div class="eco-card-hd"><strong>🧪 أجهزة الاختبار</strong></div><p class="muted sm">أجهزة الاختبار لا تُحتسب في إحصاءات الجمهور. المتصفحات الآلية (مثل فحوص CI) تُوسَم تلقائياً. الموسومة الآن: <b>' + Number((s.ownerTd || {}).count || 0) + '</b>.</p>'
+        + '<div class="comm-bar"><button type="button" class="btn btn-primary" data-eco="td-this">🧪 وسم هذا الجهاز كاختبار / إلغاء الوسم</button><button type="button" class="btn" data-eco="td-oneshot">🧹 وسم الزيارات العابرة القديمة</button><button type="button" class="btn" data-eco="td-clear">↩ تراجع عن الوسم التلقائي</button></div></div>'
         + '<div class="ctl-card"><div class="eco-card-hd"><strong>🗄️ نسخ الخادم اليومية</strong></div><p class="muted sm">يحفظ الخادم نسخة تلقائية كل يوم (آخر 7 نسخ) داخل قاعدة البيانات. نزّل منها ما شئت، أو احفظ نسخة جديدة الآن.</p>'
         + ((s.ownerBackups || []).map((b) => `<div class="eco-vrow"><div><strong>${b.kind === 'cron' ? '🕒 تلقائية' : '✋ يدوية'}</strong> <small class="muted">${Math.round(b.size / 1024)} KB</small><div class="muted sm" dir="ltr">${E(fmt(b.ts))}</div></div><button type="button" class="${BTN_SM}" data-eco="bak-get" data-id="${Number(b.id)}">⬇️</button></div>`).join('') || '<p class="muted sm">لا نسخ بعد. أول نسخة تلقائية تُحفظ عند أول تشغيل للجدولة.</p>')
         + '<div class="comm-bar"><button type="button" class="btn btn-primary" data-eco="bak-now">💾 احفظ نسخة الآن</button></div></div>'
@@ -1449,6 +1451,9 @@
           const mx = n('#eco-xmax'), dy = n('#eco-xday'); if (!(mx >= 1) || !(dy >= mx)) return UI.toast('الحد اليومي يجب ألا يقل عن حد العملية الواحدة', 'warn');
           this.st.xferMax = mx; this.st.xferDaily = dy; this.pushCfg(); await this._afterCfg('✅ حُفظت حدود التحويل');
         },
+        'td-this': async () => { const did = window.Control && Control.st && Control.st.did; if (!did) return UI.toast('لا معرّف للجهاز بعد', 'warn'); const was = !!this.st.thisTest; const r = await this._owner('/testdev', 'POST', { did, test: !was }); if (!r.ok) return UI.toast(r.error || 'تعذّر', 'error'); this.st.thisTest = !was; await this._syncOwner(); this.refreshHosts(); UI.toast(was ? 'أُلغي وسم الاختبار عن هذا الجهاز' : '🧪 وُسم هذا الجهاز كجهاز اختبار', 'success'); },
+        'td-oneshot': async () => { if (!(await UI.confirm('وسم الأجهزة التي زارت مرة واحدة فقط (أقل من دقيقة) بلا حساب ومنذ أكثر من يوم كأجهزة اختبار؟ يمكن التراجع.', { okText: 'وسم' }))) return; const r = await this._owner('/testdev', 'POST', { bulk: 'oneshot' }); if (!r.ok) return UI.toast(r.error || 'تعذّر', 'error'); await this._syncOwner(); this.refreshHosts(); UI.toast('وُسم ' + (r.added || 0) + ' جهازاً', 'success'); },
+        'td-clear': async () => { const r = await this._owner('/testdev', 'POST', { bulk: 'clear' }); if (!r.ok) return UI.toast(r.error || 'تعذّر', 'error'); await this._syncOwner(); this.refreshHosts(); UI.toast('أُزيل الوسم التلقائي عن ' + (r.removed || 0) + ' جهازاً', 'success'); },
         'bak-now': async () => { const r = await this._owner('/backups', 'POST', {}); if (!r.ok) return UI.toast(r.error || 'تعذّر حفظ النسخة', 'error'); await this._syncOwner(); this.refreshHosts(); UI.toast('✅ حُفظت نسخة على الخادم', 'success'); },
         'bak-get': async (ds) => { const r = await this._owner('/backups/' + Number(ds.id)); if (!r.ok) return UI.toast(r.error || 'تعذّر التنزيل', 'error'); delete r.ok; if (window.Admin && Admin.download) Admin.download('alaisai_eco_server_backup_' + new Date(r.ts || Date.now()).toISOString().slice(0, 10) + '.json', JSON.stringify(r, null, 2)); UI.toast('⬇️ نُزّلت النسخة', 'success'); },
         'audit-toggle': () => { this.st.showAudit = !this.st.showAudit; this.refreshHosts(); },
@@ -1659,7 +1664,7 @@
         if (!fn) return;
         if (b.dataset.busy) return;
         const r = fn(b.dataset, host._ecoTarget || '', host);
-        if (r && typeof r.then === 'function' && /(-del|^comm-save|^comm-zero|^gen-batch|^owner-search|^owner-ledger|^sec-save|^owner-backup|^bak-now|^bak-get|^agent-vf|^agent-st)$/.test(b.dataset.eco)) UI.busy(b, 'جارٍ الحفظ… بانتظار الخادم', () => r);
+        if (r && typeof r.then === 'function' && /(-del|^comm-save|^comm-zero|^td-|^gen-batch|^owner-search|^owner-ledger|^sec-save|^owner-backup|^bak-now|^bak-get|^agent-vf|^agent-st)$/.test(b.dataset.eco)) UI.busy(b, 'جارٍ الحفظ… بانتظار الخادم', () => r);
       });
     }
   };

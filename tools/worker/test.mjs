@@ -858,4 +858,33 @@ await t('المالية: بحث المالك الشامل (مستخدم، كرت
   r = await call('/v1/eco/owner/search?q=' + encodeURIComponent('%'), { auth: OK }); assert.equal(r.s, 200);
   r = await call('/v1/eco/owner/ledger?uid=' + ecoUidB, { auth: OK }); assert.ok(r.j.items.length >= 3);
 });
+await t('أجهزة الاختبار: لا تُحتسب، وتوسَم تلقائياً للمتصفحات الآلية ويدوياً وبالجملة، والأوامر للمالك فقط', async () => {
+  const base = (await call('/v1/hello', { method: 'POST', body: { did: 'normal-device-000001', ver: 't' } })).j.devices;
+  const r = await call('/v1/hello', { method: 'POST', body: { did: 'robot-device-0000001', ver: 't', test: 1 } }); assert.equal(r.j.devices, base, 'جهاز آلي لا يُعدّ');
+  assert.equal((await call('/v1/eco/owner/testdev')).s, 401); assert.equal((await call('/v1/eco/owner/testdev', { auth: TA })).s, 401);
+  let g = await call('/v1/eco/owner/testdev', { auth: OK }); assert.ok(g.j.count >= 1);
+  assert.equal((await call('/v1/eco/owner/testdev', { method: 'POST', auth: OK, body: { did: 'x', test: true } })).s, 400);
+  assert.equal((await call('/v1/eco/owner/testdev', { method: 'POST', auth: OK, body: { did: 'normal-device-000001', test: true } })).s, 200);
+  assert.equal((await call('/v1/hello', { method: 'POST', body: { did: 'normal-device-000001', ver: 't' } })).j.devices, base - 1, 'الموسوم يدوياً لا يُعدّ');
+  assert.equal((await call('/v1/eco/owner/testdev', { method: 'POST', auth: OK, body: { did: 'normal-device-000001', test: false } })).s, 200);
+  assert.equal((await call('/v1/hello', { method: 'POST', body: { did: 'normal-device-000001', ver: 't' } })).j.devices, base, 'يعود بعد إلغاء الوسم');
+  sql.prepare('INSERT INTO devices (did, first, last, ver) VALUES (?,?,?,?)').run('oneshot-device-00001', Date.now() - 3 * 864e5, Date.now() - 3 * 864e5, 'x');
+  const b = await call('/v1/eco/owner/testdev', { method: 'POST', auth: OK, body: { bulk: 'oneshot' } }); assert.ok(b.j.added >= 1);
+  assert.equal(sql.prepare("SELECT note FROM tdev WHERE did = 'oneshot-device-00001'").get().note, 'oneshot');
+  assert.ok((await call('/v1/eco/owner/testdev', { method: 'POST', auth: OK, body: { bulk: 'clear' } })).j.removed >= 1);
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM tdev WHERE note IN ('auto','oneshot')").get().n, 0);
+});
+await t('حذف الحساب يمحو المحفظة والمخزون والإشعارات ويُفرّغ حساب السحب ويُبقي الحركات المحاسبية', async () => {
+  const uid = ecoUidB;
+  sql.prepare('INSERT OR REPLACE INTO eco_w (uid, bal, earn) VALUES (?,?,?)').run(uid, 500, 100); sql.prepare('INSERT OR REPLACE INTO eco_inv (uid, gid, n) VALUES (?,?,?)').run(uid, 'g-7', 2);
+  sql.prepare('INSERT OR REPLACE INTO eco_own (uid, kind, id, ts) VALUES (?,?,?,?)').run(uid, 'addon', 'a', 1); sql.prepare('INSERT OR REPLACE INTO push_tok (tok, did, uid, owner, ts) VALUES (?,?,?,?,?)').run('tok-erase-1', 'd', uid, 0, 1);
+  sql.prepare("INSERT INTO eco_pay (uid, amt, method, acct, st, note, ts) VALUES (?,?,?,?,?,?,?)").run(uid, 100, 'جيب', '777000999', 'pending', 'ملاحظة', 1);
+  sql.prepare('INSERT INTO eco_led (ts, uid, kind, bal, earn, ref, meta) VALUES (?,?,?,?,?,?,?)').run(1, ecoUidA, 'xfer_in', 1, 0, 'zz-1', 'تحويل من عمر #' + uid);
+  const led0 = sql.prepare('SELECT COUNT(*) n FROM eco_led WHERE uid = ?').get(uid).n;
+  assert.equal((await call('/v1/me/delete', { method: 'POST', auth: TB, body: { password: 'secret-pass-3' } })).s, 200);
+  for (const tb of ['eco_w', 'eco_inv', 'eco_own', 'push_tok']) assert.equal(sql.prepare('SELECT COUNT(*) n FROM ' + tb + ' WHERE uid = ?').get(uid).n, 0, tb);
+  const pay = sql.prepare('SELECT acct, note FROM eco_pay WHERE uid = ?').get(uid); assert.equal(pay.acct, ''); assert.equal(pay.note, '');
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM eco_led WHERE uid = ?').get(uid).n, led0, 'السجل المحاسبي يبقى');
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM eco_led WHERE meta LIKE '%عمر%'").get().n, 0, 'اسم المحذوف يُزال من حركات الآخرين'); assert.equal(sql.prepare("SELECT meta FROM eco_led WHERE ref = 'zz-1'").get().meta, 'تحويل من حساب محذوف');
+});
 console.log(`\n${n} اختبار ناجح`); process.exit(bad ? 1 : 0);

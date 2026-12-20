@@ -281,7 +281,7 @@
     },
     async hello() {
       if (!this.api() || this._hl && Date.now() - this._hl < 240000) return; this._hl = Date.now();
-      const r = await this.call('/v1/hello', { method: 'POST', body: { did: this.st.did, ver: window.APP_VERSION || '' } });
+      const r = await this.call('/v1/hello', { method: 'POST', body: { did: this.st.did, ver: window.APP_VERSION || '', test: navigator.webdriver ? 1 : 0 } });
       if (r) { this.st.users = r.users; this.st.online = r.online; this.st.devices = r.devices; this.st.active7 = r.active7; this.saveSt(); this.flushQ(); this.syncCodes(); this.syncPendingProviders(); }
     },
     async loadCounts(ids) {
