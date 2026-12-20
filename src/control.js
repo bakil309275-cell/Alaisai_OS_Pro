@@ -99,7 +99,7 @@
         (items.length ? items.map((i) => `<article class="ctl-card lv-${E(i.level || 'info')}${this.st.seen[i.id] ? '' : ' new'}"><header><span>${(LV[i.level] || LV.info)[0]}</span><strong>${E(i.title)}</strong>${i.pin ? '<span class="badge">مثبّت</span>' : ''}<small>${fmt(i.created)}</small></header>` +
           (i.body ? `<p>${E(i.body)}</p>` : (i.arch ? '<p class="muted">منشور مؤرشف: بقي عنوانه فقط.</p>' : '')) +
           `${this.rxBar(i)}<footer>${i.link ? `<a class="btn btn-sm" href="${E(i.link)}" target="_blank" rel="noopener noreferrer">فتح الرابط</a>` : ''}<button class="btn btn-sm" data-a="share" data-id="${E(i.id)}">مشاركة</button><button class="btn btn-sm" data-a="report" data-id="${E(i.id)}">🚩 بلاغ</button></footer></article>`).join('') : '<p class="muted">لا توجد إعلانات حالياً.</p>') +
-        (c.note ? `<p class="muted">${E(c.note)}</p>` : '') + (this.st.users ? `<p class="muted sm ctl-users">👥 ${this.st.users} حساب${this.st.online ? ' • 🟢 ' + this.st.online + ' متصل الآن' : ''}</p>` : '') + '</div>';
+        (c.note ? `<p class="muted">${E(c.note)}</p>` : '') + (this.st.users || this.st.online ? `<p class="muted sm ctl-users">👥 ${this.st.users || 0} مستخدم مسجّل${this.st.online ? ' • 🟢 ' + this.st.online + ' متصل الآن' : ''}</p>` : '') + '</div>';
       vp.onclick = (e) => {
         const b = e.target.closest('[data-a]'); if (!b) return;
         if (b.dataset.a === 'contact') return this.contact({ kind: 'inq' });
@@ -282,11 +282,11 @@
     async hello() {
       if (!this.api() || this._hl && Date.now() - this._hl < 240000) return; this._hl = Date.now();
       const r = await this.call('/v1/hello', { method: 'POST', body: { did: this.st.did, ver: window.APP_VERSION || '' } });
-      if (r) { this.st.users = r.users; this.st.online = r.online; this.saveSt(); this.flushQ(); this.syncCodes(); this.syncPendingProviders(); }
+      if (r) { this.st.users = r.users; this.st.online = r.online; this.st.devices = r.devices; this.st.active7 = r.active7; this.saveSt(); this.flushQ(); this.syncCodes(); this.syncPendingProviders(); }
     },
     async loadCounts(ids) {
       const r = ids.length ? await this.call('/v1/stats?ids=' + ids.slice(0, 50).map(encodeURIComponent).join(',')) : null;
-      if (r && r.counts) { Object.assign(this.st.counts, r.counts); this.st.users = r.users; this.st.online = r.online; this.saveSt(); }
+      if (r && r.counts) { Object.assign(this.st.counts, r.counts); this.st.users = r.users; this.st.online = r.online; this.st.devices = r.devices; this.st.active7 = r.active7; this.saveSt(); }
       return !!r;
     },
     async flushQ() {

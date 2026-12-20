@@ -17,7 +17,7 @@ try:
     def newpage():
         ctx=b.new_context(viewport={'width':390,'height':800},service_workers='block'); ctx.route('**/control/channel.json*',route); pg=ctx.new_page(); pg.on('pageerror',lambda e:errs.append(str(e))); pg.goto(BASE); pg.wait_for_selector('.app-card'); pg.wait_for_timeout(1500); return pg
     errs=[]; A=newpage(); B=newpage()
-    check('الجهازان سُجّلا في الخلفية', A.evaluate("Control.st.users")>=2 or B.evaluate("Control.st.users")>=2, str(A.evaluate("Control.st")))
+    check('الجهازان سُجّلا في الخلفية', A.evaluate("Control.st.devices")>=2 or B.evaluate("Control.st.devices")>=2, str(A.evaluate("Control.st")))
     A.locator('#news-btn').click(); A.wait_for_selector('.ctl-rx'); 
     A.locator('.rx[data-k=like]').click(); A.wait_for_timeout(700)
     check('يظهر تفاعلي فوراً', A.locator('.rx[data-k=like].on').count()==1 and A.locator('.rx[data-k=like] span').inner_text()=='1', A.locator('.ctl-rx').inner_text())
@@ -39,7 +39,7 @@ try:
     A.evaluate("""async(k)=>{const v=document.createElement('div');document.body.appendChild(v);window.__v=v;Control.sub='inbox';await Control.panel(v);Control.draft.api=Control.ch.api;const kk=await Sync.deviceKey(true);await Store.set('ctrlapi',await Sec.seal(kk,k))}""",KEY)
     A.evaluate("Control.body()"); A.locator('[data-c=loadinbox]').click(); A.wait_for_selector('.ctl-stats',timeout=8000)
     t=A.locator('#ctl-inbox').inner_text()
-    check('المالك يرى الإحصاءات والرسالة', 'سالم' in t and 'أريد الاشتراك' in t and A.locator('.ctl-stats b').first.inner_text()=='2', t[:150])
+    check('المالك يرى الإحصاءات والرسالة', 'سالم' in t and 'أريد الاشتراك' in t and A.locator('.ctl-stats b').nth(3).inner_text()=='2', t[:150])
     A.locator('[data-c=delmsg]').first.click(); A.wait_for_timeout(900)
     check('حذف الرسالة', 'لا توجد رسائل' in A.locator('#ctl-inbox').inner_text())
     # دون اتصال: التفاعل يُحفظ محلياً ويُرسل لاحقاً
