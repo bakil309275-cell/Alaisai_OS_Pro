@@ -463,3 +463,8 @@ html.in-pip video.pip-on{visibility:visible;position:fixed;inset:0;width:100vw;h
 .eco-wid { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; padding: 8px; border: 1px dashed var(--line, rgba(128, 128, 128, .4)); border-radius: 10px; }
 .eco-wid b { font-size: 1.2rem; letter-spacing: 1px; }
 .eco-alert { background: rgba(255, 170, 0, .12); border-radius: 8px; padding-inline: 6px; }
+
+.ui-fold>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;min-height:32px}.ui-fold>summary::-webkit-details-marker{display:none}.ui-fold>summary::before{content:'▸';opacity:.7}.ui-fold[open]>summary::before{content:'▾'}.ui-fold>summary::after{content:'عرض';margin-inline-start:auto;font-size:12px;opacity:.7;border:1px solid var(--border);border-radius:999px;padding:2px 10px}.ui-fold[open]>summary::after{content:'إخفاء'}.ui-fold>summary>.eco-card-hd{flex:1;margin:0}.ui-fold>summary>strong{flex:1}.ui-fold[open]>summary{margin-bottom:8px}
+.gf-dlg select{width:100%;margin-top:4px;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:var(--glass);color:inherit}
+.gf-dlg .gf-chk{display:flex;align-items:center;gap:8px;align-self:end}.gf-dlg .gf-chk input{width:auto;margin:0}
+.gf-cloud .gf-ghonly,.gf-cloud [data-g=ren],.gf-cloud [data-g=new],.gf-cloud [data-g=view]{display:none!important}

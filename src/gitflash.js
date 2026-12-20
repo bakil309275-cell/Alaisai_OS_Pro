@@ -1,7 +1,7 @@
 /* GitFlash: نافذة إدارة مستودع GitHub من داخل التطبيق: اتصال، شجرة بالطيّ، رفع ملفات ومجلدات، إنشاء، نقل وتسمية، تعديل نص، حذف.
  * كل تعديل = commit واحد ذرّي (Git Data API) دون force-push. الرمز يُحفظ مشفّراً على الجهاز ولا يدخل النسخ الاحتياطية. */
 (function () {
-  const E = UI.esc, K = 'gfcfg', API = 'https://api.github.com';
+  const E = UI.esc, K = 'gfcfg', KC = 'gfcloud', DEF_CL = 'https://alaisai-cloud.bakil309275.workers.dev', API = 'https://api.github.com';
   const MAX_VIEW = 1024 * 1024, IMG = /\.(png|jpe?g|gif|webp|bmp|ico|svg)$/i;
   const enc = (p) => p.split('/').map(encodeURIComponent).join('/');
   const okPath = (p) => !!p && p.length < 250 && !/^\/|\/$|\/\/|\\|[\u0000-\u001f]/.test(p) && !p.split('/').some((x) => x === '.' || x === '..' || x === '.git');
@@ -10,15 +10,129 @@
   const txt64 = (t) => { const u = new TextEncoder().encode(t); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); };
 
   const GitFlash = {
-    st: { cfg: null, tree: [], open: new Set(), q: '', busy: false, sel: new Set(), selMode: false },
-    async loadCfg() { try { const k = await Sync.deviceKey(false), s = await Store.get(K); if (k && s) return JSON.parse(await Sec.open(k, s)); } catch (_) { /* لا شيء */ } return null; },
-    async saveCfg(c) { const k = await Sync.deviceKey(true); if (!k) throw new Error('التخزين المشفّر غير متاح في هذا المتصفح'); await Store.set(K, await Sec.seal(k, JSON.stringify(c))); },
+    st: { dest: 'gh', cl: null, stop: false, ctl: new Set(), cfg: null, tree: [], open: new Set(), q: '', busy: false, sel: new Set(), selMode: false },
+    async loadCfg(key = K) { try { const k = await Sync.deviceKey(false), s = await Store.get(key); if (k && s) return JSON.parse(await Sec.open(k, s)); } catch (_) { /* لا شيء */ } return null; },
+    async saveCfg(c, key = K) { const k = await Sync.deviceKey(true); if (!k) throw new Error('التخزين المشفّر غير متاح في هذا المتصفح'); await Store.set(key, await Sec.seal(k, JSON.stringify(c))); },
 
     /** لوحة تبويب الإدارة: وصف وزر فتح النافذة */
     panel(v) {
       v.innerHTML = `<div class="panel-card"><h3>⚡ GitFlash: رفع وإدارة المستودع</h3><p class="muted">نافذة واحدة لربط مستودع GitHub، واستعراض ملفاته بالطيّ، ورفع ملفات أو مجلد كامل بـ commit واحد، وإنشاء ونقل وتعديل وحذف، دون أي تطبيق إضافي.</p>
         <button class="btn btn-primary" data-gf="open" style="width:100%">⚡ فتح GitFlash</button></div>`;
       v.querySelector('[data-gf=open]').onclick = () => this.open();
+    },
+
+
+    // ---------- العيسائي كلاود (وجهة بديلة لـ GitHub) ----------
+    cloud() { return this.st.dest === 'cloud'; },
+    clBase() { return ((this.st.cl && this.st.cl.url) || '').replace(/\/+$/, ''); },
+    /** طلب إلى API العيسائي كلاود: gzip للحمولة الكبيرة، مهلة، وإعادة محاولة عند 429/5xx/انقطاع، وإيقاف فوري */
+    async clApi(path, o = {}) {
+      const c = this.st.cl, url = this.clBase() + '/api' + path;
+      const headers = { Authorization: 'Bearer ' + c.key }, plain = o.body ? JSON.stringify(o.body) : undefined;
+      if (plain) headers['Content-Type'] = 'application/json';
+      let payload = plain, gz = false;
+      if (plain && plain.length > 16384 && this.st.gz !== false && typeof CompressionStream !== 'undefined') {
+        try { payload = await new Response(new Blob([plain]).stream().pipeThrough(new CompressionStream('gzip'))).blob(); headers['Content-Encoding'] = 'gzip'; gz = true; } catch (_) { payload = plain; }
+      }
+      let tries = 0; const max = o.resilient ? 6 : 1;
+      for (;;) {
+        if (this.st.stop) throw new Error('تم الإيقاف');
+        const ctl = new AbortController(); this.st.ctl.add(ctl); let timed = false;
+        const timer = setTimeout(() => { timed = true; try { ctl.abort(); } catch (_) { /* لا شيء */ } }, o.timeout || 60000);
+        try {
+          const send = (b, h) => fetch(url, { method: o.method || 'GET', headers: h, body: b, signal: ctl.signal });
+          let res = await send(payload, headers);
+          if (gz && !res.ok && [400, 411, 413, 415, 500].includes(res.status)) { const h2 = Object.assign({}, headers); delete h2['Content-Encoding']; const r2 = await send(plain, h2); if (r2.ok) this.st.gz = false; res = r2; }
+          let d = null; try { d = await res.json(); } catch (_) { /* لا JSON */ }
+          if (!res.ok) {
+            if (o.resilient && [429, 500, 502, 503, 504].includes(res.status) && ++tries < max) { this.log('warn', '↻ الخادم مشغول (' + res.status + ') إعادة المحاولة ' + tries + '/' + (max - 1)); await new Promise((r) => setTimeout(r, res.status === 429 ? 4000 : 1500 * tries)); continue; }
+            const e = new Error((d && (d.message || d.error)) || 'HTTP ' + res.status); e.status = res.status; throw e;
+          }
+          return d;
+        } catch (e) {
+          if (this.st.stop) throw new Error('تم الإيقاف');
+          if (e && e.status) throw e;
+          if (gz && e.name === 'TypeError' && !timed) { this.st.gz = false; gz = false; payload = plain; delete headers['Content-Encoding']; continue; }
+          if (o.resilient && ++tries < max) { this.log('warn', timed ? '⏳ انتهت المهلة، إعادة المحاولة…' : '📡 انقطع الاتصال، إعادة المحاولة…'); await new Promise((r) => setTimeout(r, 2500)); continue; }
+          throw new Error(timed ? 'انتهت مهلة الاتصال' : e.message || 'تعذّر الاتصال بالعيسائي كلاود');
+        } finally { clearTimeout(timer); this.st.ctl.delete(ctl); }
+      }
+    },
+    async connectCloud(c) {
+      if (!/^https:\/\/[\w.-]+(:\d+)?$/.test(c.url.replace(/\/+$/, '')) || !/^alc_[\w-]{16,}$/.test(c.key)) throw new Error('تحقق من رابط العيسائي كلاود والمفتاح (alc_…)');
+      c.url = c.url.replace(/\/+$/, ''); this.st.cl = c; this.st.stop = false;
+      const me = await this.clApi('/auth/me');
+      const pl = await this.clApi('/projects?limit=100'), list = (pl && pl.projects) || [];
+      this.st.projects = list; const dl = this.el.querySelector('#gf-pl'); if (dl) dl.innerHTML = list.map((p) => `<option value="${E(p.name)}">`).join('');
+      await this.saveCfg(c, KC);
+      this.set('✅ متصل بالعيسائي كلاود' + (me && me.user && me.user.email ? ': ' + me.user.email : '')); this.log('ok', 'تم الاتصال بالعيسائي كلاود (' + list.length + ' مشروع)');
+      await this.loadTree();
+    },
+    /** يعيد مشروع الوجهة (بالاسم أو المعرّف النصي)، وينشئه عند الحاجة */
+    async clProject(create) {
+      const c = this.st.cl, name = (this.el.querySelector('[name=proj]').value || c.name || '').trim(); if (!name) throw new Error('اكتب اسم المشروع');
+      c.name = name; const low = name.toLowerCase();
+      let p = (this.st.projects || []).find((x) => x.name.toLowerCase() === low || x.slug === low);
+      if (!p && create) { const r = await this.clApi('/projects', { method: 'POST', body: { name, deployType: 'static' } }); p = r && r.project; if (!p) throw new Error('تعذّر إنشاء المشروع'); (this.st.projects = this.st.projects || []).push(p); this.log('ok', '🆕 أُنشئ المشروع «' + name + '»'); const dl = this.el.querySelector('#gf-pl'); if (dl) dl.innerHTML += `<option value="${E(p.name)}">`; }
+      return p || null;
+    },
+    async cloudTree() {
+      const p = await this.clProject(false); if (!p) { this.st.tree = []; return null; }
+      const m = await this.clApi('/projects/' + p.id + '/manifest');
+      this.st.tree = ((m && m.files) || []).map((x) => ({ path: x.path, sha: x.sha, type: 'blob' })); this.st.truncated = false; return p;
+    },
+    /** رفع ملف بملف بالتوازي + حذف + نشر اختياري + فحص وإصلاح. entries: {path, file|content} للرفع، {path, sha:null} للحذف */
+    async cloudCommit(entries, message, prog) {
+      this.st.cl.publish = !!this.el.querySelector('[name=pub]').checked;
+      const p = await this.clProject(true), ups = entries.filter((e) => e.file || e.content != null), dels = entries.filter((e) => e.sha === null);
+      const conc = Math.max(1, Math.min(30, +this.el.querySelector('[name=conc]').value || 8)), q = ups.slice(), skipped = []; let done = 0, saved = 0;
+      this.st.stop = false;
+      const send = async (e) => {
+        const content = e.file ? (e.file.size ? await b64(e.file) : '') : e.content, size = e.file ? e.file.size : content.length * 0.75;
+        try { const r = await this.clApi('/projects/' + p.id + '/upload-folder', { method: 'POST', body: { files: [{ path: e.path, content }] }, resilient: true, timeout: Math.max(60000, Math.min(180000, Math.round(size / 15000) * 1000)) }); saved += (r && r.count) || 0; (r && r.skipped || []).forEach((x) => skipped.push(x)); }
+        catch (err) { if (this.st.stop) throw err; skipped.push({ path: e.path, reason: err.message }); }
+        if (prog) prog(++done, ups.length);
+      };
+      await Promise.all(Array.from({ length: Math.min(conc, q.length) }, async () => { for (let e; !this.st.stop && (e = q.shift());) await send(e); }));
+      if (this.st.stop) throw new Error('تم الإيقاف');
+      if (skipped.length) { this.log('warn', '⚠ تعذّر رفع ' + skipped.length + ' ملف:'); skipped.slice(0, 15).forEach((x) => this.log('warn', '  ' + x.path + ' — ' + x.reason)); }
+      let deleted = 0;
+      for (let i = 0; i < dels.length; i += 200) { const paths = dels.slice(i, i + 200).map((d) => d.path); await this.clApi('/projects/' + p.id + '/delete-many', { method: 'POST', body: { paths }, resilient: true }); deleted += paths.length; }
+      if (dels.length) this.log('ok', '🗑 حُذف ' + deleted + ' ملف');
+      if ((saved || deleted) && this.st.cl.publish) {
+        this.log('info', '🚀 نشر الموقع…');
+        try {
+          const pub = await this.clApi('/projects/' + p.id + '/publish', { method: 'POST', body: {}, resilient: true });
+          let so = this.clBase(); try { const o = await (await fetch(so + '/api/site-origin')).json(); if (o && o.origin) so = o.origin; } catch (_) { /* الأصل الافتراضي */ }
+          this.log('ok', '🌐 ' + so + (pub.url || '/sites/' + p.slug + '/'));
+          await this.cloudCheck(p, ups);
+        } catch (e) { this.log('err', '❌ فشل النشر: ' + e.message); }
+      }
+      return saved > 0 || deleted > 0 || !skipped.length;
+    },
+    /** فحص الموقع المنشور: ملفات مرجعية ناقصة تُصلَح تلقائياً من الملفات المرفوعة الآن إن وُجدت */
+    async cloudCheck(p, ups) {
+      let ck = await this.clApi('/projects/' + p.id + '/check'); const miss = (ck && ck.missing) || [];
+      if (!miss.length) return this.log('ok', '✅ الفحص: كل الملفات المرجعية موجودة');
+      this.log('warn', '⚠ ملفات ناقصة (' + miss.length + '): ' + miss.slice(0, 8).map((m) => m.path + (m.from ? ' ← ' + m.from : '')).join(' • '));
+      const by = new Map(ups.map((u) => [u.path, u])), fix = miss.filter((m) => by.has(m.path));
+      if (!fix.length) return;
+      for (const m of fix) { const e = by.get(m.path); await this.clApi('/projects/' + p.id + '/upload-folder', { method: 'POST', body: { files: [{ path: m.path, content: e.file ? (e.file.size ? await b64(e.file) : '') : e.content }] }, resilient: true }); }
+      await this.clApi('/projects/' + p.id + '/publish', { method: 'POST', body: {}, resilient: true }); this.log('ok', '🔧 أُصلح ' + fix.length + ' ملف وأُعيد النشر');
+    },
+    async cloudZip() {
+      try {
+        const p = await this.clProject(false); if (!p) return UI.toast('المشروع غير موجود', 'warn');
+        const r = await this.clApi('/projects/' + p.id + '/download-link', { method: 'POST', body: {} }); if (!r || !r.files) return UI.toast('المشروع فارغ', 'warn');
+        const a = document.createElement('a'); a.href = this.clBase() + '/api/download/' + r.token; a.download = r.name || 'project.zip'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); this.log('info', '⬇ تنزيل ' + (r.name || '') + ' (' + r.files + ' ملف)');
+      } catch (e) { this.log('err', '❌ ' + e.message); }
+    },
+    setDest(d) {
+      this.st.dest = d; this.st.tree = []; this.st.sel.clear(); this.st.selMode = false; this.el.classList.toggle('gf-cloud', d === 'cloud');
+      const f = this.el.querySelector('form.gf-conn'); f.querySelector('.gf-gh').hidden = d === 'cloud'; f.querySelector('.gf-cl').hidden = d !== 'cloud';
+      this.el.querySelector('.gf-ttl').textContent = d === 'cloud' ? '📂 ملفات المشروع في العيسائي كلاود' : '📂 ملفات المستودع';
+      this.set('غير متصل. المفتاح يُحفظ مشفّراً على جهازك فقط.'); this.el.querySelector('.gf-tree').textContent = ''; this.drawTree();
+      this.st.cfg = null; if (d !== 'cloud') this.st.cl = null;
     },
 
     // ---------- الاتصال بـ GitHub ----------
@@ -36,6 +150,7 @@
     log(type, msg) { const l = this.el && this.el.querySelector('.gf-log'); if (!l) return; const d = document.createElement('div'); d.className = type; d.textContent = new Date().toLocaleTimeString('en-GB') + '  ' + msg; l.appendChild(d); l.scrollTop = l.scrollHeight; },
     repo() { const c = this.st.cfg; return `/repos/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.repo)}`; },
     set(txt, bad) { const s = this.el.querySelector('.gf-status'); s.textContent = txt; s.className = 'gf-status' + (bad ? ' bad' : ''); },
+    stopBtn(on) { const b = this.el && this.el.querySelector('[data-g=stop]'); if (b) b.hidden = !on || !this.cloud(); },
     bar(p) { const b = this.el.querySelector('.gf-bar i'); b.style.width = p + '%'; },
 
     async connect(c) {
@@ -51,6 +166,7 @@
     async loadTree() {
       const box = this.el.querySelector('.gf-tree'); box.textContent = 'جاري التحميل…';
       try {
+        if (this.cloud()) { const p = await this.cloudTree(); if (!p) { box.textContent = 'المشروع غير موجود، سيُنشأ عند أول رفع.'; return; } this.drawTree(); return; }
         const h = await this.head(); if (!h) { this.st.tree = []; box.textContent = 'المستودع أو الفرع فارغ. ارفع أول ملفاتك.'; return; }
         const t = await this.api(`${this.repo()}/git/trees/${h.tree}?recursive=1`);
         this.st.tree = (t.tree || []).filter((x) => x.type === 'blob'); this.st.truncated = !!t.truncated; if (t.truncated) this.log('warn', 'المستودع كبير: عُرض جزء من الشجرة');
@@ -73,6 +189,7 @@
 
     /** commit واحد لعدة تغييرات. entries: [{path, sha|null, content?(base64)}]. يعيد false إن لم يتغير شيء */
     async commit(entries, message, prog) {
+      if (this.cloud()) return this.cloudCommit(entries, message, prog);
       const base = this.repo(), br = this.st.cfg.branch;
       const blobs = entries.filter((e) => e.content != null); let done = 0;
       const q = blobs.slice(); const conc = Math.max(1, Math.min(30, +this.el.querySelector('[name=conc]').value || 10));
@@ -97,10 +214,10 @@
     },
     async run(label, fn) {
       if (this.st.busy) return UI.toast('انتظر انتهاء العملية الجارية', 'warn');
-      this.st.busy = true; this.el.classList.add('busy');
+      this.st.busy = true; this.el.classList.add('busy'); this.stopBtn(1);
       try { this.log('info', label + '…'); const r = await fn(); this.log('ok', r === false ? 'لا تغيير: الملفات مطابقة لما في المستودع' : '✅ تم'); this.bar(100); await this.loadTree(); }
       catch (e) { this.log('err', '❌ ' + e.message); }
-      finally { this.st.busy = false; this.el.classList.remove('busy'); setTimeout(() => this.bar(0), 2500); }
+      finally { this.st.busy = false; this.el.classList.remove('busy'); this.stopBtn(0); setTimeout(() => this.bar(0), 2500); }
     },
 
     // ---------- العمليات ----------
@@ -148,16 +265,16 @@ ${L('🆕 الجديد', c.nw)}${L('✏️ المختلف', c.ch)}${L('➖ ال�
       const bad = files.find((f) => !okPath(f.path)); if (bad) return UI.toast('مسار غير صالح: ' + bad.path, 'error');
       if (root && !okPath(root)) return UI.toast('مسار الجذر غير صالح', 'error');
       if (this.st.busy) return UI.toast('انتظر انتهاء العملية الجارية', 'warn');
-      let c, pick; this.st.busy = true; this.el.classList.add('busy');
+      let c, pick; this.st.busy = true; this.el.classList.add('busy'); this.stopBtn(1);
       try { this.log('info', 'مقارنة ' + files.length + ' ملف بالمستودع…'); c = await this.compare(files, root); this.log('ok', 'جديد ' + c.nw.length + ' • مختلف ' + c.ch.length + ' • مطابق ' + c.same.length + ' • زائد ' + c.extra.length); }
-      catch (e) { this.log('err', '❌ ' + e.message); this.st.busy = false; this.el.classList.remove('busy'); return; }
-      this.st.busy = false; this.el.classList.remove('busy'); this.bar(0);
+      catch (e) { this.log('err', '❌ ' + e.message); this.st.busy = false; this.el.classList.remove('busy'); this.stopBtn(0); return; }
+      this.st.busy = false; this.el.classList.remove('busy'); this.stopBtn(0); this.bar(0);
       pick = await this.pickSync(c); if (!pick) return this.set('أُلغي الرفع');
       const up = pick.mode === 'all' ? c.nw.concat(c.ch, c.same) : c.nw.concat(c.ch), del = pick.del ? c.extra : [];
       if (!up.length && !del.length) return UI.toast('لا شيء ليُرفع: المستودع مطابق للمجلد', 'success');
       const total = up.reduce((t, f) => t + f.file.size, 0), m2 = msg + (pick.mode === 'diff' ? ' (' + c.nw.length + ' جديد، ' + c.ch.length + ' معدّل' + (del.length ? '، ' + del.length + ' محذوف' : '') + ')' : '');
       await this.run('رفع ' + up.length + ' ملف (' + size(total) + ')' + (del.length ? ' وحذف ' + del.length + ' زائد' : ''), async () => {
-        const entries = []; for (const f of up) entries.push({ path: f.path, content: await b64(f.file) }); for (const d of del) entries.push({ path: d.path, sha: null });
+        const entries = []; for (const f of up) entries.push(this.cloud() ? { path: f.path, file: f.file } : { path: f.path, content: await b64(f.file) }); for (const d of del) entries.push({ path: d.path, sha: null });
         return this.commit(entries, m2, (d, n) => { this.bar(Math.round(d / n * 80)); if (d % 5 === 0 || d === n) this.log('info', d + '/' + n); });
       });
     },
@@ -253,27 +370,31 @@ ${L('🆕 الجديد', c.nw)}${L('✏️ المختلف', c.ch)}${L('➖ ال�
       }
     },
     async open() {
-      const cfg = (await this.loadCfg()) || {}, sc = (window.Sync && Sync.cfg) || {};
+      const cfg = (await this.loadCfg()) || {}, ccf = (await this.loadCfg(KC)) || {}, sc = (window.Sync && Sync.cfg) || {};
       const zipMeta = document.querySelector('meta[name="alaisai-project-zip"]');
       const zipUrl = zipMeta ? zipMeta.content : '';
-      const ov = document.createElement('div'); ov.className = 'dialog-overlay'; this.el = ov; this.st.cfg = null; this.st.tree = []; this.st.q = '';
+      const ov = document.createElement('div'); ov.className = 'dialog-overlay'; this.el = ov; this.st.cfg = null; this.st.cl = null; this.st.dest = 'gh'; this.st.stop = false; this.st.projects = []; this.st.tree = []; this.st.q = '';
       ov.innerHTML = `<div class="dialog gf-dlg" role="dialog" aria-modal="true" aria-label="GitFlash"><h3>⚡ GitFlash</h3>
-        <form class="gf-conn" autocomplete="off"><div class="gf-g"><label>المالك<input name="owner" dir="ltr" value="${E(cfg.owner || sc.owner || 'bakil309275-cell')}" placeholder="username"></label><label>المستودع<input name="repo" dir="ltr" value="${E(cfg.repo || sc.repo || 'Alaisai_OS_Pro')}" placeholder="repo-name"></label>
-          <label>الفرع<input name="branch" dir="ltr" value="${E(cfg.branch || sc.branch || 'main')}"></label><label>الرمز (Token)<input name="token" type="password" dir="ltr" value="${E(cfg.token || '')}" placeholder="github_pat_…"></label></div>
-          <div class="gf-btns"><button class="btn btn-primary" type="submit">🔗 اتصال</button><button class="btn" type="button" data-g="mk">➕ إنشاء مستودع</button>${zipUrl ? `<a class="btn" href="${E(zipUrl)}" download="Alaisai_OS_Pro-v${E(window.ALAISAI_VERSION || '2.20.0')}.zip">📦 تنزيل المشروع (.zip)</a>` : ''}</div><p class="gf-status muted">غير متصل. الرمز يُحفظ مشفّراً على جهازك فقط.</p></form>
+        <form class="gf-conn" autocomplete="off"><label>الوجهة<select name="dest" class="gf-dest"><option value="gh">GitHub</option><option value="cloud">☁ العيسائي كلاود</option></select></label>
+        <div class="gf-gh"><div class="gf-g"><label>المالك<input name="owner" dir="ltr" value="${E(cfg.owner || sc.owner || 'bakil309275-cell')}" placeholder="username"></label><label>المستودع<input name="repo" dir="ltr" value="${E(cfg.repo || sc.repo || 'Alaisai_OS_Pro')}" placeholder="repo-name"></label>
+          <label>الفرع<input name="branch" dir="ltr" value="${E(cfg.branch || sc.branch || 'main')}"></label><label>الرمز (Token)<input name="token" type="password" dir="ltr" value="${E(cfg.token || '')}" placeholder="github_pat_…"></label></div></div>
+        <div class="gf-cl" hidden><div class="gf-g"><label>رابط العيسائي كلاود<input name="curl" dir="ltr" value="${E(ccf.url || DEF_CL)}"></label><label>مفتاح الدفع (alc_…)<input name="ckey" type="password" dir="ltr" value="${E(ccf.key || '')}" placeholder="alc_…"></label><label>اسم المشروع<input name="proj" dir="ltr" list="gf-pl" value="${E(ccf.name || '')}" placeholder="my-site"><datalist id="gf-pl"></datalist></label><label class="gf-chk"><input type="checkbox" name="pub" ${ccf.publish === false ? '' : 'checked'}> 🚀 انشر الموقع بعد الرفع</label></div></div>
+          <div class="gf-btns"><button class="btn btn-primary" type="submit">🔗 اتصال</button><button class="btn gf-ghonly" type="button" data-g="mk">➕ إنشاء مستودع</button>${zipUrl ? `<a class="btn" href="${E(zipUrl)}" download="Alaisai_OS_Pro-v${E(window.ALAISAI_VERSION || '2.20.0')}.zip">📦 تنزيل المشروع (.zip)</a>` : ''}</div><p class="gf-status muted">غير متصل. الرمز يُحفظ مشفّراً على جهازك فقط.</p></form>
         <section class="gf-up"><h4>⬆ رفع إلى المستودع</h4><div class="gf-g"><label>مسار الجذر (اختياري)<input name="root" dir="ltr" placeholder="مثال: addons"></label><label>ملفات بالتوازي<input name="conc" type="number" min="1" max="30" value="10"></label></div>
-          <label>رسالة الـ commit<input name="msg" value="رفع عبر العيسائي برو"></label><div class="gf-btns" style="margin-top:8px">${zipUrl ? '<button class="btn btn-primary" type="button" data-g="pushproj">🚀 دفع المشروع الحالي لـ GitHub</button>' : ''}<button class="btn btn-success" type="button" data-g="add">➕ إضافة ملفات أو مجلد</button></div><div class="gf-bar"><i></i></div><div class="gf-log" dir="ltr" aria-live="polite"></div></section>
-        <section><h4>📂 ملفات المستودع</h4><div class="gf-btns"><button class="btn btn-sm" data-g="rf">🔄 تحديث</button><button class="btn btn-sm" data-g="vf">🔍 مطابقة الإصدار</button><button class="btn btn-sm" data-g="xa">فتح الكل</button><button class="btn btn-sm" data-g="ca">طيّ الكل</button><button class="btn btn-sm" data-g="nf">＋ ملف</button><button class="btn btn-sm" data-g="nd">＋ مجلد</button><button class="btn btn-sm" data-g="zip">⬇ ZIP</button></div>
+          <label>رسالة الـ commit<input name="msg" value="رفع عبر العيسائي برو"></label><div class="gf-btns" style="margin-top:8px">${zipUrl ? '<button class="btn btn-primary" type="button" data-g="pushproj">🚀 دفع المشروع الحالي لـ GitHub</button>' : ''}<button class="btn btn-success" type="button" data-g="add">➕ إضافة ملفات أو مجلد</button></div><div class="gf-btns"><button class="btn btn-danger btn-sm" type="button" data-g="stop" hidden>⏹ إيقاف</button></div><div class="gf-bar"><i></i></div><div class="gf-log" dir="ltr" aria-live="polite"></div></section>
+        <section><h4 class="gf-ttl">📂 ملفات المستودع</h4><div class="gf-btns"><button class="btn btn-sm" data-g="rf">🔄 تحديث</button><button class="btn btn-sm gf-ghonly" data-g="vf">🔍 مطابقة الإصدار</button><button class="btn btn-sm" data-g="xa">فتح الكل</button><button class="btn btn-sm" data-g="ca">طيّ الكل</button><button class="btn btn-sm gf-ghonly" data-g="nf">＋ ملف</button><button class="btn btn-sm gf-ghonly" data-g="nd">＋ مجلد</button><button class="btn btn-sm" data-g="zip">⬇ ZIP</button></div>
           <div class="gf-selbar" hidden><span data-g="selinfo"></span><button class="btn btn-sm" data-g="selall">تحديد الكل</button><button class="btn btn-sm btn-danger" data-g="seldel">🗑 حذف المحدد</button><button class="btn btn-sm" data-g="seloff">✕ إلغاء</button></div><p class="muted sm">اضغط مطوّلاً على ملف أو مجلد لتحديد عدة عناصر وحذفها معاً.</p><input class="gf-q" type="search" placeholder="ابحث في المسارات…" aria-label="بحث"><div class="gf-tree" role="tree" aria-label="ملفات المستودع" aria-multiselectable="true"><p class="muted">اتصل بالمستودع أولاً.</p></div></section>
         <div class="dialog-actions"><span class="grow"></span><button class="btn" data-g="x">إغلاق</button></div></div>`;
       document.getElementById('dialog-root').appendChild(ov);
-      const ready = () => this.st.cfg || (UI.toast('اتصل بالمستودع أولاً', 'warn'), false);
+      const ready = () => (this.cloud() ? this.st.cl : this.st.cfg) || (UI.toast(this.cloud() ? 'اتصل بالعيسائي كلاود أولاً' : 'اتصل بالمستودع أولاً', 'warn'), false);
+      ov.querySelector('.gf-dest').addEventListener('change', (e) => this.setDest(e.target.value));
       ov.querySelector('form.gf-conn').addEventListener('submit', async (e) => {
         e.preventDefault(); const f = e.target;
+        if (this.cloud()) { try { await this.connectCloud({ url: f.curl.value.trim(), key: f.ckey.value.trim(), name: f.proj.value.trim(), publish: f.pub.checked }); } catch (err) { this.st.cl = null; this.set('❌ ' + err.message, true); this.log('err', err.message); } return; }
         try { await this.connect({ owner: f.owner.value.trim(), repo: f.repo.value.trim(), branch: f.branch.value.trim() || 'main', token: f.token.value.trim() }); }
         catch (err) { this.st.cfg = null; this.set('❌ ' + err.message, true); this.log('err', err.message); }
       });
-      UI.pullRefresh(ov.querySelector('.gf-dlg'), async () => { if (this.st.cfg) await this.loadTree(); });
+      UI.pullRefresh(ov.querySelector('.gf-dlg'), async () => { if (this.cloud() ? this.st.cl : this.st.cfg) await this.loadTree(); });
       ov.querySelector('.gf-q').addEventListener('input', (e) => { this.st.q = e.target.value; this.drawTree(); });
       // ضغطة مطوّلة (0.5 ث) على صف = بدء التحديد المتعدد؛ وفي وضع التحديد النقر يبدّل التحديد
       let lp = null, lpx = 0, lpy = 0, lpDone = false; const tree = ov.querySelector('.gf-tree');
@@ -292,6 +413,7 @@ ${L('🆕 الجديد', c.nw)}${L('✏️ المختلف', c.ch)}${L('➖ ال�
         if (g === 'x') ov.remove();
         else if (g === 'mk') this.createRepo();
         else if (g === 'seloff') this.selOff();
+        else if (g === 'stop') { this.st.stop = true; this.st.ctl.forEach((c) => { try { c.abort(); } catch (_) { /* لا شيء */ } }); this.log('warn', '⏹ جاري الإيقاف…'); }
         else if (g === 'selall') { this.st.tree.forEach((f) => this.st.sel.add(f.path)); this.drawTree(); }
         else if (g === 'seldel') this.removeMany();
         else if (g === 'tg') { this.st.open.has(p) ? this.st.open.delete(p) : this.st.open.add(p); this.drawTree(); }
@@ -303,6 +425,7 @@ ${L('🆕 الجديد', c.nw)}${L('✏️ المختلف', c.ch)}${L('➖ ال�
         else if (g === 'xa') { this.st.tree.forEach((f) => f.path.split('/').slice(0, -1).reduce((a, s) => { a = a ? a + '/' + s : s; this.st.open.add(a); return a; }, '')); this.drawTree(); }
         else if (g === 'ca') { this.st.open.clear(); this.drawTree(); }
         else if (g === 'nf' || g === 'nd') this.create('', g === 'nd');
+        else if (g === 'zip' && this.cloud()) this.cloudZip();
         else if (g === 'zip') { const c = this.st.cfg; window.open(`https://github.com/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.repo)}/archive/refs/heads/${enc(c.branch)}.zip`, '_blank', 'noopener'); }
         else if (g === 'new') this.create(p, false);
         else if (g === 'view') this.view(p);
@@ -310,7 +433,8 @@ ${L('🆕 الجديد', c.nw)}${L('✏️ المختلف', c.ch)}${L('➖ ال�
         else if (g === 'del') this.remove(p, dir);
       });
       ov.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('.dialog-overlay ~ .dialog-overlay')) ov.remove(); });
-      if (cfg.token) ov.querySelector('form.gf-conn').requestSubmit();
+      if (ccf.key && !cfg.token) { const d = ov.querySelector('.gf-dest'); d.value = 'cloud'; this.setDest('cloud'); ov.querySelector('form.gf-conn').requestSubmit(); }
+      else if (cfg.token) ov.querySelector('form.gf-conn').requestSubmit();
     },
   };
   window.GitFlash = GitFlash;

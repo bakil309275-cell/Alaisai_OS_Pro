@@ -1638,6 +1638,7 @@
     },
 
     bindEvents(host, targetLabel = '', targetId = 0) {
+      UI.autoFold(host);
       host._ecoTargetId = targetId;
       if (host._ecoBound) { host._ecoTarget = targetLabel; return; }
       host._ecoBound = 1;

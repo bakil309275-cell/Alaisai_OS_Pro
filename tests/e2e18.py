@@ -34,8 +34,8 @@ try:
     check('واجهة تحكم موحّدة واحدة: شريط تقدم وأزرار أسفل المقطع بلا أزرار مكرّرة', page.evaluate("(()=>{const v=document.querySelector('video.comm-vid');const w=v.closest('.vwrap');return !v.controls && !!w.querySelector('.vhud-seek') && w.querySelectorAll('.vhud-bot').length===1 && !document.querySelector('.vb, .vb-exp')})()"))
     # زر R2 للمالك
     page.evaluate("Community.owner=%s"%json.dumps(OWN)); page.click('.comm-tab[data-v=owner]') if page.locator('.comm-tab[data-v=owner]').count() else page.evaluate("Community.go('owner')")
-    page.wait_for_selector('#own-stor [data-stor]', timeout=10000); check('بطاقة التخزين تعرض R2 مربوطاً وزر التفعيل', 'مربوطة' in page.inner_text('#own-stor') and 'D1' in page.inner_text('#own-stor'))
-    page.click('#own-stor [data-stor]'); page.wait_for_function("document.querySelector('#own-stor').innerText.includes('R2 (حتى')", timeout=8000)
+    page.wait_for_selector('#own-stor [data-stor]', state='attached', timeout=10000); page.evaluate("document.querySelectorAll('details.ui-fold').forEach(d=>d.open=true)"); check('بطاقة التخزين تعرض R2 مربوطاً وزر التفعيل', 'مربوطة' in page.text_content('#own-stor') and 'D1' in page.text_content('#own-stor'))
+    page.click('#own-stor [data-stor]'); page.wait_for_function("document.querySelector('#own-stor').textContent.includes('R2 (حتى')", timeout=8000)
     check('زر واحد يفعّل R2', True)
     br.close()
 finally:

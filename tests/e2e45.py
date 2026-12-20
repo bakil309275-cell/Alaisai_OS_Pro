@@ -34,7 +34,7 @@ with sync_playwright() as p:
     }""", [CFG, ME])
     out = pg.evaluate("""async () => {
       const r = {}; const h = (id) => { let d = document.getElementById(id); if (!d) { d = document.createElement('div'); d.id = id; document.body.appendChild(d); } return d; };
-      Commerce.renderSubSection(h('t1')); r.sub = h('t1').innerText;
+      Commerce.renderSubSection(h('t1')); r.sub = h('t1').textContent;
       Commerce.renderAdsView(h('t2')); r.ads = h('t2').innerText;
       Commerce.renderFeedExtras(h('t3')); r.feed = h('t3').innerText;
       r.tabs = {}; Commerce.st.ownerSub = 'cards-gen'; Commerce._showCards = false; await Commerce.renderOwnerDashboard(h('t5')); r.cardsHidden = h('t5').innerText;

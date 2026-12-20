@@ -233,6 +233,19 @@
     new MutationObserver(() => { UI.eyes(); if (!q) q = requestAnimationFrame(tick); }).observe(document.documentElement, { childList: true, subtree: true });
     document.addEventListener('DOMContentLoaded', () => { UI.eyes(); tick(); });
   }
+  /** أقسام ثقيلة تُطوى افتراضياً وتُفتح بالضغط على عنوانها («عرض/إخفاء»)؛ حالة كل قسم تبقى طوال الجلسة رغم إعادة الرسم */
+  UI._fold = {};
+  const FOLD = ['مستحقاتي كصانع محتوى', 'باقات اشتراك العيسائي برو', 'حدود التحويل بين المحافظ', 'نسخة احتياطية للحسابات', 'إشعارات أندرويد', 'نسخ الخادم اليومية', 'تخزين الملفات والفيديو'];
+  UI.autoFold = (root) => {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('.ctl-card:not([data-folded])').forEach((card) => {
+      const hd = card.firstElementChild; if (!hd || !/^(STRONG|DIV)$/.test(hd.tagName)) return;
+      const t = (hd.textContent || '').trim(), k = FOLD.find((x) => t.includes(x)); if (!k) return;
+      const nodes = [...card.childNodes], d = document.createElement('details'), s = document.createElement('summary');
+      d.className = 'ui-fold'; d.dataset.fold = k; d.open = !!UI._fold[k]; s.appendChild(hd); d.appendChild(s); nodes.slice(1).forEach((n) => d.appendChild(n)); card.appendChild(d); card.dataset.folded = '1';
+    });
+  };
+  document.addEventListener('toggle', (e) => { const d = e.target; if (d && d.matches && d.matches('details[data-fold]')) UI._fold[d.dataset.fold] = d.open; }, true);
   /** يعطّل الزر ويُظهر «جارٍ…» حتى ينتهي الطلب فلا يظن المستخدم أنه معطّل ولا ينقر مرتين */
   UI.busy = async (btn, text, fn) => {
     if (!btn || btn.dataset.busy) return;

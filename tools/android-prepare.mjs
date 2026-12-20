@@ -9,6 +9,78 @@ const PERMS = ['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', 'RECORD
 const LEGACY = ['READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']   // للمجلد على الهاتف في أندرويد 9 وأقدم فقط (maxSdkVersion=28);
 
 // نشاط أندرويد الرئيسي: يدخل نمط «صورة داخل صورة» عند الخروج من التطبيق إن كان فيديو بصوت قيد التشغيل (تبلغه الصفحة عبر AlaisaiPip.set)
+// منتقي المجلدات الأصلي (Storage Access Framework): نافذة النظام التي فيها «استخدام هذا المجلد».
+// WebView لا يدعم <input webkitdirectory> فكان يفتح قائمة ملفات عادية. يعيد قائمة الملفات بمساراتها، ويقرأ المحتوى على دفعات.
+const FOLDER_JAVA = String.raw`
+  private static final int REQ_TREE = 7741;
+
+  public class FolderBridge {
+    @JavascriptInterface
+    public void pick() {
+      runOnUiThread(() -> {
+        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_TREE); }
+        catch (Exception e) { emitFolder("{\"error\":\"unsupported\"}"); }
+      });
+    }
+    @JavascriptInterface
+    public String chunk(String uri, int off, int len) {
+      try (android.os.ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(Uri.parse(uri), "r")) {
+        if (pfd == null) return "";
+        java.io.FileInputStream in = new java.io.FileInputStream(pfd.getFileDescriptor());
+        in.getChannel().position(off);
+        byte[] buf = new byte[len]; int r = 0;
+        while (r < len) { int n = in.read(buf, r, len - r); if (n < 0) break; r += n; }
+        return r <= 0 ? "" : Base64.encodeToString(buf, 0, r, Base64.NO_WRAP);
+      } catch (Exception e) { return ""; }
+    }
+  }
+
+  private void walkTree(Uri tree, String docId, String base, JSONArray out, int depth) throws Exception {
+    if (depth > 14 || out.length() > 20000) return;
+    Uri kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId);
+    String[] cols = { DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE };
+    try (Cursor c = getContentResolver().query(kids, cols, null, null, null)) {
+      while (c != null && c.moveToNext()) {
+        String id = c.getString(0), nm = c.getString(1), mt = c.getString(2);
+        if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mt)) walkTree(tree, id, base + nm + "/", out, depth + 1);
+        else {
+          JSONObject f = new JSONObject();
+          f.put("path", base + nm); f.put("size", c.getLong(3)); f.put("uri", DocumentsContract.buildDocumentUriUsingTree(tree, id).toString());
+          out.put(f);
+        }
+      }
+    }
+  }
+
+  private void emitFolder(final String json) {
+    final WebView wv = getBridge().getWebView(); if (wv == null) return;
+    final String b = Base64.encodeToString(json.getBytes(java.nio.charset.StandardCharsets.UTF_8), Base64.NO_WRAP);
+    wv.post(() -> wv.evaluateJavascript("window.dispatchEvent(new CustomEvent('alaisai-folder',{detail:'" + b + "'}))", null));
+  }
+
+  @Override
+  protected void onActivityResult(int req, int res, Intent data) {
+    super.onActivityResult(req, res, data);
+    if (req != REQ_TREE) return;
+    final Uri tree = (res == RESULT_OK && data != null) ? data.getData() : null;
+    new Thread(() -> {
+      String json;
+      if (tree == null) json = "{\"cancel\":true}";
+      else {
+        try {
+          String rootId = DocumentsContract.getTreeDocumentId(tree);
+          JSONArray a = new JSONArray(); walkTree(tree, rootId, "", a, 0);
+          JSONObject o = new JSONObject();
+          String nm = rootId.contains(":") ? rootId.substring(rootId.indexOf(':') + 1) : rootId;
+          o.put("name", nm.contains("/") ? nm.substring(nm.lastIndexOf('/') + 1) : nm); o.put("files", a);
+          json = o.toString();
+        } catch (Exception e) { json = "{\"error\":\"read\"}"; }
+      }
+      emitFolder(json);
+    }).start();
+  }
+`;
+
 function mainActivity(pkg, push) {
   return `package ${pkg};
 
@@ -29,6 +101,12 @@ import android.webkit.WebView;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
 import java.util.ArrayList;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.DocumentsContract;
+import android.util.Base64;
+import org.json.JSONArray;
+import org.json.JSONObject;
 ${push ? 'import android.app.NotificationChannel;\nimport android.app.NotificationManager;\nimport android.content.SharedPreferences;\nimport com.google.firebase.messaging.FirebaseMessaging;' : ''}
 
 public class MainActivity extends BridgeActivity {
@@ -49,6 +127,7 @@ public class MainActivity extends BridgeActivity {
     }
   }
 
+${FOLDER_JAVA}
 ${push ? `  // إشعارات Firebase: رمز الجهاز يقرؤه التطبيق عبر AlaisaiPush.token() ثم يسجّله في الخادم
   public class PushBridge {
     @JavascriptInterface
@@ -75,6 +154,7 @@ ${push ? `  // إشعارات Firebase: رمز الجهاز يقرؤه التط�
     super.onCreate(savedInstanceState);
     WebView wv = getBridge().getWebView();
     if (wv != null) wv.addJavascriptInterface(new PipBridge(), "AlaisaiPip");
+    if (wv != null) wv.addJavascriptInterface(new FolderBridge(), "AlaisaiFolder");
 ${push ? '    setupPush(wv);' : ''}
   }
 

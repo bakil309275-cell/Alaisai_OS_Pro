@@ -45,7 +45,7 @@
           <ul class="up-list" aria-live="polite"></ul><p class="up-sum muted" hidden></p>
           <details class="up-new"><summary>أو أنشئ جديداً</summary><div class="up-btns"><button type="button" class="btn" data-u="newfile">➕ ملف جديد</button><button type="button" class="btn" data-u="newdir">📁 مجلد جديد</button></div></details>
           <div class="dialog-actions"><button type="button" class="btn btn-success" data-u="go" disabled>⬆️ رفع</button><span class="grow"></span><button type="button" class="btn" data-u="x">إلغاء</button></div>
-          <input type="file" id="up-f" multiple hidden><input type="file" id="up-d" webkitdirectory hidden><input type="file" id="up-z" accept=".zip,application/zip,application/x-zip-compressed" hidden></div>`;
+          <input type="file" id="up-f" multiple hidden><input type="file" id="up-d" webkitdirectory directory hidden><input type="file" id="up-z" accept=".zip,application/zip,application/x-zip-compressed" hidden></div>`;
         root.appendChild(ov);
         const ul = ov.querySelector('.up-list'), sum = ov.querySelector('.up-sum'), go = ov.querySelector('[data-u=go]'), strip = ov.querySelector('#up-strip');
         const done = (v) => { ov.remove(); resolve(v); };
@@ -65,6 +65,26 @@
           try { if (!window.Unzip) await UI.loadScript('src/unzip.js'); sum.hidden = false; sum.textContent = '⏳ جارٍ فكّ الملف على جهازك…'; add(await Unzip.read(f, (d, n) => { sum.textContent = '⏳ فكّ ' + d + '/' + n; })); UI.toast('✅ فُكّ الملف: ' + list.length + ' ملف جاهز للرفع', 'success'); }
           catch (err) { draw(); UI.toast('❌ ' + ((err && err.message) || 'تعذّر فك الملف'), 'error', 6000); }
         });
+        /** تطبيق أندرويد: نافذة اختيار المجلد الأصلية في النظام («استخدام هذا المجلد») ثم قراءة الملفات على دفعات */
+        const nativeDir = () => {
+          const CH = 1048576, onEv = async (ev) => {
+            window.removeEventListener('alaisai-folder', onEv);
+            let o; try { o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(ev.detail), (c) => c.charCodeAt(0)))); } catch (_) { return UI.toast('تعذّرت قراءة المجلد', 'error'); }
+            if (o.cancel) return; if (o.error) return UI.toast(o.error === 'unsupported' ? 'جهازك لا يتيح اختيار المجلد: اختر ملف ZIP' : 'تعذّرت قراءة المجلد', 'error', 6000);
+            const fl = (o.files || []).filter((f) => !SKIP.test(o.name + '/' + f.path)), total = fl.reduce((t, f) => t + f.size, 0);
+            if (!fl.length) return UI.toast('المجلد فارغ', 'warn');
+            if (total > 150 * 1048576 && !(await UI.confirm('حجم المجلد ' + size(total) + ' كبير وقد يستهلك ذاكرة الهاتف. المتابعة؟', { okText: 'متابعة' }))) return;
+            const out = []; let got = 0; sum.hidden = false;
+            try {
+              for (const f of fl) {
+                const parts = []; for (let off = 0; off < f.size; off += CH) { const b = AlaisaiFolder.chunk(f.uri, off, Math.min(CH, f.size - off)); if (!b) throw new Error('تعذّرت قراءة ' + f.path); parts.push(Uint8Array.from(atob(b), (c) => c.charCodeAt(0))); got += parts[parts.length - 1].length; }
+                out.push({ path: o.name + '/' + f.path, file: new File(parts, f.path.split('/').pop()) }); sum.textContent = '⏳ قراءة ' + out.length + '/' + fl.length + ' (' + size(got) + ' من ' + size(total) + ')'; await new Promise((r) => setTimeout(r, 0));
+              }
+              add(out); UI.toast('✅ قُرئ المجلد «' + o.name + '»: ' + out.length + ' ملف', 'success');
+            } catch (e) { draw(); UI.toast('❌ ' + (e.message || 'تعذّرت القراءة'), 'error', 6000); }
+          };
+          window.addEventListener('alaisai-folder', onEv); AlaisaiFolder.pick();
+        };
         const drop = ov.querySelector('.up-drop');
         drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
         drop.addEventListener('dragleave', () => drop.classList.remove('over'));
@@ -78,6 +98,7 @@
           const b = e.target.closest('[data-u]'); if (!b) return; const u = b.dataset.u;
           if (u === 'x') done(null);
           else if (u === 'pick' || u === 'files') ov.querySelector('#up-f').click();
+          else if (u === 'dir' && window.AlaisaiFolder) nativeDir();
           else if (u === 'dir') {
             if (window.showDirectoryPicker && !(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform())) {
               window.showDirectoryPicker({ mode: 'read' }).then(async (h) => { const a = []; sum.hidden = false; await readHandle(h, h.name + '/', a, (n) => { sum.textContent = '⏳ قراءة ' + n + ' ملف…'; }); if (!a.length) UI.toast('المجلد فارغ', 'warn'); add(a); })
