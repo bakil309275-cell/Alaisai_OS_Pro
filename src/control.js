@@ -40,6 +40,7 @@
       if (!this.st.did) { this.st.did = 'd' + Array.from(crypto.getRandomValues(new Uint8Array(16))).map((x) => x.toString(16).padStart(2, '0')).join(''); await this.saveSt(); }
       if (!this.st.aid) { this.st.aid = 'a' + Array.from(crypto.getRandomValues(new Uint8Array(9))).map((x) => x.toString(16).padStart(2, '0')).join(''); await this.saveSt(); }
       this.badge();
+      this.ownerWatch(); this.pushWatch();
       this.chp = this.fetch(true);
       setInterval(() => { if (!document.hidden) { this.fetch(); this.hello(); } }, 300000);
       document.addEventListener('visibilitychange', () => { if (!document.hidden) this.fetch(); });
@@ -98,7 +99,7 @@
         (items.length ? items.map((i) => `<article class="ctl-card lv-${E(i.level || 'info')}${this.st.seen[i.id] ? '' : ' new'}"><header><span>${(LV[i.level] || LV.info)[0]}</span><strong>${E(i.title)}</strong>${i.pin ? '<span class="badge">مثبّت</span>' : ''}<small>${fmt(i.created)}</small></header>` +
           (i.body ? `<p>${E(i.body)}</p>` : (i.arch ? '<p class="muted">منشور مؤرشف: بقي عنوانه فقط.</p>' : '')) +
           `${this.rxBar(i)}<footer>${i.link ? `<a class="btn btn-sm" href="${E(i.link)}" target="_blank" rel="noopener noreferrer">فتح الرابط</a>` : ''}<button class="btn btn-sm" data-a="share" data-id="${E(i.id)}">مشاركة</button><button class="btn btn-sm" data-a="report" data-id="${E(i.id)}">🚩 بلاغ</button></footer></article>`).join('') : '<p class="muted">لا توجد إعلانات حالياً.</p>') +
-        (c.note ? `<p class="muted">${E(c.note)}</p>` : '') + (this.st.users ? `<p class="muted sm ctl-users">👥 ${this.st.users} مستخدم${this.st.online ? ' • 🟢 ' + this.st.online + ' متصل الآن' : ''}</p>` : '') + '</div>';
+        (c.note ? `<p class="muted">${E(c.note)}</p>` : '') + (this.st.users ? `<p class="muted sm ctl-users">👥 ${this.st.users} حساب${this.st.online ? ' • 🟢 ' + this.st.online + ' متصل الآن' : ''}</p>` : '') + '</div>';
       vp.onclick = (e) => {
         const b = e.target.closest('[data-a]'); if (!b) return;
         if (b.dataset.a === 'contact') return this.contact({ kind: 'inq' });
@@ -389,6 +390,44 @@
       await this.saveSt(); this.badge();
       if (manual) UI.toast(res.failed && !res.done && !res.pending && !res.gone ? 'تعذّر الاتصال بالخادم، حاول لاحقاً' : (res.gone ? res.gone + ' طلب أُنجز وحُذف من لدى المالك. ' : '') + (res.done ? 'تم تحديث ' + res.done + ' طلب. ' : '') + (res.pending ? res.pending + ' بانتظار رد المالك.' : '') + (res.failed ? ' تعذّر التحقق من ' + res.failed + '.' : ''), res.failed ? 'warn' : 'success', 5000);
       return res;
+    },
+    /** المالك: تنبيه صوتي ومنبثق عند ورود تنبيه أمني جديد (تحويل غير معتاد أو محاولة تجاوز الحد) أثناء فتح التطبيق */
+    ownerWatch() {
+      if (this._ow) return; this._ow = true;
+      const tick = async () => {
+        if (document.hidden) return;
+        try {
+          const key = await this.ownerKeyApi(), base = this.api(); if (!key || !base) return;
+          const r = await this.call('/v1/eco/owner/audit?kind=alert&limit=5', { base, key }); if (!r || !Array.isArray(r.items)) return;
+          const mx = r.items.reduce((m, x) => Math.max(m, x.id), 0), last = this.st.alertSeen;
+          if (last === undefined) { this.st.alertSeen = mx; return this.saveSt(); } // أول تشغيل: لا نُغرق المالك بالقديم
+          const fresh = r.items.filter((x) => x.id > last); if (!fresh.length) return;
+          this.st.alertSeen = mx; await this.saveSt(); this.beep();
+          await this.alert('⚠️ تنبيه أمني', fresh[0].who + ' — ' + fresh[0].detail + (fresh.length > 1 ? ' (+' + (fresh.length - 1) + ' أخرى)' : ''), 'warn');
+        } catch (_) { /* لا شيء */ }
+      };
+      setInterval(tick, 60000); document.addEventListener('visibilitychange', tick); setTimeout(tick, 4000);
+    },
+    /** أندرويد: تسجيل رمز Firebase في الخادم (للمستخدم، وللمالك إن كان مفتاحه محفوظاً) ليصلهم الإشعار والتطبيق مغلق */
+    pushWatch() {
+      if (this._pw) return; this._pw = true;
+      const run = () => { if (!document.hidden) this.pushSync(); };
+      window.addEventListener('alaisai-push-token', () => this.pushSync()); document.addEventListener('visibilitychange', run);
+      setInterval(run, 120000); setTimeout(() => this.pushSync(), 3500);
+    },
+    async pushSync() {
+      try {
+        const P = window.AlaisaiPush, token = P && P.token && P.token(); if (!token || !this.api()) return;
+        const ut = (window.Community && Community.st && Community.st.token) || '', own = await this.ownerKeyApi(), sig = [token, ut.slice(-10), own ? 1 : 0].join('|');
+        if (this._pushSig === sig) return;
+        const body = { token, did: this.st.did };
+        if (!(await this.call('/v1/push/register', { method: 'POST', key: ut || undefined, body }))) return;
+        if (own && !(await this.call('/v1/push/owner', { method: 'POST', key: own, body }))) return;
+        this._pushSig = sig;
+      } catch (_) { /* لا شيء */ }
+    },
+    beep() {
+      try { const A = window.AudioContext || window.webkitAudioContext, c = new A(); [660, 880, 660].forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.2; o.frequency.value = f; o.connect(g); g.connect(c.destination); g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.17); o.start(t); o.stop(t + 0.18); }); } catch (_) { /* لا شيء */ }
     },
     /** تنبيه داخل التطبيق + إشعار الجرس (إشعار النظام) حتى والتطبيق مفتوح أو في الخلفية */
     async alert(title, body, tone) {
@@ -689,7 +728,7 @@
         if (!st || !ib) { box.innerHTML = '<p class="muted">تعذّر الاتصال أو المفتاح غير صحيح.</p>'; return; }
         const days = Object.entries(st.newByDay || {}).sort().slice(-7);
         const kindLabel = (k) => k === 'bug' ? '🚩 بلاغ' : k === 'inq' ? '💬 استفسار' : k === 'req' ? '📋 طلب' : k === 'post' ? '📝 نشر' : k === 'sub' ? '🔑 اشتراك' : k;
-        box.innerHTML = `<div class="ctl-stats"><div><b>${st.users}</b><span>مستخدم</span></div><div><b>${st.online}</b><span>متصل الآن</span></div><div><b>${st.reactions}</b><span>تفاعل</span></div><div><b>${st.inbox}</b><span>رسالة وبلاغ</span></div></div>` +
+        box.innerHTML = `<div class="ctl-stats"><div><b>${st.users}</b><span>حساب مسجّل</span></div><div><b>${st.online}</b><span>متصل الآن</span></div><div><b>${st.active7 || 0}</b><span>جهاز نشط (7 أيام)</span></div><div><b>${st.devices || 0}</b><span>جهاز إجمالاً</span></div><div><b>${st.reactions}</b><span>تفاعل</span></div><div><b>${st.inbox}</b><span>رسالة وبلاغ</span></div></div>` +
           (days.length ? `<p class="muted sm">جدد آخر أيام: ${days.map(([dd, n]) => dd.slice(5) + '=' + n).join('، ')}</p>` : '') +
           '<h4>البلاغات والرسائل الواردة</h4>' + (ib.items.length ? ib.items.map((m) => `<div class="ctl-card${m.kind === 'bug' ? ' lv-warn' : ''}"><header><strong>${E(m.name || 'بلا اسم')}</strong> <span class="badge">${E(kindLabel(m.kind))}</span>${m.addon ? ` <span class="badge">${E(m.addon)}</span>` : ''}<small>${fmt(m.ts)}</small></header><p><b>${E(m.subject || '')}</b>\n${E(m.text)}</p><footer>${m.phone ? `<a class="btn btn-sm" href="https://wa.me/${E(String(m.phone).replace(/[^\d]/g, ''))}" target="_blank" rel="noopener noreferrer">رد واتساب ${E(m.phone)}</a>` : ''}<button class="btn btn-sm btn-danger" data-c="delmsg" data-id="${m.id}" aria-label="حذف الرسالة" title="حذف الرسالة">🗑</button></footer></div>`).join('') : '<p class="muted">لا توجد رسائل أو بلاغات.</p>');
         return;

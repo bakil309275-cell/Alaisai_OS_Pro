@@ -6,6 +6,7 @@
 // منصة العيسائي: حسابات، منشورات، تعليقات، بلاغات، وطلبات اشتراك. تُستدعى من worker.js.
 // الأمان: كلمات المرور PBKDF2 مملّحة، رموز الدخول HMAC بانتهاء، كل المدخلات تُقيَّد، حدود معدّل لكل حساب/جهاز.
 import { ECO_TABLES, eco, ecoCfg, ecoBackup } from './eco.js';
+import { PUSH_TABLES, push as pushRoute, pushTo } from './push.js';
 const enc = new TextEncoder();
 // فحوص خطية الزمن (بدل تعابير نمطية قد تتراجع بشكل متسارع مع مدخلات طويلة)
 const isMail = (x) => { const s = String(x || ''); if (s.length > 254 || /\s/.test(s)) return false; const a = s.indexOf('@'), d = s.lastIndexOf('.'); return a > 0 && a === s.lastIndexOf('@') && d > a + 1 && d < s.length - 1; };
@@ -790,7 +791,8 @@ const CLAUDE = {
         "ء بالجملة:** اشترِ كميات من المالك (حتى 50 كرتاً في الطلب)، وقد يمنحك المالك كروتاً مجانية عند بلوغ كميات معيّنة (مثل: اشترِ 10 واحصل على 1 " +
         "مجاناً) — يظهر العرض في نافذة الشراء. ثم تحوّل نقاطاً لزبائنك أو تبيعهم الكروت من «مشترياتي».\n\n## الحماية وشارة «موثوق»\n- لحماية المحافظ هنا" +
         "ك حد أقصى للتحويل الواحد وحد يومي لكل حساب، ويحدّدهما صاحب التطبيق. إن رُفض تحويلك لتجاوز الحد فانتظر 24 ساعة أو قسّمه ضمن الحد.\n- الوكيل ال" +
-        "ذي يحمل شارة «✅ موثوق» اعتمده المالك وتحقق منه شخصياً."
+        "ذي يحمل شارة «✅ موثوق» اعتمده المالك وتحقق منه شخصياً.\n\n## الإشعارات على أندرويد\n- في تطبيق أندرويد تصلك إشعارات والتطبيق مغلق: وصول نقاط مح" +
+        "وّلة إليك، وقبول أو رفض طلب الشراء/الاشتراك. اسمح بالإشعارات من إعدادات الهاتف ← التطبيقات ← العيسائي برو ← الإشعارات إن لم تصلك."
     }
   ]
 };
@@ -1618,6 +1620,7 @@ async function platform(req, env, p, u, c) {
     if ((await one(env, 'SELECT COUNT(*) n FROM subreq WHERE did = ? AND ts > ?', b.did, now - 3600000)).n >= 5) return J({ error: 'rate' }, 429);
     const rk = b64(crypto.getRandomValues(new Uint8Array(18))), img = typeof b.proofimg === 'string' && b.proofimg.length < 260000 && IMG.test(b.proofimg) ? b.proofimg : '';
     await q(env, 'INSERT INTO subreq (ts, did, rk, aid, addon, plan, name, phone, email, proof, proofimg, kind, pm, item, itemname, qty) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', now, b.did, rk, aid, addon, plan, name, phone, str(b.email, 80), str(b.proof, 1000), img, buy ? 'buy' : 'sub', buy ? pm : '', buy ? item : '', buy ? itemname : '', buy ? qty : 1).run();
+    c.push && c.push({ owner: true }, { title: buy ? '🛒 طلب شراء جديد' : '🔑 طلب اشتراك جديد', body: name + (itemname ? ' — ' + itemname : addon ? ' — ' + addon : ''), data: { tag: 'subreq' } });
     return J({ ok: true, id: (await one(env, 'SELECT MAX(id) n FROM subreq WHERE rk = ?', rk)).n, rk });
   }
   if (p === '/v1/sub/mine' && m === 'GET') {
@@ -1754,7 +1757,10 @@ async function platform(req, env, p, u, c) {
     if ((mm = /^\/v1\/admin\/subreq\/(\d{1,12})$/.exec(p)) && m === 'POST') {
       const b = await body(req); if (b && b.del) { await q(env, 'DELETE FROM subreq WHERE id = ?', +mm[1]).run(); return J({ ok: true }); }
       if (!b || !['new', 'approved', 'rejected'].includes(b.status)) return J({ error: 'bad' }, 400);
-      await q(env, 'UPDATE subreq SET status = ?, code = ?, note = ? WHERE id = ?', b.status, str(b.code, 900), str(b.note, 300), +mm[1]).run(); return J({ ok: true });
+      const prev = await one(env, 'SELECT did, status, kind FROM subreq WHERE id = ?', +mm[1]);
+      await q(env, 'UPDATE subreq SET status = ?, code = ?, note = ? WHERE id = ?', b.status, str(b.code, 900), str(b.note, 300), +mm[1]).run();
+      if (prev && prev.status !== b.status && b.status !== 'new') c.push({ did: prev.did }, b.status === 'approved' ? { title: prev.kind === 'buy' ? '🎟 وصلتك كروت الشحن' : '✅ فُعّل اشتراكك', body: 'افتح التطبيق لتستلمها', data: { tag: 'sub-' + +mm[1] } } : { title: 'رُفض طلبك', body: str(b.note, 100) || 'لم يقبل المالك الطلب', data: { tag: 'sub-' + +mm[1] } });
+      return J({ ok: true });
     }
   }
   return null;
@@ -1786,13 +1792,22 @@ async function ensure(env) {
     'CREATE TABLE IF NOT EXISTS reactions (item TEXT, kind TEXT, did TEXT, ts INTEGER, PRIMARY KEY (item, kind, did))',
     'CREATE INDEX IF NOT EXISTS reactions_did ON reactions (did, ts)',
     'CREATE TABLE IF NOT EXISTS inbox (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, did TEXT, kind TEXT, name TEXT, phone TEXT, subject TEXT, text TEXT, addon TEXT)',
-  ].concat(TABLES, ECO_TABLES)) await q(env, s).run();
+  ].concat(TABLES, ECO_TABLES, PUSH_TABLES)) await q(env, s).run();
   for (const s of MIGRATE) { try { await q(env, s).run(); } catch (_) { /* العمود موجود */ } }
   ready = true;
 }
 function same(a, b) { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
 function owner(req, env) { const k = env.OWNER_KEY; if (!k || k.length < 16) return false; const m = /^Bearer (.+)$/.exec(req.headers.get('authorization') || ''); return !!m && same(m[1], k); }
-const totals = async (env, now) => ({ users: (await one(env, 'SELECT COUNT(*) n FROM devices')).n, online: (await one(env, 'SELECT COUNT(*) n FROM devices WHERE last > ?', now - 600000)).n });
+// users = الحسابات المسجلة فعلاً (لا الأجهزة)؛ online = أجهزة نشطة آخر 10 دقائق؛ devices = كل الأجهزة التي فتحت التطبيق يوماً
+const totals = async (env, now) => ({ users: (await one(env, 'SELECT COUNT(*) n FROM users WHERE banned = 0')).n, online: (await one(env, 'SELECT COUNT(*) n FROM devices WHERE last > ?', now - 600000)).n, devices: (await one(env, 'SELECT COUNT(*) n FROM devices')).n });
+// تفصيل للمالك: من أصل الأجهزة النشطة، كم جهازاً يخص حساباً وكم بلا حساب
+const KNOWN = 'did IN (SELECT did FROM udev WHERE ok = 1 UNION SELECT did FROM users WHERE did IS NOT NULL)';
+async function audience(env, now) {
+  const c = async (w, ...a) => (await one(env, 'SELECT COUNT(*) n FROM devices WHERE ' + w, ...a)).n;
+  return { onlineAcct: await c('last > ? AND ' + KNOWN, now - 600000), onlineAnon: await c('last > ? AND NOT ' + KNOWN, now - 600000),
+    active24: await c('last > ?', now - 864e5), active7: await c('last > ?', now - 7 * 864e5), active7Acct: await c('last > ? AND ' + KNOWN, now - 7 * 864e5), active7Anon: await c('last > ? AND NOT ' + KNOWN, now - 7 * 864e5),
+    accountsActive7: (await one(env, 'SELECT COUNT(DISTINCT uid) n FROM udev WHERE last > ?', now - 7 * 864e5)).n };
+}
 async function counts(env, ids) {
   const out = {}; if (!ids.length) return out;
   const r = await rows(env, `SELECT item, kind, COUNT(*) n FROM reactions WHERE item IN (${ids.map(() => '?').join(',')}) GROUP BY item, kind`, ...ids);
@@ -1806,7 +1821,7 @@ export default {
     if (!env.DB) return;
     ctx.waitUntil((async () => { await ensure(env); await ecoBackup(env, { q, rows, one }, 'cron'); })());
   },
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: H });
     const u = new URL(req.url), p = trimEnd(u.pathname, '/'), now = Date.now();
     try {
@@ -1823,9 +1838,14 @@ export default {
       }
       if (PROBE.test(p + u.search) && p.indexOf('/v1/') !== 0) { const ip = await ipHash(env, req); await flag(env, { q, one, now }, { ip, kind: 'probe', sev: 2, sugg: 'watch', text: req.method + ' ' + p.slice(0, 120), note: 'فحص استكشافي لملفات حساسة أو مسارات إدارة (محاولة اختراق محتملة).' }); return J({ error: 'not found' }, 404); }
 
-      const pr = await platform(req, env, p, u, { J, q, rows, one, str, body, owner: (r) => owner(r, env), same, now });
+      // إشعار فوري في الخلفية (لا يؤخر الاستجابة ولا يُفشلها)
+      const push = (target, msg) => { const pr = pushTo(env, { q, rows }, target, msg).catch(() => 0); if (ctx && ctx.waitUntil) ctx.waitUntil(pr); return pr; };
+      const C = { J, q, rows, one, str, body, owner: (r) => owner(r, env), same, now, push };
+      const pr = await platform(req, env, p, u, C);
       if (pr) return pr;
-      const er = await eco(req, env, p, { J, q, rows, one, str, body, owner: (r) => owner(r, env), same, now }, { who, secret });
+      const pu = await pushRoute(req, env, p, C, { who });
+      if (pu) return pu;
+      const er = await eco(req, env, p, C, { who, secret });
       if (er) return er;
       if (p === '/v1/hello' && req.method === 'POST') {
         const b = await body(req); if (!b || !DID.test(String(b.did))) return J({ error: 'bad' }, 400);
@@ -1868,7 +1888,7 @@ export default {
         if (p === '/v1/admin/stats') {
           const day = (t) => new Date(t).toISOString().slice(0, 10), byDay = {};
           (await rows(env, 'SELECT first FROM devices WHERE first > ?', now - 14 * 864e5)).forEach((r) => { byDay[day(r.first)] = (byDay[day(r.first)] || 0) + 1; });
-          return J({ ...(await totals(env, now)), reactions: (await one(env, 'SELECT COUNT(*) n FROM reactions')).n, inbox: (await one(env, 'SELECT COUNT(*) n FROM inbox')).n, newByDay: byDay, top: await rows(env, 'SELECT item, COUNT(*) n FROM reactions GROUP BY item ORDER BY n DESC LIMIT 10') });
+          return J({ ...(await totals(env, now)), ...(await audience(env, now)), reactions: (await one(env, 'SELECT COUNT(*) n FROM reactions')).n, inbox: (await one(env, 'SELECT COUNT(*) n FROM inbox')).n, newByDay: byDay, top: await rows(env, 'SELECT item, COUNT(*) n FROM reactions GROUP BY item ORDER BY n DESC LIMIT 10') });
         }
       }
       return J({ error: 'not found' }, 404);

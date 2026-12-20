@@ -22,6 +22,7 @@
     xferDaily: 200,
     ownerAudit: [],
     ownerBackups: [],
+    ownerPush: null,
     ownerAlerts: 0,
     showAudit: false,
     walletId: 0,
@@ -383,11 +384,12 @@
       return this._syncP;
     },
     async _syncOwner() {
-      const [sm, cd, po, ag, au, bk] = await Promise.all([this._owner('/summary'), this._owner('/cards'), this._owner('/payouts?st=pending'), this._owner('/agents'), this._owner('/audit?limit=80'), this._owner('/backups')]);
+      const [sm, cd, po, ag, au, bk, ps] = await Promise.all([this._owner('/summary'), this._owner('/cards'), this._owner('/payouts?st=pending'), this._owner('/agents'), this._owner('/audit?limit=80'), this._owner('/backups'), this._owner('/push-status')]);
       const s = this.st;
       if (sm.ok) { s.ownerSummary = sm; s.ownerProfit = Number(sm.platformProfit) || 0; s.creatorsEscrow = (Number(sm.creatorsEarn) || 0) + (Number(sm.devPool) || 0); }
       if (cd.ok) s.generatedVoucherCards = (cd.items || []).map((c) => ({ pin: '••••••' + (c.hint || ''), ref: c.ref, pkgName: c.pkgname, price: Number(c.price) || 0, size: '', duration: '', used: !!c.used_by, revoked: !!c.revoked }));
       if (po.ok) s.ownerPayouts = po.items || [];
+      s.ownerPush = ps && ps.ok ? ps : null;
       if (bk && bk.ok) s.ownerBackups = bk.items || [];
       if (au.ok) { s.ownerAudit = au.items || []; s.ownerAlerts = au.alerts || 0; }
       if (ag.ok) s.ownerAgents = (ag.items || []).map((a) => Object.assign({}, a, { lv: (() => { try { return JSON.parse(a.lv); } catch (_) { return []; } })() }));
@@ -1021,6 +1023,7 @@
         + '<div class="comm-bar"><button type="button" class="btn btn-success" data-eco="sec-save">💾 حفظ الحدود</button></div></div>'
         + '<div class="ctl-card"><div class="eco-card-hd"><strong>💾 نسخة احتياطية للحسابات</strong></div><p class="muted sm">ملف يضم المحافظ والحركات والكروت (دون أرقامها) وطلبات السحب والوكلاء وسجل التدقيق. احتفظ به في مكان آمن.</p>'
         + '<div class="comm-bar"><button type="button" class="btn btn-primary" data-eco="owner-backup">⬇️ تنزيل النسخة الاحتياطية</button></div></div>'
+        + '<div class="ctl-card"><div class="eco-card-hd"><strong>🔔 إشعارات أندرويد (Firebase)</strong></div>' + (s.ownerPush ? (s.ownerPush.configured ? `<p class="sm">✅ مفعّلة على الخادم • أجهزة المالك: <b>${Number(s.ownerPush.owner)}</b> • أجهزة المستخدمين: <b>${Number(s.ownerPush.users)}</b></p>` : '<p class="sm">⚠️ غير مفعّلة: أضف السر <code>FCM_SERVICE_ACCOUNT</code> في Cloudflare لتصل الإشعارات والتطبيق مغلق.</p>') : '<p class="muted sm">تعذّر جلب الحالة.</p>') + '<p class="muted sm">تصلك على الهاتف: تنبيهات الأمان، طلبات الشراء والاشتراك الجديدة، طلبات السحب وطلبات الوكالة. ويصل المستخدم: التحويلات الواردة وقبول/رفض طلباته.</p></div>'
         + '<div class="ctl-card"><div class="eco-card-hd"><strong>🗄️ نسخ الخادم اليومية</strong></div><p class="muted sm">يحفظ الخادم نسخة تلقائية كل يوم (آخر 7 نسخ) داخل قاعدة البيانات. نزّل منها ما شئت، أو احفظ نسخة جديدة الآن.</p>'
         + ((s.ownerBackups || []).map((b) => `<div class="eco-vrow"><div><strong>${b.kind === 'cron' ? '🕒 تلقائية' : '✋ يدوية'}</strong> <small class="muted">${Math.round(b.size / 1024)} KB</small><div class="muted sm" dir="ltr">${E(fmt(b.ts))}</div></div><button type="button" class="${BTN_SM}" data-eco="bak-get" data-id="${Number(b.id)}">⬇️</button></div>`).join('') || '<p class="muted sm">لا نسخ بعد. أول نسخة تلقائية تُحفظ عند أول تشغيل للجدولة.</p>')
         + '<div class="comm-bar"><button type="button" class="btn btn-primary" data-eco="bak-now">💾 احفظ نسخة الآن</button></div></div>'

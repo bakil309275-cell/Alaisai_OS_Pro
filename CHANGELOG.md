@@ -1,5 +1,11 @@
 # سجل التغييرات
 
+## 2.30.0 — 2026-12-20
+
+- إشعارات FCM (أندرويد): `tools/worker/push.js` (جدول `push_tok`، `/v1/push/register|owner|off`)، السر `FCM_SERVICE_ACCOUNT`، وجانب أندرويد في `tools/android-prepare.mjs` يُفعَّل بوجود `google-services.json` (السر `FIREBASE_GOOGLE_SERVICES_B64` في سير العمل).
+- تنبيه المالك الصوتي والمنبثق (`Control.ownerWatch`)، وتسجيل محاولات تجاوز الحد كتنبيه.
+- `users` في الإحصاءات = الحسابات، و`devices` منفصلة، وتفصيل الجمهور للمالك (`/v1/admin/stats`).
+
 ## 2.29.0 — 2026-12-19
 
 - حدود التحويل `xferMax`/`xferDaily`، وجدول `eco_audit` (تنبيهات + تدقيق المالك)، و`/v1/eco/owner/audit` و`/export`، وعمود `vf` للوكلاء (شارة موثوق).

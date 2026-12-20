@@ -9,7 +9,7 @@ const PERMS = ['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', 'RECORD
 const LEGACY = ['READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE']   // للمجلد على الهاتف في أندرويد 9 وأقدم فقط (maxSdkVersion=28);
 
 // نشاط أندرويد الرئيسي: يدخل نمط «صورة داخل صورة» عند الخروج من التطبيق إن كان فيديو بصوت قيد التشغيل (تبلغه الصفحة عبر AlaisaiPip.set)
-function mainActivity(pkg) {
+function mainActivity(pkg, push) {
   return `package ${pkg};
 
 import android.app.PendingIntent;
@@ -29,6 +29,7 @@ import android.webkit.WebView;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
 import java.util.ArrayList;
+${push ? 'import android.app.NotificationChannel;\nimport android.app.NotificationManager;\nimport android.content.SharedPreferences;\nimport com.google.firebase.messaging.FirebaseMessaging;' : ''}
 
 public class MainActivity extends BridgeActivity {
   private static final String PIP_ACT = "${pkg}.PIP_ACTION";
@@ -48,11 +49,33 @@ public class MainActivity extends BridgeActivity {
     }
   }
 
+${push ? `  // إشعارات Firebase: رمز الجهاز يقرؤه التطبيق عبر AlaisaiPush.token() ثم يسجّله في الخادم
+  public class PushBridge {
+    @JavascriptInterface
+    public String token() { return getSharedPreferences("alaisai_push", MODE_PRIVATE).getString("tok", ""); }
+  }
+
+  private void setupPush(final WebView wv) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      NotificationChannel ch = new NotificationChannel("alaisai_default", "تنبيهات العيسائي برو", NotificationManager.IMPORTANCE_HIGH);
+      NotificationManager nm = getSystemService(NotificationManager.class);
+      if (nm != null) nm.createNotificationChannel(ch);
+    }
+    if (wv != null) wv.addJavascriptInterface(new PushBridge(), "AlaisaiPush");
+    try {
+      FirebaseMessaging.getInstance().getToken().addOnSuccessListener(t -> {
+        getSharedPreferences("alaisai_push", MODE_PRIVATE).edit().putString("tok", t).apply();
+        if (wv != null) wv.post(() -> wv.evaluateJavascript("window.dispatchEvent(new CustomEvent('alaisai-push-token'))", null));
+      });
+    } catch (Exception ignored) { /* Firebase غير مهيّأ */ }
+  }
+` : ''}
   @Override
   public void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
     WebView wv = getBridge().getWebView();
     if (wv != null) wv.addJavascriptInterface(new PipBridge(), "AlaisaiPip");
+${push ? '    setupPush(wv);' : ''}
   }
 
   private PictureInPictureParams pipParams() {
@@ -135,6 +158,38 @@ public class MainActivity extends BridgeActivity {
 `;
 }
 
+// خدمة استقبال الإشعارات والتطبيق مفتوح (وعند التجديد التلقائي للرمز). في الخلفية يعرضها النظام نفسه
+function fcmService(pkg) {
+  return `package ${pkg};
+
+import android.app.PendingIntent;
+import android.content.Intent;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
+import com.google.firebase.messaging.FirebaseMessagingService;
+import com.google.firebase.messaging.RemoteMessage;
+
+public class AlaisaiFcmService extends FirebaseMessagingService {
+  @Override
+  public void onNewToken(String t) {
+    getSharedPreferences("alaisai_push", MODE_PRIVATE).edit().putString("tok", t).apply();
+  }
+
+  @Override
+  public void onMessageReceived(RemoteMessage m) {
+    RemoteMessage.Notification n = m.getNotification();
+    if (n == null) return;
+    Intent i = getPackageManager().getLaunchIntentForPackage(getPackageName());
+    PendingIntent pi = PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    NotificationCompat.Builder b = new NotificationCompat.Builder(this, "alaisai_default")
+      .setSmallIcon(getApplicationInfo().icon).setContentTitle(n.getTitle()).setContentText(n.getBody())
+      .setAutoCancel(true).setContentIntent(pi).setPriority(NotificationCompat.PRIORITY_HIGH);
+    try { NotificationManagerCompat.from(this).notify((int) (System.currentTimeMillis() % 100000000), b.build()); } catch (SecurityException ignored) { /* لا إذن إشعارات */ }
+  }
+}
+`;
+}
+
 if (mode === 'www') {
   const www = path.join(nat, 'www'); fs.rmSync(www, { recursive: true, force: true }); fs.mkdirSync(www, { recursive: true });
   for (const f of ['index.html', '404.html', 'privacy.html', 'terms.html', 'manifest.json', 'sw.js', 'favicon.ico', 'release-manifest.json', 'assets', 'src', 'claude', 'catalog', 'control', 'addons', 'promo', 'store']) { const s = path.join(root, f); if (fs.existsSync(s)) fs.cpSync(s, path.join(www, f), { recursive: true }); }
@@ -142,11 +197,23 @@ if (mode === 'www') {
 } else if (mode === 'patch') {
   const mf = path.join(nat, 'android/app/src/main/AndroidManifest.xml'), gr = path.join(nat, 'android/app/build.gradle');
   if (!fs.existsSync(mf)) { console.error('✗ شغّل «npx cap add android» داخل native أولاً'); process.exit(1); }
+  // Firebase اختياري: يُفعَّل فقط إن وُجد native/google-services.json (يكتبه سير العمل من السر FIREBASE_GOOGLE_SERVICES_B64)؛ دونه يُبنى التطبيق كما كان
+  const gsj = path.join(nat, 'google-services.json'), push = fs.existsSync(gsj);
+  if (push) {
+    fs.copyFileSync(gsj, path.join(nat, 'android/app/google-services.json'));
+    const rg = path.join(nat, 'android/build.gradle'); let r = fs.readFileSync(rg, 'utf8');
+    if (!r.includes('com.google.gms:google-services')) { r = r.replace(/(classpath\s+['"]com\.android\.tools\.build:gradle[^\n]*\n)/, "$1        classpath 'com.google.gms:google-services:4.4.2'\n"); fs.writeFileSync(rg, r); }
+    let a = fs.readFileSync(gr, 'utf8');
+    if (!a.includes('firebase-messaging')) a = a.replace(/dependencies\s*\{/, "dependencies {\n    implementation 'com.google.firebase:firebase-messaging:24.1.2'");
+    if (!a.includes('com.google.gms.google-services')) a += "\napply plugin: 'com.google.gms.google-services'\n";
+    fs.writeFileSync(gr, a);
+  }
   let x = fs.readFileSync(mf, 'utf8'), add = '';
   for (const p of PERMS) if (!x.includes('android.permission.' + p + '"')) add += `    <uses-permission android:name="android.permission.${p}" />\n`;
   for (const p of LEGACY) if (!x.includes('android.permission.' + p + '"')) add += `    <uses-permission android:name="android.permission.${p}" android:maxSdkVersion="28" />\n`;
   for (const f of ['camera', 'microphone']) if (!x.includes('android.hardware.' + f)) add += `    <uses-feature android:name="android.hardware.${f}" android:required="false" />\n`;
   if (add) x = x.replace(/<application/, add + '    <application');
+  if (push && !x.includes('AlaisaiFcmService')) x = x.replace(/<\/application>/, '        <service android:name=".AlaisaiFcmService" android:exported="false"><intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter></service>\n        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="alaisai_default" />\n    </application>');
   // نافذة الفيديو العائمة (صورة داخل صورة): يُسمح بها في النشاط الرئيسي مع إبقاء تغيّرات الحجم تُعالَج دون إعادة إنشائه
   x = x.replace(/<activity\b[^>]*>/, (tag) => {
     if (!tag.includes('supportsPictureInPicture')) tag = tag.replace(/<activity\b/, '<activity android:supportsPictureInPicture="true"');
@@ -154,8 +221,9 @@ if (mode === 'www') {
   });
   fs.writeFileSync(mf, x);
   const cfg = JSON.parse(fs.readFileSync(path.join(nat, 'capacitor.config.json'), 'utf8')), pkg = String(cfg.appId || ''), jd = path.join(nat, 'android/app/src/main/java', ...pkg.split('.'));
-  if (/^[a-z][\w]*(\.[a-z][\w]*)+$/.test(pkg) && fs.existsSync(jd)) { fs.writeFileSync(path.join(jd, 'MainActivity.java'), mainActivity(pkg)); console.log('✓ MainActivity: دعم النافذة العائمة للفيديو'); }
+  if (/^[a-z][\w]*(\.[a-z][\w]*)+$/.test(pkg) && fs.existsSync(jd)) { fs.writeFileSync(path.join(jd, 'MainActivity.java'), mainActivity(pkg, push)); if (push) fs.writeFileSync(path.join(jd, 'AlaisaiFcmService.java'), fcmService(pkg)); console.log('✓ MainActivity: دعم النافذة العائمة للفيديو'); }
   let g = fs.readFileSync(gr, 'utf8'); const vc = process.env.BUILD_NUMBER || String(Math.floor(Date.now() / 60000));
   g = g.replace(/versionCode \d+/, 'versionCode ' + vc).replace(/versionName "[^"]*"/, 'versionName "' + ver + '"'); fs.writeFileSync(gr, g);
+  console.log(push ? '✓ إشعارات Firebase مفعّلة' : '• Firebase غير مفعّل (لا google-services.json)');
   console.log('✓ أُضيفت الأذونات (' + (add.match(/uses-permission/g) || []).length + ' جديد) وضُبط الإصدار ' + ver + ' (' + vc + ')');
 } else { console.error('استعمل: www أو patch'); process.exit(1); }

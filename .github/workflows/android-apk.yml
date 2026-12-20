@@ -17,6 +17,7 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     env:
+      GS_B64: ${{ secrets.FIREBASE_GOOGLE_SERVICES_B64 }}
       KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
       KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -27,6 +28,9 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '${{ inputs.cap == ''6'' && ''17'' || ''21'' }}' }
+      - name: إعداد Firebase (اختياري، إن وُجد السر)
+        run: |
+          if [ -n "$GS_B64" ]; then echo "$GS_B64" | base64 -d > native/google-services.json; echo "✓ google-services.json"; else echo "• بلا Firebase"; fi
       - name: تجهيز ملفات الويب داخل الغلاف
         run: node tools/android-prepare.mjs www
       - name: إنشاء مشروع أندرويد

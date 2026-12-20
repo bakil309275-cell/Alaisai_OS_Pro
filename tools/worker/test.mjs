@@ -18,7 +18,7 @@ await t('المحوّل المحلي يمرر طلبات التطبيق دون �
   assert.deepEqual(await r.json(), { item: 'a1' });
   assert.equal(localRequest({ url: 'https://public.example/', method: 'GET', headers }), null);
 });
-await t('hello يسجّل الأجهزة ويعدّ المستخدمين والمتصلين', async () => { await call('/v1/hello', { method: 'POST', body: { did: D1, ver: '2.9.0' } }); const r = await call('/v1/hello', { method: 'POST', body: { did: D2 } }); assert.deepEqual([r.j.users, r.j.online], [2, 2]); const again = await call('/v1/hello', { method: 'POST', body: { did: D2 } }); assert.equal(again.j.users, 2); });
+await t('hello يسجّل الأجهزة ويعدّ المستخدمين والمتصلين', async () => { await call('/v1/hello', { method: 'POST', body: { did: D1, ver: '2.9.0' } }); const r = await call('/v1/hello', { method: 'POST', body: { did: D2 } }); assert.deepEqual([r.j.devices, r.j.online], [2, 2]); assert.equal(r.j.users, 0, 'المستخدمون = حسابات لا أجهزة'); const again = await call('/v1/hello', { method: 'POST', body: { did: D2 } }); assert.equal(again.j.devices, 2); });
 await t('معرّف جهاز غير صالح يُرفض', async () => { assert.equal((await call('/v1/hello', { method: 'POST', body: { did: 'x' } })).s, 400); });
 await t('التفاعل: يُحتسب مرة لكل جهاز ويُلغى', async () => {
   let r = await call('/v1/react', { method: 'POST', body: { did: D1, item: 'a1', kind: 'like', on: true } }); assert.equal(r.j.counts.a1.like, 1);
@@ -28,7 +28,7 @@ await t('التفاعل: يُحتسب مرة لكل جهاز ويُلغى', asyn
   r = await call('/v1/react', { method: 'POST', body: { did: D1, item: 'a1', kind: 'like', on: false } }); assert.equal(r.j.counts.a1.like, 1);
 });
 await t('تفاعل بنوع أو عنصر غير صالح يُرفض', async () => { assert.equal((await call('/v1/react', { method: 'POST', body: { did: D1, item: 'a1', kind: 'hack', on: true } })).s, 400); assert.equal((await call('/v1/react', { method: 'POST', body: { did: D1, item: 'a/../1', kind: 'like', on: true } })).s, 400); });
-await t('stats تعيد العدّادات لعدة عناصر وعدد المستخدمين', async () => { const r = await call('/v1/stats?ids=a1,zz,bad id'); assert.equal(r.j.counts.a1.love, 1); assert.deepEqual(r.j.counts.zz, {}); assert.ok(!('bad id' in r.j.counts)); assert.equal(r.j.users, 2); });
+await t('stats تعيد العدّادات لعدة عناصر وعدد المستخدمين', async () => { const r = await call('/v1/stats?ids=a1,zz,bad id'); assert.equal(r.j.counts.a1.love, 1); assert.deepEqual(r.j.counts.zz, {}); assert.ok(!('bad id' in r.j.counts)); assert.equal(r.j.devices, 2); });
 await t('حدّ معدّل التفاعل (30 في الدقيقة)', async () => { let last; for (let i = 0; i < 32; i++) last = await call('/v1/react', { method: 'POST', body: { did: 'device-cccccccccccccccc', item: 'i' + i, kind: 'like', on: true } }); assert.equal(last.s, 429); });
 await t('صندوق الرسائل: إرسال، وحدّ 5 في الساعة، وقراءة المالك فقط', async () => {
   assert.equal((await call('/v1/inbox', { method: 'POST', body: { did: D1, text: '' } })).s, 400);
@@ -38,7 +38,7 @@ await t('صندوق الرسائل: إرسال، وحدّ 5 في الساعة، 
   const r = await call('/v1/inbox', { auth: env.OWNER_KEY }); assert.equal(r.j.items.length, 5); assert.equal(r.j.items[0].text, 'مرحبا 4'); assert.ok(!('did' in r.j.items[0]));
   const del = await call('/v1/inbox/' + r.j.items[0].id, { method: 'DELETE', auth: env.OWNER_KEY }); assert.equal(del.s, 200); assert.equal((await call('/v1/inbox', { auth: env.OWNER_KEY })).j.items.length, 4);
 });
-await t('إحصاءات المالك محمية وتحوي الأعلى تفاعلاً', async () => { assert.equal((await call('/v1/admin/stats')).s, 401); const r = await call('/v1/admin/stats', { auth: env.OWNER_KEY }); assert.equal(r.j.users >= 2, true); assert.equal(r.j.top[0].item, 'a1'); });
+await t('إحصاءات المالك محمية وتحوي الأعلى تفاعلاً', async () => { assert.equal((await call('/v1/admin/stats')).s, 401); const r = await call('/v1/admin/stats', { auth: env.OWNER_KEY }); assert.equal(r.j.devices >= 2, true); assert.equal(r.j.top[0].item, 'a1'); });
 await t('بدون OWNER_KEY لا يُسمح لأحد', async () => { const e2 = { DB }; const r = await W.fetch(new Request('https://w.test/v1/inbox', { headers: { authorization: 'Bearer ' } }), e2); assert.equal(r.status, 401); });
 await t('CORS وخيارات الطلب المسبق', async () => { const r = await W.fetch(new Request('https://w.test/v1/stats', { method: 'OPTIONS' }), env); assert.equal(r.status, 204); assert.equal(r.headers.get('access-control-allow-origin'), '*'); });
 await t('مسار مجهول 404', async () => { assert.equal((await call('/v1/nope')).s, 404); });
@@ -752,11 +752,47 @@ await t('الحماية: حدود التحويل، تنبيهات النشاط �
   const cfg = (await call('/v1/eco/config')).j; assert.equal(cfg.xferMax, 100); assert.equal(cfg.xferDaily, 200);
   await call('/v1/eco/owner/adjust', { method: 'POST', auth: OK, body: { uid: ecoUidA, amt: 50, to: 'bal', note: 'حماية' } });
   await call('/v1/eco/owner/config', { method: 'PUT', auth: OK, body: Object.assign({}, cfg, { xferMax: 5, xferDaily: 8 }) });
+  // ---- إشعارات FCM (محاكاة): تسجيل الرموز ثم وصول الإشعار للمالك والمستخدم، دون أي سر في المحتوى ----
+  const { generateKeyPairSync } = await import('node:crypto'); const kp = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
+  const sent = [], realFetch = globalThis.fetch; let dead = '';
+  globalThis.fetch = async (u2, o2) => { const us = String(u2); if (us.includes('oauth2.googleapis.com')) return new Response(JSON.stringify({ access_token: 'at', expires_in: 3600 })); if (us.includes('fcm.googleapis.com')) { const m2 = JSON.parse(o2.body).message; sent.push(m2); return m2.token === dead ? new Response('{"error":{"status":"NOT_FOUND","details":[{"errorCode":"UNREGISTERED"}]}}', { status: 404 }) : new Response('{}'); } return realFetch(u2, o2); };
+  env.FCM_SERVICE_ACCOUNT = JSON.stringify({ client_email: 'sa@p.iam.gserviceaccount.com', private_key: kp.privateKey, project_id: 'proj-x' });
+  const TOKO = 'owner_token_' + 'o'.repeat(30), TOKB = 'user_b_token_' + 'b'.repeat(30), TOKD = 'dead_token_' + 'd'.repeat(30), DIDP = 'dpush' + 'x'.repeat(20);
+  assert.equal((await call('/v1/push/owner', { method: 'POST', auth: TA, body: { token: TOKO } })).s, 401, 'تسجيل المالك بمفتاحه فقط');
+  assert.equal((await call('/v1/push/status', { auth: TA })).s, 401); assert.equal((await call('/v1/push/status', { auth: OK })).j.configured, true, 'الحالة: Firebase مهيّأ');
+  assert.equal((await call('/v1/push/owner', { method: 'POST', auth: OK, body: { token: TOKO, did: DIDP } })).s, 200);
+  assert.equal((await call('/v1/push/register', { method: 'POST', auth: TB, body: { token: TOKB, did: DIDP } })).s, 200);
+  assert.equal((await call('/v1/push/register', { method: 'POST', body: { token: 'bad' } })).s, 400);
+  const flush = () => new Promise((r2) => setTimeout(r2, 80));
+  const me2 = (await call('/v1/auth/me', { auth: TB })).j; const uidB = ecoUidB;
+  await call('/v1/eco/owner/adjust', { method: 'POST', auth: OK, body: { uid: ecoUidA, amt: 50, to: 'bal', note: 'p' } });
+  const xx = await call('/v1/eco/transfer', { method: 'POST', auth: TA, body: { to: uidB, amount: 0.1 } }); assert.equal(xx.s, 200); await flush();
+  assert.ok(sent.some((m2) => m2.token === TOKB && /وصلتك نقاط/.test(m2.notification.title)), 'المستلم يصله إشعار');
+  assert.ok(!sent.some((m2) => m2.token === TOKO && /وصلتك/.test(m2.notification.title)), 'المالك لا يتلقى إشعارات المستخدمين');
+  assert.ok(sent.every((m2) => !JSON.stringify(m2).includes(OK)), 'لا أسرار في الإشعار');
+  // وصول طلب اشتراك → المالك؛ قبوله → صاحب الجهاز
+  sent.length = 0; const rq2 = await call('/v1/sub/request', { method: 'POST', body: { did: DIDP, aid: 'a-push-123456', addon: '*', plan: 'm', name: 'عميل', phone: '777123456' } }); assert.equal(rq2.s, 200); await flush();
+  assert.ok(sent.some((m2) => m2.token === TOKO && /طلب/.test(m2.notification.title)), 'المالك يُنبَّه بطلب جديد');
+  sent.length = 0; await call('/v1/admin/subreq/' + rq2.j.id, { method: 'POST', auth: OK, body: { status: 'approved', code: 'SECRETCODE12345', note: '' } }); await flush();
+  assert.ok(sent.some((m2) => m2.token === TOKB && /فُعّل|وصلتك/.test(m2.notification.title)), 'صاحب الجهاز يُنبَّه بالقبول');
+  assert.ok(!JSON.stringify(sent).includes('SECRETCODE12345'), 'رمز الكرت لا يُرسل في الإشعار');
+  // رمز منتهٍ يُحذف تلقائياً، وبدون حساب الخدمة لا يُرسل شيء
+  await call('/v1/push/register', { method: 'POST', body: { token: TOKD, did: 'dead' + 'z'.repeat(20) } }); dead = TOKD; sent.length = 0;
+  await call('/v1/sub/request', { method: 'POST', body: { did: 'dead' + 'z'.repeat(20), aid: 'a-push-654321', addon: '*', plan: 'm', name: 'ع', phone: '777123457' } });
+  const rq3 = (await call('/v1/admin/subreq', { auth: OK })).j.items.find((r2) => r2.aid === 'a-push-654321'); await call('/v1/admin/subreq/' + rq3.id, { method: 'POST', auth: OK, body: { status: 'rejected', note: 'x' } }); await flush();
+  assert.equal((await DB.prepare('SELECT COUNT(*) n FROM push_tok WHERE tok = ?').bind(TOKD).first()).n, 0, 'الرمز المنتهي يُحذف');
+  delete env.FCM_SERVICE_ACCOUNT; sent.length = 0; await call('/v1/eco/transfer', { method: 'POST', auth: TA, body: { to: uidB, amount: 0.1 } }); await flush(); assert.equal(sent.length, 0, 'دون حساب الخدمة لا إرسال');
+  globalThis.fetch = realFetch; sent.length = 0;
+  env.FCM_SERVICE_ACCOUNT = JSON.stringify({ client_email: 'sa@p.iam.gserviceaccount.com', private_key: kp.privateKey, project_id: 'proj-x' }); globalThis.fetch = async (u2, o2) => { const us = String(u2); if (us.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'at', expires_in: 3600 })); if (us.includes('fcm.googleapis')) { sent.push(JSON.parse(o2.body).message); return new Response('{}'); } return realFetch(u2, o2); };
   const x = (amount) => call('/v1/eco/transfer', { method: 'POST', auth: TA, body: { to: ecoUidB, amount } });
   assert.equal((await x(6)).s, 400, 'فوق حد العملية الواحدة');
-  assert.equal((await x(4.5)).s, 200, 'تحويل كبير يمرّ لكن يُنبَّه عليه');
+  await flush(); assert.ok(sent.some((m2) => m2.token === TOKO && /تنبيه أمني/.test(m2.notification.title)), 'المالك يُنبَّه بمحاولة تجاوز الحد');
+  assert.equal((await x(4.5)).s, 200, 'تحويل كبير يمرّ لكن يُنبَّه عليه'); await flush(); assert.ok(sent.some((m2) => m2.token === TOKO && /غير معتاد/.test(m2.notification.title)), 'تنبيه النشاط غير المعتاد يصل للمالك');
   assert.equal((await x(4)).s, 429, 'تجاوز الحد اليومي');
   const al = (await call('/v1/eco/owner/audit?kind=alert', { auth: OK })).j; assert.ok(al.alerts >= 1 && /تحويل كبير/.test(al.items[0].detail), 'تنبيه تحويل كبير');
+  assert.ok(al.items.some((r) => /محاولة تجاوز حد العملية الواحدة/.test(r.detail)), 'المحاولة المرفوضة تُسجَّل تنبيهاً');
+  const stt = (await call('/v1/admin/stats', { auth: OK })).j; assert.ok(stt.users >= 0 && typeof stt.devices === 'number' && typeof stt.onlineAcct === 'number' && typeof stt.active7Anon === 'number', 'إحصاءات الجمهور مفصّلة');
+  globalThis.fetch = realFetch; delete env.FCM_SERVICE_ACCOUNT;
   assert.equal((await call('/v1/eco/owner/audit', { auth: TA })).s, 401);
   const au = (await call('/v1/eco/owner/audit?kind=owner', { auth: OK })).j.items; assert.ok(au.some((r) => /تعديل إعدادات/.test(r.detail)) && au.some((r) => /تعديل رصيد/.test(r.detail)), 'عمليات المالك مسجّلة');
   assert.ok(!JSON.stringify(au).includes(OK), 'لا أسرار في السجل');

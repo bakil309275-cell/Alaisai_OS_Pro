@@ -1,5 +1,6 @@
 // المنظومة المالية في الخادم: محفظة المستخدم، كروت الشحن، الهدايا وعمولة المنصة، مستحقات صنّاع المحتوى وطلبات السحب، والسجل المالي.
 // كل المبالغ أعداد صحيحة بالسنت (USD). كل عملية متعددة الأطراف تُنفَّذ في دفعة واحدة (معاملة) بحارس رصيد داخل SQL فلا تنشأ أموال من عدم ولا يُسحب رصيد ناقص.
+import { pushStatus } from './push.js';
 export const ECO_TABLES = [
   'CREATE TABLE IF NOT EXISTS eco_w (uid INTEGER PRIMARY KEY, bal INTEGER NOT NULL DEFAULT 0, earn INTEGER NOT NULL DEFAULT 0)',
   'CREATE TABLE IF NOT EXISTS eco_led (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, uid INTEGER, kind TEXT, bal INTEGER DEFAULT 0, earn INTEGER DEFAULT 0, ref TEXT, seq INTEGER DEFAULT 0, meta TEXT DEFAULT \'\')',
@@ -199,6 +200,7 @@ async function ecoRoute(req, env, p, c, helpers) {
     }
     let mm = /^\/v1\/eco\/owner\/cards\/([\w-]{3,40})\/revoke$/.exec(p);
     if (mm && m === 'POST') { const hit = await one(env, 'SELECT 1 x FROM eco_card WHERE ref = ? AND used_by = 0', mm[1]); if (!hit) return J({ error: 'كرت غير موجود أو مستخدم (المستخدم يبقى في السجل المحاسبي)' }, 404); await q(env, 'DELETE FROM eco_card WHERE ref = ? AND used_by = 0', mm[1]).run(); return J({ ok: true }); }
+    if (p === '/v1/eco/owner/push-status' && m === 'GET') return J(await pushStatus(env, c));
     if (p === '/v1/eco/owner/audit' && m === 'GET') {
       const k = new URL(req.url).searchParams.get('kind'), n = Math.min(300, Math.max(1, Math.floor(+new URL(req.url).searchParams.get('limit')) || 60));
       return J({ items: await rows(env, 'SELECT id, ts, kind, who, detail FROM eco_audit' + (k === 'alert' || k === 'owner' ? ' WHERE kind = ?' : '') + ' ORDER BY id DESC LIMIT ' + n, ...(k === 'alert' || k === 'owner' ? [k] : [])), alerts: (await one(env, "SELECT COUNT(*) n FROM eco_audit WHERE kind = 'alert'")).n });
@@ -290,6 +292,7 @@ async function ecoRoute(req, env, p, c, helpers) {
     const lv = JSON.stringify(lvClean(b.lv, cfg.agentLevels.length || 1)), old = await one(env, 'SELECT id, st FROM eco_agent WHERE uid = ?', u.id);
     if (old) await q(env, "UPDATE eco_agent SET name = ?, phone = ?, lv = ?, note = ?, st = CASE WHEN st = 'active' THEN 'pending' ELSE st END WHERE id = ?", name, phone, lv, str(b.note, 200), old.id).run();
     else await q(env, 'INSERT INTO eco_agent (uid, name, phone, lv, note, st, ts) VALUES (?,?,?,?,?,?,?)', u.id, name, phone, lv, str(b.note, 200), 'pending', now).run();
+    c.push({ owner: true }, { title: '🏪 طلب وكالة جديد', body: name, data: { tag: 'agent' } });
     return J({ ok: true, st: old && old.st === 'off' ? 'off' : 'pending' });
   }
   // فحص حالة كروتي (مستخدم/صالح) دون كشف شيء غير ما يعرفه حامل الرقم؛ الخاطئ يُحتسب محاولة كالشحن
@@ -318,8 +321,14 @@ async function ecoRoute(req, env, p, c, helpers) {
     const target = await one(env, 'SELECT id, name, banned FROM users WHERE id = ?', to); if (!target || target.banned) return J({ error: 'لا توجد محفظة بهذا الرقم' }, 404);
     if ((await one(env, "SELECT COUNT(*) n FROM eco_led WHERE uid = ? AND kind = 'xfer_out' AND ts > ?", u.id, now - 60000)).n >= 10) return J({ error: 'rate' }, 429);
     const lim = await ecoCfg(env, one), day = await one(env, "SELECT COALESCE(-SUM(bal), 0) s, COUNT(DISTINCT meta) n FROM eco_led WHERE uid = ? AND kind = 'xfer_out' AND ts > ?", u.id, now - 86400000);
-    if (amt > Math.round(lim.xferMax * 100)) return J({ error: 'الحد الأقصى للتحويل الواحد ' + lim.xferMax + '$' }, 400);
-    if (day.s + amt > Math.round(lim.xferDaily * 100)) return J({ error: 'تجاوزت الحد اليومي للتحويل (' + lim.xferDaily + '$). المتبقي لك اليوم ' + Math.max(0, dollars(Math.round(lim.xferDaily * 100) - day.s)) + '$' }, 429);
+    // محاولة تجاوز الحد تُرفض وتُسجَّل تنبيهاً (مرة واحدة كل 10 دقائق لكل حساب لئلا يُغرق المحاولاتُ السجلَّ)
+    const over = async (msg, st, why) => {
+      const who = u.name + ' #' + u.id + ' ← #' + to;
+      if (!(await one(env, "SELECT 1 x FROM eco_audit WHERE kind = 'alert' AND who LIKE ? AND ts > ?", u.name + ' #' + u.id + ' ←%', now - 600000))) { await q(env, 'INSERT INTO eco_audit (ts, kind, who, detail) VALUES (?,?,?,?)', now, 'alert', who, 'محاولة تجاوز ' + why + ' (رُفضت) — ' + dollars(amt) + '$').run(); c.push({ owner: true }, { title: '⚠️ تنبيه أمني', body: u.name + ' حاول تجاوز ' + why + ' — ' + dollars(amt) + '$', data: { tag: 'alert' } }); }
+      return J({ error: msg }, st);
+    };
+    if (amt > Math.round(lim.xferMax * 100)) return over('الحد الأقصى للتحويل الواحد ' + lim.xferMax + '$', 400, 'حد العملية الواحدة');
+    if (day.s + amt > Math.round(lim.xferDaily * 100)) return over('تجاوزت الحد اليومي للتحويل (' + lim.xferDaily + '$). المتبقي لك اليوم ' + Math.max(0, dollars(Math.round(lim.xferDaily * 100) - day.s)) + '$', 429, 'الحد اليومي');
     const ref = 'x-' + rndRef(), ok = await post({ ref, ops: [{ uid: u.id, kind: 'xfer_out', bal: -amt, meta: 'تحويل إلى ' + target.name + ' #' + to }, { uid: to, kind: 'xfer_in', bal: amt, meta: 'تحويل من ' + u.name + ' #' + u.id }] });
     if (!ok) return J({ error: 'الرصيد غير كافٍ' }, 402);
     // كشف النشاط غير المعتاد: يُسجَّل تنبيه للمالك دون منع العملية المشروعة
@@ -327,7 +336,8 @@ async function ecoRoute(req, env, p, c, helpers) {
     if (day.n + 1 >= 8) flags.push('المرسل حوّل إلى ' + (day.n + 1) + ' محافظ مختلفة خلال 24 ساعة');
     if (rcv.n >= 5) flags.push('المستلم وصله تحويل من ' + rcv.n + ' محافظ مختلفة خلال 24 ساعة');
     if (amt >= Math.round(lim.xferDaily * 50)) flags.push('تحويل كبير (' + dollars(amt) + '$ ≥ نصف الحد اليومي)');
-    if (flags.length) await q(env, 'INSERT INTO eco_audit (ts, kind, who, detail) VALUES (?,?,?,?)', now, 'alert', u.name + ' #' + u.id + ' ← ' + target.name + ' #' + to, flags.join('؛ ') + ' — ' + dollars(amt) + '$').run();
+    if (flags.length) { await q(env, 'INSERT INTO eco_audit (ts, kind, who, detail) VALUES (?,?,?,?)', now, 'alert', u.name + ' #' + u.id + ' ← ' + target.name + ' #' + to, flags.join('؛ ') + ' — ' + dollars(amt) + '$').run(); c.push({ owner: true }, { title: '⚠️ نشاط غير معتاد', body: flags[0] + ' — ' + dollars(amt) + '$', data: { tag: 'alert' } }); }
+    c.push({ uid: to }, { title: '💸 وصلتك نقاط', body: dollars(amt) + '$ من ' + u.name, data: { tag: 'xfer' } });
     return J({ ok: true, to: target.name, amount: dollars(amt), bal: dollars((await wal(u.id)).bal) });
   }
   if (p === '/v1/eco/gift' && m === 'POST') {
@@ -378,6 +388,7 @@ async function ecoRoute(req, env, p, c, helpers) {
     if ((await one(env, "SELECT COUNT(*) n FROM eco_pay WHERE uid = ? AND st = 'pending'", u.id)).n >= 3) return J({ error: 'لديك 3 طلبات قيد المعالجة' }, 429);
     const ref = 'po-' + rndRef(), ok = await post({ ref, ops: [{ uid: u.id, kind: 'payout_req', earn: -amt, meta: method }], after: [{ sql: 'INSERT INTO eco_pay (uid, amt, method, acct, ts) SELECT ?,?,?,?,?', args: [u.id, amt, method, acct, now] }] });
     if (!ok) return J({ error: 'مستحقاتك أقل من المبلغ المطلوب' }, 402);
+    c.push({ owner: true }, { title: '💵 طلب سحب جديد', body: u.name + ' — ' + dollars(amt) + '$ عبر ' + method, data: { tag: 'payout' } });
     return J({ ok: true, earn: dollars((await wal(u.id)).earn) });
   }
   return J({ error: 'not found' }, 404);

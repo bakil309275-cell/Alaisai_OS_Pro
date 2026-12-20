@@ -52,3 +52,11 @@
 2. Cloudflare ← Workers ← الـ Worker ← Settings ← Builds ← Connect ← GitHub ← اختر المستودع والفرع `main`.
 3. Root directory: `/tools/worker` — Build command: فارغ — Deploy command: `npx wrangler deploy`.
 4. بعدها كل رفع إلى المستودع ينشر `worker.js` تلقائياً. الأسرار تبقى كما هي.
+
+## إشعارات أندرويد (Firebase Cloud Messaging)
+1. Firebase Console ← مشروع جديد ← إضافة تطبيق Android بمعرّف الحزمة `io.github.bakil309275.alaisai` ← نزّل `google-services.json`.
+2. Project settings ← Service accounts ← Generate new private key (ملف JSON).
+3. Cloudflare ← Worker ← Settings ← Variables: أضف سراً باسم `FCM_SERVICE_ACCOUNT` بمحتوى ملف المفتاح كاملاً.
+4. GitHub ← Settings ← Secrets: أضف `FIREBASE_GOOGLE_SERVICES_B64` = `base64 -w0 google-services.json`.
+5. شغّل Android APK من Actions وثبّت النسخة الجديدة؛ يظهر في لوحة المالك (🛡️ الحماية والتدقيق) عدد الأجهزة المسجّلة.
+دون الخطوتين 3 و4 كل شيء يعمل كما كان بلا إشعارات خارجية. لا تضع أيّاً من الملفين في المستودع.
