@@ -173,6 +173,7 @@ const CFG = {
   "إعلان"
  ],
  "fin": null,
+ "templates": null,
  "searchHint": "ابحث عن سيارة أو مجوهرات أو سلعة أو مشترٍ…",
  "terms": {
   "active": "أكثر المشترين تعاملاً"

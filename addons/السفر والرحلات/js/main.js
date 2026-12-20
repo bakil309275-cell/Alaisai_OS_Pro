@@ -52,7 +52,7 @@ async function exportCatalog() {
 const cardText = () => { const p = DB.profile; return [`*${p.name || CFG.name}*`, p.kind, p.bio, ...p.phones.map((c) => '📞 ' + c.v + (c.t ? ' (' + c.t + ')' : '')), ...p.emails.map((c) => '✉️ ' + c.v), addrText() && '📍 ' + addrText(), p.map, ...p.links.map((c) => c.v)].filter(Boolean).join('\n'); };
 
 /* ----- النسخ الاحتياطي ----- */
-function exportBackup() { download((CFG.id) + '-نسخة-' + today() + '.json', JSON.stringify({ format: 'alaisai-biz', sector: CFG.id, profile: DB.profile, lists: DB.lists, bookings: DB.bookings, customers: DB.customers, inquiries: DB.inquiries, posts: DB.posts })); toast('نُزّلت النسخة (بلا الصور)'); }
+function exportBackup() { download((CFG.id) + '-نسخة-' + today() + '.json', JSON.stringify({ format: 'alaisai-biz', sector: CFG.id, profile: DB.profile, lists: DB.lists, bookings: DB.bookings, customers: DB.customers, inquiries: DB.inquiries, posts: DB.posts, opts: DB.opts })); toast('نُزّلت النسخة (بلا الصور)'); }
 async function importBackup() {
   const [f] = await pickFile('.json,application/json'); if (!f) return; let o; try { o = JSON.parse(await f.text()); } catch (e) { return toast('ملف غير صالح'); }
   if (!o || o.format !== 'alaisai-biz' || o.sector !== CFG.id) return toast('هذه النسخة ليست من إضافة ' + CFG.name);
@@ -90,6 +90,7 @@ const A = {
   newInq: () => inqForm(), viewInq: (d) => viewInq(byId(DB.inquiries, d.id)),
   editMe, logo: setLogo, addC: (d) => contactForm(d.k), editC: (d) => contactForm(d.k, +d.i),
   splashPick, splashTest: () => showSplash(true), splashDel: async () => { await Alaisai.remove('splash'); DB.profile.splash.on = false; persist(); render(); toast('أُزيلت الصورة'); },
+  cfManage, listsManage, tplApply, suppliers, monthPrint: () => printMatrix('التقرير الشهري (آخر 12 شهراً)', monthMatrix()),
   exportCatalog, shareMe: () => shareText(cardText(), DB.profile.name), export: exportBackup, finShare: () => shareText(finText(), 'التقرير المالي'), finPrint: () => printMatrix('التقرير المالي', [['البند', 'القيمة']].concat(finRows())), import: importBackup, lockSet,
 };
 document.addEventListener('click', async (e) => { const b = e.target.closest('[data-act]'); if (!b || e.target.closest('#sheet-root')) return; const a = A[b.dataset.act]; if (a) { e.preventDefault(); try { await a(b.dataset); } catch (err) { toast(err?.message || 'تعذّر تنفيذ الإجراء'); } } });

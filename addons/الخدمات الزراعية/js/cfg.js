@@ -162,6 +162,7 @@ const CFG = {
   "إعلان"
  ],
  "fin": null,
+ "templates": null,
  "searchHint": "ابحث عن سماد أو مبيد أو محصول أو مزارع…",
  "terms": {
   "active": "أكثر المزارعين تعاملاً"

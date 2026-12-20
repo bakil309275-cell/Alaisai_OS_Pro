@@ -48,6 +48,14 @@ S.append(dict(id='goods',folder='المنقولات والسلع الثمينة'
   dict(id='quotes',title='عروض الأسعار',single='عرض سعر',primary='to',sub=['what'],badge='price',fields=[F('to','المُرسَل إليه',req=True),F('what','السلعة'),F('price','السعر المعروض','money',half=True),F('valid','صالح حتى','date',half=True),F('note','ملاحظات','textarea',rows=2)])],
  book=dict(tab='الطلبات',single='طلب',nameLabel='اسم المشتري',itemLabel='السلعة',itemFrom='items',qtyLabel=None,dateLabel='تاريخ التسليم',statuses=['جديد','مؤكد','مباع','ملغي'],open=['جديد','مؤكد'],done='مباع',closed=['ملغي','مباع'],upcoming='تسليمات قادمة',empty='سجّل طلبات الشراء، وتابع الدفعات والتقسيط والمتبقي لكل مشترٍ.'),
  postKinds=['عرض خاص','سلعة جديدة','إعلان'],searchHint='ابحث عن سيارة أو مجوهرات أو سلعة أو مشترٍ…',active='أكثر المشترين تعاملاً'))
+TPL={
+ 'ورشة':{'items.cat':['قطعة غيار','زيوت وسوائل','عمالة وصيانة','فحص وتشخيص','أدوات','خدمة','أخرى'],'items.unit':['قطعة','لتر','ساعة','طقم','متر'],'purchases.kind':['قطع غيار','أدوات ومعدات','إيجار','رواتب','كهرباء وماء','وقود ونقل','أخرى']},
+ 'مصنع':{'items.cat':['مادة خام','منتج نهائي','نصف مصنّع','تغليف','قطعة غيار','أخرى'],'items.unit':['كجم','طن','قطعة','متر','لتر','كرتون'],'purchases.kind':['خامات','رواتب عمال','كهرباء وطاقة','صيانة آلات','نقل وشحن','إيجار','أخرى']},
+ 'محل تجاري':{'items.cat':['بضاعة','مستلزمات','خدمة','عرض','أخرى'],'items.unit':['قطعة','علبة','كرتون','كيلو','متر'],'purchases.kind':['بضاعة','إيجار','رواتب','كهرباء','نقل','تسويق','أخرى']},
+ 'مكتب خدمات':{'items.cat':['استشارة','معاملة','طباعة وتصوير','ترجمة','اشتراك','أخرى'],'items.unit':['معاملة','ساعة','صفحة','شهر'],'purchases.kind':['إيجار','رواتب','رسوم حكومية','قرطاسية','اتصالات وإنترنت','تسويق','أخرى']},
+ 'مقاول':{'items.cat':['مقاولة','مواد بناء','عمالة','معدات','أخرى'],'items.unit':['متر','متر مربع','متر مكعب','يوم','طن'],'purchases.kind':['مواد بناء','أجور عمال','إيجار معدات','نقل','وقود','أخرى']},
+ 'مورّد':{'items.cat':['منتج','جملة','تغليف','نقل','أخرى'],'items.unit':['قطعة','كرتون','طن','حاوية','متر'],'purchases.kind':['بضاعة','نقل وشحن','مستودع','رواتب','جمارك ورسوم','أخرى']},
+}
 S.append(dict(id='biz',folder='إدارة الأعمال',name='إدارة الأعمال',icon='🧾',emoji='🧾',intro='متوفر لدينا:',glyph='grid',
  desc='إدارة أي نشاط تجاري: ورشة أو مصنع أو محل أو مكتب. أصناف وخدمات بتنبيه النفاد، مشتريات ومصروفات، أعمال وطلبات مع دفعات وسندات، كشوف حساب العملاء وسجل موحّد للعملاء، وكتالوج للمشاركة.',
  pal=dict(a='#8a5a12',a2='#f0c57a',a3='#5fb0a0',plate='#3a2606',rail='#1a140a',card='#33250f'),
@@ -57,7 +65,7 @@ S.append(dict(id='biz',folder='إدارة الأعمال',name='إدارة ال�
   dict(id='purchases',title='المشتريات والمصروفات',single='بند',primary='what',sub=['kind','supplier'],badge='amount',filter='kind',
    fields=[F('what','البند',req=True,ph='مثال: خامات، إيجار، رواتب، وقود…'),F('kind','النوع','select',o=['مشتريات','مصروف تشغيل','رواتب','إيجار','نقل','أخرى'],half=True),F('supplier','المورّد أو الجهة',half=True),F('amount','المبلغ','money',half=True),F('paid','المدفوع','money',half=True),F('day','التاريخ','date'),F('note','ملاحظات','textarea',rows=2)])],
  book=dict(tab='الأعمال والطلبات',single='عمل',nameLabel='اسم العميل',itemLabel='الصنف أو الخدمة',itemFrom='items',qtyLabel='الكمية',dateLabel='موعد التسليم',statuses=['جديد','قيد التنفيذ','مكتمل','ملغي'],open=['جديد','قيد التنفيذ'],done='مكتمل',closed=['ملغي','مكتمل'],upcoming='أعمال قادمة التسليم',empty='سجّل أعمال العملاء وطلباتهم ومبيعاتك، واحسب المتفق عليه والمدفوع والمتبقي مع سند لكل دفعة وكشف حساب لكل عميل.'),
- postKinds=['عرض','إعلان','منتج جديد'],fin=dict(list='purchases',amount='amount',paid='paid'),searchHint='ابحث عن صنف أو خدمة أو عميل أو مورّد…',active='أكثر العملاء تعاملاً'))
+ postKinds=['عرض','إعلان','منتج جديد'],fin=dict(list='purchases',amount='amount',paid='paid',party='supplier',day='day',what='what'),templates=TPL,searchHint='ابحث عن صنف أو خدمة أو عميل أو مورّد…',active='أكثر العملاء تعاملاً'))
 def nrm(c):
     for l in c['lists']:
         for f in l['fields']:
@@ -71,10 +79,10 @@ for c in S:
     shutil.copy(ENG+'/index.html',d+'/index.html')
     p=c['pal']; css=f":root{{--a:{p['a']};--a2:{p['a2']};--a3:{p['a3']};--plate:{p['plate']};--rail-d:{p['rail']};--card-d:{p['card']}}}\n"+open(ENG+'/style.css').read()
     open(d+'/style.css','w').write(css)
-    cfg=dict(id=c['id'],name=c['name'],tagline=c['tagline'],glyph=c['glyph'],kinds=c['kinds'],profileExtra=c['profileExtra'],lists=c['lists'],book=c['book'],postKinds=c['postKinds'],fin=c.get('fin'),searchHint=c['searchHint'],terms=dict(active=c['active']),emoji=c['emoji'],intro=c['intro'])
+    cfg=dict(id=c['id'],name=c['name'],tagline=c['tagline'],glyph=c['glyph'],kinds=c['kinds'],profileExtra=c['profileExtra'],lists=c['lists'],book=c['book'],postKinds=c['postKinds'],fin=c.get('fin'),templates=c.get('templates'),searchHint=c['searchHint'],terms=dict(active=c['active']),emoji=c['emoji'],intro=c['intro'])
     open(d+'/js/cfg.js','w').write("'use strict';\nconst CFG = "+json.dumps(cfg,ensure_ascii=False,indent=1)+";\nCFG.draft = (r, l) => CFG.emoji + ' ' + CFG.intro + ' ' + r[l.primary];\n")
     for n in ['lib','ui','engine','main']: shutil.copy(f'{ENG}/js/{n}.js',f'{d}/js/{n}.js')
-    json.dump(dict(name=c['name'],icon=c['icon'],version='1.0.2',description=c['desc'],author='العيسائي برو',scripts=['js/cfg.js','js/lib.js','js/ui.js','js/engine.js','js/main.js'],styles=['style.css']),open(d+'/manifest.json','w'),ensure_ascii=False,indent=2)
+    json.dump(dict(name=c['name'],icon=c['icon'],version='1.1.0',description=c['desc'],author='العيسائي برو',scripts=['js/cfg.js','js/lib.js','js/ui.js','js/engine.js','js/main.js'],styles=['style.css']),open(d+'/manifest.json','w'),ensure_ascii=False,indent=2)
     files=[]
     for dp,_,fs in os.walk(d):
         for f in sorted(fs):

@@ -30,6 +30,7 @@ function tips() {
     if (b.date && b.date < td && CFG.book.open.includes(b.status)) t.push({ k: 'warn', t: 'سجل مضى موعده: ' + b.name, d: 'حدّث حالته (' + b.status + ')', go: ['book'] });
     if (rest > 0 && b.status === CFG.book.done) t.push({ k: 'bad', t: 'مكتمل وعليه متبقٍ: ' + b.name, d: money(rest), go: ['book'] }); });
   DB.inquiries.filter((i) => i.status === 'جديد' && i.date && diff(td, i.date) >= 1).forEach((i) => t.push({ k: 'warn', t: 'استفسار بلا رد: ' + i.from, d: 'منذ ' + diff(td, i.date) + ' يوماً', go: ['msg', 'inq'] }));
+  if (CFG.templates && DB.profile.kind && CFG.templates[DB.profile.kind] && !DB.opts.__tpl) t.push({ k: 'info', t: 'قالب جاهز لنشاط «' + DB.profile.kind + '»', d: 'تصنيفات ووحدات وأنواع مصروفات مناسبة بضغطة', go: ['me'] });
   if (!DB.profile.name || !DB.profile.phones.length) t.push({ k: 'info', t: 'أكمل ملفك', d: 'أضف الاسم ورقم هاتف ليظهرا في الكتالوج والمنشورات', go: ['me'] });
   if (!CFG.lists.some((l) => recs(l.id).length)) t.push({ k: 'info', t: 'ابدأ بإضافة ' + CFG.lists[0].single + ' الأول', d: 'يظهر في الكتالوج ويمكنك نشره', go: ['cat', CFG.lists[0].id] });
   return t.slice(0, 8);
@@ -264,7 +265,7 @@ function viewBook(b) {
   $('[data-k=pay]', el).onclick = () => { closeSheet(true); payForm(b); };
   $$('[data-prt]', el).forEach((x) => { x.onclick = () => printReceipt(b, b.payments.find((p) => p.id === x.dataset.prt)); });
   $$('[data-delp]', el).forEach((x) => { x.onclick = async () => { if (await ask('حذف هذه الدفعة؟', 'حذف')) { const p = b.payments.find((q) => q.id === x.dataset.delp); if (p && p.img) void dropPhotos([p.img]); b.payments = b.payments.filter((q) => q !== p); persist(); render(); closeSheet(true); viewBook(b); } }; });
-  $('[data-k=more]', el).onclick = async () => { const k = await menu(b.name, [b.phone && { k: 'call', l: 'اتصال', i: 'phone' }, b.cid && byId(DB.customers, b.cid) && { k: 'cust', l: 'ملف العميل وكل تعاملاته', i: 'users' }, { k: 'copy', l: 'نسخ الملخص', i: 'copy' }, { k: 'share', l: 'مشاركة الملخص', i: 'share' }, { k: 'print', l: 'طباعة كشف', i: 'print' }, { k: 'del', l: 'حذف', i: 'trash', danger: 1 }]); if (k === 'call') location.href = 'tel:' + telClean(b.phone); if (k === 'cust') { closeSheet(true); viewCust(byId(DB.customers, b.cid)); } if (k === 'copy') await copyText(bText(b)); if (k === 'share') await shareText(bText(b), b.name); if (k === 'print') printHTML(`<div class="paper">${letterhead()}<h2 class="ph">كشف: ${E(b.name)}</h2><table class="pt"><tr><th>البيان</th><td>${E(b.what || '')}</td></tr><tr><th>التاريخ</th><td>${E(fDate(b.date))}</td></tr><tr><th>المتفق عليه</th><td>${E(money(ag))}</td></tr><tr><th>المدفوع</th><td>${E(money(paid))}</td></tr><tr><th>المتبقي</th><td>${E(money(Math.max(0, ag - paid)))}</td></tr></table></div>`); if (k === 'del' && await ask('حذف هذا السجل ودفعاته؟', 'حذف')) { (b.payments || []).forEach((p) => { if (p.img) void dropPhotos([p.img]); }); DB.bookings = DB.bookings.filter((x) => x !== b); persist(); render(); } };
+  $('[data-k=more]', el).onclick = async () => { const k = await menu(b.name, [b.phone && { k: 'call', l: 'اتصال', i: 'phone' }, b.cid && byId(DB.customers, b.cid) && { k: 'cust', l: 'ملف العميل وكل تعاملاته', i: 'users' }, { k: 'copy', l: 'نسخ الملخص', i: 'copy' }, { k: 'share', l: 'مشاركة الملخص', i: 'share' }, { k: 'inv', l: 'فاتورة مطبوعة بشعارك', i: 'print' }, { k: 'print', l: 'طباعة كشف', i: 'print' }, { k: 'del', l: 'حذف', i: 'trash', danger: 1 }]); if (k === 'inv') printInvoice(b); if (k === 'call') location.href = 'tel:' + telClean(b.phone); if (k === 'cust') { closeSheet(true); viewCust(byId(DB.customers, b.cid)); } if (k === 'copy') await copyText(bText(b)); if (k === 'share') await shareText(bText(b), b.name); if (k === 'print') printHTML(`<div class="paper">${letterhead()}<h2 class="ph">كشف: ${E(b.name)}</h2><table class="pt"><tr><th>البيان</th><td>${E(b.what || '')}</td></tr><tr><th>التاريخ</th><td>${E(fDate(b.date))}</td></tr><tr><th>المتفق عليه</th><td>${E(money(ag))}</td></tr><tr><th>المدفوع</th><td>${E(money(paid))}</td></tr><tr><th>المتبقي</th><td>${E(money(Math.max(0, ag - paid)))}</td></tr></table></div>`); if (k === 'del' && await ask('حذف هذا السجل ودفعاته؟', 'حذف')) { (b.payments || []).forEach((p) => { if (p.img) void dropPhotos([p.img]); }); DB.bookings = DB.bookings.filter((x) => x !== b); persist(); render(); } };
 }
 const bText = (b) => [`*${DB.profile.name || CFG.name}*`, `${CFG.book.single}: ${b.name}`, b.what && `${CFG.book.itemLabel}: ${b.what}`, b.date && `الموعد: ${fDate(b.date)} ${b.time || ''}`, `المتفق عليه: ${money(num(b.agreed))}`, `المدفوع: ${money(bPaid(b))}`, `المتبقي: ${money(bRest(b))}`].filter(Boolean).join('\n');
 function payForm(b) {
@@ -330,7 +331,7 @@ function finData() {
 }
 const finRows = () => { const d = finData(), cur = DB.profile.cur || ''; return [[CFG.book.tab, d.n], ['إجمالي المتفق عليه', fNum(d.agreed) + ' ' + cur], ['المقبوض من العملاء', fNum(d.paid) + ' ' + cur], ['المتبقي عند العملاء', fNum(d.rest) + ' ' + cur], [lcfg(CFG.fin.list).title, fNum(d.spent) + ' ' + cur], ['المدفوع منها', fNum(d.spentPaid) + ' ' + cur], ['المتبقي للموردين', fNum(d.owedOut) + ' ' + cur], ['صافي النقد (المقبوض − المدفوع)', fNum(d.net) + ' ' + cur], ['الربح المتوقع (المتفق عليه − المصروفات)', fNum(d.expected) + ' ' + cur]]; };
 const finText = () => [`*${DB.profile.name || CFG.name}*`, 'التقرير المالي — ' + today()].concat(finRows().map(([k, v]) => `${k}: ${v}`)).join('\n');
-const finHtml = () => { const d = finData(); return `<div class="sec-h"><h3>التقرير المالي</h3></div><div class="ledger"><div><small>المقبوض</small><b>${E(fNum(d.paid))}</b></div><div class="${d.rest > 0 ? 'owed' : ''}"><small>المتبقي عند العملاء</small><b>${E(fNum(d.rest))}</b></div><div><small>المصروفات</small><b>${E(fNum(d.spent))}</b></div><div class="${d.net < 0 ? 'owed' : ''}"><small>صافي النقد</small><b>${E(fNum(d.net))}</b></div></div><div class="grid2"><button class="btn quiet" data-act="finShare">${ic('share')}مشاركة التقرير</button><button class="btn quiet" data-act="finPrint">${ic('print')}طباعة التقرير</button></div>`; };
+const finHtml = () => { const d = finData(); return `<div class="sec-h"><h3>التقرير المالي</h3></div><div class="ledger"><div><small>المقبوض</small><b>${E(fNum(d.paid))}</b></div><div class="${d.rest > 0 ? 'owed' : ''}"><small>المتبقي عند العملاء</small><b>${E(fNum(d.rest))}</b></div><div><small>المصروفات</small><b>${E(fNum(d.spent))}</b></div><div class="${d.net < 0 ? 'owed' : ''}"><small>صافي النقد</small><b>${E(fNum(d.net))}</b></div></div>${chartHtml()}<div class="grid2"><button class="btn quiet" data-act="finShare">${ic('share')}مشاركة التقرير</button><button class="btn quiet" data-act="finPrint">${ic('print')}طباعة التقرير</button>${CFG.fin.party ? `<button class="btn quiet" data-act="suppliers">${ic('users')}كشوف الموردين</button>` : ''}<button class="btn quiet" data-act="monthPrint">${ic('print')}التقرير الشهري</button></div>`; };
 function vMe() {
   const p = DB.profile;
   return `<section class="card-id me">${avatar(88)}<div class="ci-t"><h1>${E(p.name || 'بلا اسم بعد')}</h1><p>${E(p.kind || CFG.tagline)}</p><div class="qas"><button class="qa" data-act="editMe">${ic('edit')}تعديل الملف</button><button class="qa" data-act="logo">${ic('camera')}الشعار</button></div></div></section>` +
@@ -338,6 +339,7 @@ function vMe() {
     `<dl class="facts">${[...(CFG.profileExtra || []).map((f) => [f.l, p.extra[f.n]]), ['العنوان', addrText()], ['العملة', p.cur]].filter((x) => x[1]).map(([k, v]) => `<div><dt>${E(k)}</dt><dd>${E(v)}</dd></div>`).join('')}</dl>` +
     listRows('phones', 'أرقام الهاتف', 'أضف رقماً أو أكثر ليظهر في الكتالوج.') + listRows('emails', 'البريد الإلكتروني', 'أضف بريداً.') + listRows('banks', 'الحسابات البنكية', 'تظهر لعملائك عند السداد.') + listRows('links', 'روابط التواصل', 'واتساب، فيسبوك، تلغرام…') +
     (CFG.fin ? finHtml() : '') +
+    `<div class="sec-h"><h3>تخصيص النشاط</h3></div><div class="grid2"><button class="btn quiet" data-act="cfManage">${ic('plus')}حقول إضافية</button><button class="btn quiet" data-act="listsManage">${ic('list')}إدارة القوائم</button>${CFG.templates ? `<button class="btn quiet" data-act="tplApply">${ic('grid')}قالب النشاط</button>` : ''}</div><p class="note">أضف حقولك الخاصة لأي سجل، وعدّل تصنيفاتك ووحداتك، أو طبّق قالباً جاهزاً لنشاطك.</p>` +
     `<div class="sec-h"><h3>الصورة الترحيبية</h3></div><div class="splash-set"><label class="sw"><input type="checkbox" id="sp-on"${p.splash.on ? ' checked' : ''}> تفعيل الصورة الترحيبية</label><select id="sp-mode" aria-label="متى تظهر"><option value="first"${p.splash.mode === 'first' ? ' selected' : ''}>عند الفتح الأول فقط</option><option value="every"${p.splash.mode === 'every' ? ' selected' : ''}>كل مرة تُفتح الإضافة</option></select><div class="foot"><button class="btn quiet small" data-act="splashPick">${ic('img')}اختيار الصورة</button><button class="btn quiet small" data-act="splashTest">معاينة</button><button class="btn quiet small" data-act="splashDel">إزالة</button></div></div>` +
     `<div class="sec-h"><h3>مشاركة ونسخ احتياطي</h3></div><div class="grid2"><button class="btn pri" data-act="exportCatalog">${ic('globe')}كتالوج للمشاركة</button><button class="btn quiet" data-act="shareMe">${ic('share')}مشاركة بطاقتي</button><button class="btn quiet" data-act="export">${ic('down')}نسخة احتياطية</button><button class="btn quiet" data-act="import">${ic('up')}استيراد نسخة</button></div>` +
     `<div class="store"><p id="vuse" class="calm sm">التخزين بلا حد من الإضافة؛ الحد هو سعة جهازك فقط.</p></div>` +
@@ -390,4 +392,95 @@ function catChips(l, all, fl) {
   const manage = `<button class="chip quiet" data-act="fltEdit" aria-label="إدارة أقسام ${E(f.l)}">${ic('edit')}الأقسام</button>`;
   if (!rows.length && !hid) return `<div class="chips"><button class="chip${!fl ? ' on' : ''}" data-act="flt" data-k="">الكل</button>${manage}</div>`;
   return `<div class="chipbar"><div class="chips"><button class="chip${!fl ? ' on' : ''}" data-act="flt" data-k="">الكل</button>${(rows[0] || []).map(chip).join('')}${hid ? `<button class="chip${fl === '__hide' ? ' on' : ''}" data-act="flt" data-k="__hide">المخفي</button>` : ''}${manage}</div>${rows.slice(1).map((r, i) => `<div class="chips sub" style="--lv:${i + 1}">${r.map(chip).join('')}</div>`).join('')}</div>`;
+}
+
+/* ===== إدارة الأعمال المتقدمة: حقول مخصّصة، إدارة القوائم، القوالب، كشوف الموردين، التقرير الشهري، الفاتورة ===== */
+const cfKey = (l) => '__cf.' + l.id;
+const CF_T = { text: 'نص', number: 'رقم', money: 'مبلغ', date: 'تاريخ' };
+function applyCF() { /* الحقول المخصّصة تُحفظ في DB.opts فتدخل النسخ الاحتياطية والمزامنة تلقائياً */
+  CFG.lists.forEach((l) => { if (!l.base) l.base = l.fields; l.fields = l.base.concat(((DB.opts && DB.opts[cfKey(l)]) || []).filter((c) => c && c.n && c.l).map((c) => ({ n: c.n, l: c.l, t: CF_T[c.t] ? c.t : 'text', half: 1, cust: 1 }))); });
+}
+async function cfManage() {
+  let l = CFG.lists[0];
+  if (CFG.lists.length > 1) { const k = await menu('حقول إضافية في…', CFG.lists.map((x) => ({ k: x.id, l: x.title, i: 'edit' }))); if (!k) return; l = lcfg(k); }
+  const cur = (DB.opts[cfKey(l)] || []).filter((c) => c && c.n);
+  const k = await menu('حقول إضافية: ' + l.title, cur.map((c) => ({ k: 'd:' + c.n, l: c.l + ' (' + CF_T[c.t] + ') — حذف', i: 'trash', danger: 1 })).concat(cur.length < 8 ? [{ k: 'add', l: 'إضافة حقل جديد', i: 'plus' }] : []));
+  if (!k) return;
+  if (k === 'add') {
+    form('حقل جديد في ' + l.title, [{ n: 'l', l: 'اسم الحقل', req: 1, ph: 'مثال: رقم اللوحة، المقاس، الضمان' }, { n: 't', l: 'النوع', t: 'select', key: 'cf.t', fix: 1, o: Object.entries(CF_T) }], { t: 'text' }, (o) => {
+      const name = String(o.l || '').trim().slice(0, 30); if (!name) return;
+      if (l.fields.some((f) => f.l === name)) return toast('يوجد حقل بهذا الاسم');
+      DB.opts[cfKey(l)] = cur.concat([{ n: 'x' + Date.now().toString(36), l: name, t: o.t || 'text' }]); applyCF(); persist(); render(); toast('أُضيف الحقل «' + name + '» إلى ' + l.title);
+    });
+  } else if (k.indexOf('d:') === 0) {
+    const c = cur.find((x) => 'd:' + x.n === k);
+    if (c && await ask('حذف الحقل «' + c.l + '» من ' + l.title + '؟ تبقى قيمه محفوظة داخل السجلات القديمة.', 'حذف')) { DB.opts[cfKey(l)] = cur.filter((x) => x !== c); applyCF(); persist(); render(); toast('حُذف الحقل'); }
+  }
+}
+async function listsManage() {
+  const items = []; CFG.lists.forEach((l) => l.fields.forEach((f) => { if (f.t === 'select' && !f.fix) items.push({ l, f }); }));
+  if (!items.length) return toast('لا قوائم قابلة للتعديل');
+  const k = await menu('إدارة القوائم المنسدلة', items.map((x, i) => ({ k: String(i), l: x.l.title + ' ← ' + x.f.l, i: 'list' }))); if (k == null || k === '') return;
+  const { l, f } = items[+k]; openPicker(Object.assign({ key: l.id + '.' + f.n, scope: 'rec:' + l.id }, f), '', () => render());
+}
+async function tplApply() {
+  const T = CFG.templates || {}, names = Object.keys(T); if (!names.length) return;
+  const k = await menu('قالب النشاط', names.map((n) => ({ k: n, l: n + (DB.profile.kind === n ? ' (نشاطك)' : ''), i: 'grid' }))); if (!k) return;
+  if (!(await ask('تطبيق قالب «' + k + '»؟ يستبدل قوائم التصنيفات والوحدات وأنواع المصروفات بقوائم جاهزة (لا تُمسّ سجلاتك).', 'تطبيق'))) return;
+  Object.entries(T[k]).forEach(([key, arr]) => { DB.opts[key] = arr.slice(); });
+  DB.opts.__tpl = k; if (!DB.profile.kind) DB.profile.kind = k; persist(); render(); toast('طُبّق قالب ' + k);
+}
+/* --- كشوف الموردين --- */
+const supNorm = (r) => String(r[CFG.fin.party] || '').trim();
+const expPaid = (r) => { const F = CFG.fin, a = num(r[F.amount]); return r[F.paid] === undefined || r[F.paid] === '' ? a : num(r[F.paid]); };
+function supList() {
+  const F = CFG.fin, m = {};
+  recs(F.list).forEach((r) => { const n = supNorm(r); if (!n) return; const s = m[n] || (m[n] = { name: n, rows: [], amount: 0, paid: 0 }); s.rows.push(r); s.amount += num(r[F.amount]); s.paid += expPaid(r); });
+  return Object.values(m).map((s) => Object.assign(s, { rest: Math.max(0, s.amount - s.paid) })).sort((a, b) => b.rest - a.rest || a.name.localeCompare(b.name, 'ar'));
+}
+const supMatrix = (s) => { const F = CFG.fin; return [['التاريخ', 'البيان', 'المبلغ', 'المدفوع', 'المتبقي']].concat(s.rows.slice().sort((a, b) => String(a[F.day] || '').localeCompare(String(b[F.day] || ''))).map((r) => [r[F.day] ? fDate(r[F.day]) : '', r[F.what] || '', money(num(r[F.amount])), money(expPaid(r)), money(Math.max(0, num(r[F.amount]) - expPaid(r)))])).concat([['الإجمالي', '', money(s.amount), money(s.paid), money(s.rest)]]); };
+const supText = (s) => [`*${DB.profile.name || CFG.name}*`, 'كشف حساب مورّد: ' + s.name].concat(supMatrix(s).slice(1, -1).map((r) => `• ${[r[0], r[1]].filter(Boolean).join(' · ')}: ${r[2]} (مدفوع ${r[3]})`), ['إجمالي المشتريات: ' + money(s.amount), 'المدفوع: ' + money(s.paid), 'المتبقي له: ' + money(s.rest)]).join('\n');
+function suppliers() {
+  const L = supList();
+  const el = sheet('كشوف الموردين', L.length ? `<p class="note">اكتب اسم المورّد في بنود المشتريات ليظهر هنا. المتبقي = المبلغ − المدفوع.</p><div class="list">${L.map((s, i) => `<button class="row rb" data-i="${i}"><span class="main"><strong>${E(s.name)}</strong><small>${s.rows.length} بنداً · إجمالي ${E(fNum(s.amount))}</small></span><span class="amt${s.rest > 0 ? ' bad' : ''}">${s.rest > 0 ? 'له ' + E(fNum(s.rest)) : 'مسدَّد'}</span></button>`).join('')}</div>` : emptyBox('لا موردين بعد', 'أضف بنود مشتريات واكتب فيها اسم المورّد.'), { wide: true, noFocus: true });
+  $$('[data-i]', el).forEach((b) => { b.onclick = () => { closeSheet(true); supView(L[+b.dataset.i].name); }; });
+}
+function supView(name) {
+  const s = supList().find((x) => x.name === name); if (!s) return;
+  const el = sheet('كشف: ' + s.name, `<div class="ledger"><div><small>المشتريات</small><b>${E(fNum(s.amount))}</b></div><div><small>المدفوع</small><b>${E(fNum(s.paid))}</b></div><div class="${s.rest > 0 ? 'owed' : ''}"><small>المتبقي له</small><b>${E(fNum(s.rest))}</b></div></div>${(() => { const M = supMatrix(s); return dataTable(M.slice(0, -1), null, null, M[M.length - 1]); })()}<div class="actions"><button class="btn quiet" data-k="more">${ic('dots')}المزيد</button><span class="grow"></span>${s.rest > 0 ? `<button class="btn pri" data-k="pay">${ic('plus')}تسديد دفعة</button>` : ''}</div>`, { wide: true, noFocus: true });
+  $('[data-k=more]', el).onclick = async () => { const k = await menu(s.name, [{ k: 'copy', l: 'نسخ الكشف', i: 'copy' }, { k: 'share', l: 'مشاركة الكشف', i: 'share' }, { k: 'print', l: 'طباعة الكشف', i: 'print' }]); if (k === 'copy') await copyText(supText(s)); if (k === 'share') await shareText(supText(s), s.name); if (k === 'print') printMatrix('كشف حساب مورّد: ' + s.name, supMatrix(s)); };
+  const pb = $('[data-k=pay]', el); if (pb) pb.onclick = () => { closeSheet(true); supPay(s.name); };
+}
+function supPay(name) {
+  const s = supList().find((x) => x.name === name); if (!s) return;
+  form('تسديد للمورّد: ' + name, [{ n: 'amount', l: 'المبلغ المسدَّد', t: 'money', req: 1, half: 1 }, { n: 'date', l: 'التاريخ', t: 'date', half: 1 }], { date: today() }, (o) => {
+    let left = num(o.amount); const F = CFG.fin; if (!(left > 0)) return toast('أدخل مبلغاً صحيحاً'); if (left > s.rest + 0.001) return toast('المبلغ أكبر من المتبقي (' + fNum(s.rest) + ')');
+    s.rows.slice().sort((a, b) => String(a[F.day] || '').localeCompare(String(b[F.day] || ''))).forEach((r) => { const rest = Math.max(0, num(r[F.amount]) - expPaid(r)); const add = Math.min(rest, left); if (add > 0) { r[F.paid] = String(Math.round((expPaid(r) + add) * 100) / 100); left -= add; } });
+    persist(); render(); toast('سُجّل التسديد'); supView(name);
+  }, { live: (o) => 'المتبقي بعد التسديد: ' + fNum(Math.max(0, s.rest - num(o.amount))) });
+}
+/* --- التقرير الشهري بالرسم --- */
+function finMonths(n = 6) {
+  const F = CFG.fin, d = new Date(), out = [];
+  for (let i = n - 1; i >= 0; i--) { const x = new Date(d.getFullYear(), d.getMonth() - i, 1); out.push({ k: x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0'), d: x, inc: 0, exp: 0 }); }
+  const by = Object.fromEntries(out.map((m) => [m.k, m])), cancelled = CFG.book.statuses[CFG.book.statuses.length - 1];
+  DB.bookings.filter((b) => b.status !== cancelled).forEach((b) => (b.payments || []).forEach((p) => { const m = by[String(p.date || '').slice(0, 7)]; if (m) m.inc += num(p.amount); }));
+  recs(F.list).forEach((r) => { const m = by[String(r[F.day] || '').slice(0, 7)]; if (m) m.exp += expPaid(r); });
+  return out;
+}
+const monName = (d) => new Intl.DateTimeFormat('ar-u-nu-latn', { month: 'short' }).format(d);
+function chartHtml() {
+  const M = finMonths(6), mx = Math.max(1, ...M.map((m) => Math.max(m.inc, m.exp))), W = 320, H = 150, step = W / M.length, bw = Math.min(18, step / 2.6);
+  const bars = M.map((m, i) => { const cx = W - (i + 0.5) * step, h1 = (m.inc / mx) * (H - 34), h2 = (m.exp / mx) * (H - 34); return `<rect x="${(cx - bw - 1).toFixed(1)}" y="${(H - 20 - h1).toFixed(1)}" width="${bw}" height="${Math.max(h1, m.inc ? 1.5 : 0).toFixed(1)}" rx="3" fill="var(--a)"/><rect x="${(cx + 1).toFixed(1)}" y="${(H - 20 - h2).toFixed(1)}" width="${bw}" height="${Math.max(h2, m.exp ? 1.5 : 0).toFixed(1)}" rx="3" fill="var(--a3)"/><text x="${cx.toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">${E(monName(m.d))}</text>`; }).join('');
+  const tot = M.reduce((a, m) => ({ inc: a.inc + m.inc, exp: a.exp + m.exp }), { inc: 0, exp: 0 });
+  return `<div class="sec-h"><h3>آخر 6 أشهر</h3></div><div class="mchart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="المقبوض والمصروف لآخر ستة أشهر">${bars}</svg><div class="lg"><span><i style="background:var(--a)"></i>المقبوض ${E(fNum(tot.inc))}</span><span><i style="background:var(--a3)"></i>المصروف ${E(fNum(tot.exp))}</span></div></div>`;
+}
+const monthMatrix = () => [['الشهر', 'المقبوض', 'المصروف', 'الصافي']].concat(finMonths(12).map((m) => [new Intl.DateTimeFormat('ar-u-nu-latn', { month: 'long', year: 'numeric' }).format(m.d), money(m.inc), money(m.exp), money(m.inc - m.exp)]));
+/* --- الفاتورة المطبوعة بالشعار --- */
+function invNo(b) { if (!b.no) { b.no = Math.max(0, ...DB.bookings.map((x) => +x.no || 0)) + 1; persist(); } return 'INV-' + String(b.no).padStart(4, '0'); }
+function printInvoice(b) {
+  const p = DB.profile, ag = num(b.agreed), paid = bPaid(b), no = invNo(b);
+  const pays = (b.payments || []).map((x) => `<tr><td>${E(fDate(x.date))}</td><td>${E(x.note || 'دفعة')}</td><td>${E(money(num(x.amount)))}</td></tr>`).join('');
+  const banks = (p.banks || []).map((x) => `<li>${E(x.t ? x.t + ': ' : '')}<bdi>${E(x.v)}</bdi></li>`).join('');
+  printHTML(`<div class="paper">${letterhead()}<h2 class="ph">فاتورة ${E(no)}</h2><table class="pt"><tr><th>العميل</th><td>${E(b.name)}${b.phone ? ' — ' + E(b.phone) : ''}</td></tr><tr><th>التاريخ</th><td>${E(fDate(b.date || today()))}</td></tr></table><table class="pt"><thead><tr><th>${E(CFG.book.itemLabel)}</th><th>${E(CFG.book.qtyLabel)}</th><th>المبلغ</th></tr></thead><tbody><tr><td>${E(b.what || '')}${b.note ? '<br><small>' + E(b.note) + '</small>' : ''}</td><td>${E(b.qty || '1')}</td><td>${E(money(ag))}</td></tr></tbody></table>${pays ? `<table class="pt"><thead><tr><th>التاريخ</th><th>الدفعات</th><th>المبلغ</th></tr></thead><tbody>${pays}</tbody></table>` : ''}<table class="pt"><tr><th>الإجمالي</th><td>${E(money(ag))}</td></tr><tr><th>المدفوع</th><td>${E(money(paid))}</td></tr><tr><th>المتبقي</th><td><b>${E(money(Math.max(0, ag - paid)))}</b></td></tr></table>${banks ? `<p><b>للسداد:</b></p><ul>${banks}</ul>` : ''}<p class="sig">شكراً لتعاملكم معنا${p.phones[0] ? ' — ' + E(p.phones[0].v) : ''}</p></div>`);
 }

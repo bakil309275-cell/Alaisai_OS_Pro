@@ -149,6 +149,7 @@ const CFG = {
   "منشور"
  ],
  "fin": null,
+ "templates": null,
  "searchHint": "ابحث عن رحلة أو باقة أو مسافر…",
  "terms": {
   "active": "أكثر العملاء تعاملاً"

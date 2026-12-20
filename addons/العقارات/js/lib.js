@@ -78,6 +78,7 @@ function normalize(o) {
   DB.lists = x.lists && typeof x.lists === 'object' ? x.lists : {};
   CFG.lists.forEach((l) => { if (!Array.isArray(DB.lists[l.id])) DB.lists[l.id] = []; });
   DB.opts = x.opts && typeof x.opts === 'object' && !Array.isArray(x.opts) ? x.opts : {};
+  if (typeof applyCF === 'function') applyCF();
   DB.bookings = (Array.isArray(x.bookings) ? x.bookings : []).map((b) => Object.assign({ payments: [] }, b));
   DB.customers = (Array.isArray(x.customers) ? x.customers : []).filter((c) => c && c.id && typeof c.name === 'string');
   migrateCust();

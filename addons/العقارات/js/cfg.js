@@ -149,6 +149,7 @@ const CFG = {
   "عرض"
  ],
  "fin": null,
+ "templates": null,
  "searchHint": "ابحث عن أرض أو منزل أو شقة أو حي أو مالك…",
  "terms": {
   "active": "أكثر المهتمين تعاملاً"

@@ -170,6 +170,7 @@ const CFG = {
   "منشور توعوي"
  ],
  "fin": null,
+ "templates": null,
  "searchHint": "ابحث عن دواء أو خدمة أو مريض أو شركة…",
  "terms": {
   "active": "الأكثر نشاطاً"
