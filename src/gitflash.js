@@ -194,7 +194,7 @@
     async loadTree() {
       const box = this.el.querySelector('.gf-tree'); box.textContent = 'جاري التحميل…';
       try {
-        if (this.cloud()) { const p = await this.cloudTree(); if (!p) { this.st.tree = []; this.drawTree(); box.innerHTML = '<p class="muted">' + ((this.el.querySelector('[name=proj]').value || '').trim() ? 'المشروع غير موجود بعد، سيُنشأ عند أول رفع أو بزر «➕ إنشاء».' : 'اختر مشروعاً من القائمة أعلاه أو أنشئ مشروعاً جديداً.') + '</p>'; return; } this.drawTree(); this.drawProjects(); return; }
+        if (this.cloud()) { const p = await this.cloudTree(); if (!p) { this.st.tree = []; this.drawTree(); box.textContent = ((this.el.querySelector('[name=proj]').value || '').trim() ? 'المشروع غير موجود بعد، سيُنشأ عند أول رفع أو بزر «➕ إنشاء».' : 'اختر مشروعاً من القائمة أعلاه أو أنشئ مشروعاً جديداً.'); return; } this.drawTree(); this.drawProjects(); return; }
         const h = await this.head(); if (!h) { this.st.tree = []; box.textContent = 'المستودع أو الفرع فارغ. ارفع أول ملفاتك.'; return; }
         const t = await this.api(`${this.repo()}/git/trees/${h.tree}?recursive=1`);
         this.st.tree = (t.tree || []).filter((x) => x.type === 'blob'); this.st.truncated = !!t.truncated; if (t.truncated) this.log('warn', 'المستودع كبير: عُرض جزء من الشجرة');
