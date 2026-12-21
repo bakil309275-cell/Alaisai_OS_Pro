@@ -468,3 +468,6 @@ html.in-pip video.pip-on{visibility:visible;position:fixed;inset:0;width:100vw;h
 .gf-dlg select{width:100%;margin-top:4px;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:var(--glass);color:inherit}
 .gf-dlg .gf-chk{display:flex;align-items:center;gap:8px;align-self:end}.gf-dlg .gf-chk input{width:auto;margin:0}
 .gf-cloud .gf-ghonly,.gf-cloud [data-g=ren],.gf-cloud [data-g=new],.gf-cloud [data-g=view]{display:none!important}
+.gf-pj .gf-pq{width:100%;margin:4px 0 6px}.gf-pl{display:flex;flex-direction:column;gap:6px;max-height:30vh;overflow:auto}
+.gf-pi{display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:start;padding:9px 12px;border:1px solid var(--border);border-radius:10px;background:var(--glass);color:inherit;cursor:pointer;font:inherit}
+.gf-pi.on{border-color:var(--primary,#4f8cff);box-shadow:0 0 0 2px rgba(79,140,255,.25)}

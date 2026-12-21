@@ -63,7 +63,7 @@
       c.url = c.url.replace(/\/+$/, ''); this.st.cl = c; this.st.stop = false;
       const me = await this.clApi('/auth/me');
       const pl = await this.clApi('/projects?limit=100'), list = (pl && pl.projects) || [];
-      this.st.projects = list; const dl = this.el.querySelector('#gf-pl'); if (dl) dl.innerHTML = list.map((p) => `<option value="${E(p.name)}">`).join('');
+      this.st.projects = list; this.drawProjects();
       await this.saveCfg(c, KC);
       this.set('✅ متصل بالعيسائي كلاود' + (me && me.user && me.user.email ? ': ' + me.user.email : '')); this.log('ok', 'تم الاتصال بالعيسائي كلاود (' + list.length + ' مشروع)');
       await this.loadTree();
@@ -73,10 +73,37 @@
       const c = this.st.cl, name = (this.el.querySelector('[name=proj]').value || c.name || '').trim(); if (!name) throw new Error('اكتب اسم المشروع');
       c.name = name; const low = name.toLowerCase();
       let p = (this.st.projects || []).find((x) => x.name.toLowerCase() === low || x.slug === low);
-      if (!p && create) { const r = await this.clApi('/projects', { method: 'POST', body: { name, deployType: 'static' } }); p = r && r.project; if (!p) throw new Error('تعذّر إنشاء المشروع'); (this.st.projects = this.st.projects || []).push(p); this.log('ok', '🆕 أُنشئ المشروع «' + name + '»'); const dl = this.el.querySelector('#gf-pl'); if (dl) dl.innerHTML += `<option value="${E(p.name)}">`; }
+      if (!p && create) { const r = await this.clApi('/projects', { method: 'POST', body: { name, deployType: 'static' } }); p = r && r.project; if (!p) throw new Error('تعذّر إنشاء المشروع'); (this.st.projects = this.st.projects || []).push(p); this.log('ok', '🆕 أُنشئ المشروع «' + name + '»'); this.drawProjects(); }
       return p || null;
     },
+    /** قائمة المشاريع المرئية مع بحث؛ النقر على مشروع يختاره ويحمّل ملفاته */
+    drawProjects() {
+      const sec = this.el.querySelector('.gf-pj'); if (!sec) return; sec.hidden = !this.cloud() || !this.st.cl;
+      const box = sec.querySelector('.gf-pl'), qv = sec.querySelector('.gf-pq').value.trim().toLowerCase(), cur = (this.el.querySelector('[name=proj]').value || '').trim().toLowerCase();
+      const list = (this.st.projects || []).filter((x) => !qv || (x.name + ' ' + (x.slug || '')).toLowerCase().includes(qv));
+      box.innerHTML = list.length ? list.map((x) => `<button type="button" class="gf-pi${x.name.toLowerCase() === cur ? ' on' : ''}" data-pid="${E(String(x.id))}" role="option"><b>${E(x.name)}</b><span class="muted sm" dir="ltr">${E(x.slug || '')}${x.status ? ' • ' + E(x.status) : ''}</span></button>`).join('')
+        : '<p class="muted sm">' + ((this.st.projects || []).length ? 'لا مشاريع مطابقة للبحث.' : 'لا مشاريع بعد. اكتب اسماً واضغط «➕ إنشاء» أو ارفع ملفات لإنشاء مشروع.') + '</p>';
+    },
+    async pickProject(id) {
+      const p = (this.st.projects || []).find((x) => String(x.id) === String(id)); if (!p) return;
+      this.el.querySelector('[name=proj]').value = p.name; this.st.cl.name = p.name; this.drawProjects();
+      try { await this.saveCfg(this.st.cl, KC); } catch (_) { /* لا شيء */ }
+      this.set('📂 المشروع: ' + p.name); await this.loadTree();
+    },
+    async createProject() {
+      if (!this.st.cl) return UI.toast('اتصل بالعيسائي كلاود أولاً', 'warn');
+      const cur = (this.el.querySelector('[name=proj]').value || '').trim();
+      const n = (await UI.prompt('إنشاء مشروع جديد', { label: 'اسم المشروع', value: cur, okText: 'إنشاء' }) || '').trim(); if (!n) return;
+      if (n.length > 80) return UI.toast('الاسم طويل جداً', 'warn');
+      this.el.querySelector('[name=proj]').value = n; this.el.querySelector('.gf-pq').value = '';
+      try {
+        const had = (this.st.projects || []).length, p = await this.clProject(true); this.drawProjects();
+        if (p && (this.st.projects || []).length === had) this.log('info', 'المشروع «' + p.name + '» موجود مسبقاً، تم اختياره.');
+        await this.pickProject(p.id);
+      } catch (e) { this.log('err', '❌ ' + e.message); UI.toast(e.message, 'error'); }
+    },
     async cloudTree() {
+      if (!(this.el.querySelector('[name=proj]').value || '').trim()) { this.st.tree = []; return null; }
       const p = await this.clProject(false); if (!p) { this.st.tree = []; return null; }
       const m = await this.clApi('/projects/' + p.id + '/manifest');
       this.st.tree = ((m && m.files) || []).map((x) => ({ path: x.path, sha: x.sha, type: 'blob' })); this.st.truncated = false; return p;
@@ -133,6 +160,7 @@
       this.el.querySelector('.gf-ttl').textContent = d === 'cloud' ? '📂 ملفات المشروع في العيسائي كلاود' : '📂 ملفات المستودع';
       this.set('غير متصل. المفتاح يُحفظ مشفّراً على جهازك فقط.'); this.el.querySelector('.gf-tree').textContent = ''; this.drawTree();
       this.st.cfg = null; if (d !== 'cloud') this.st.cl = null;
+      this.el.querySelector('[data-g=mk]').textContent = d === 'cloud' ? '➕ إنشاء مشروع' : '➕ إنشاء مستودع'; this.drawProjects();
     },
 
     // ---------- الاتصال بـ GitHub ----------
@@ -166,7 +194,7 @@
     async loadTree() {
       const box = this.el.querySelector('.gf-tree'); box.textContent = 'جاري التحميل…';
       try {
-        if (this.cloud()) { const p = await this.cloudTree(); if (!p) { box.textContent = 'المشروع غير موجود، سيُنشأ عند أول رفع.'; return; } this.drawTree(); return; }
+        if (this.cloud()) { const p = await this.cloudTree(); if (!p) { this.st.tree = []; this.drawTree(); box.innerHTML = '<p class="muted">' + ((this.el.querySelector('[name=proj]').value || '').trim() ? 'المشروع غير موجود بعد، سيُنشأ عند أول رفع أو بزر «➕ إنشاء».' : 'اختر مشروعاً من القائمة أعلاه أو أنشئ مشروعاً جديداً.') + '</p>'; return; } this.drawTree(); this.drawProjects(); return; }
         const h = await this.head(); if (!h) { this.st.tree = []; box.textContent = 'المستودع أو الفرع فارغ. ارفع أول ملفاتك.'; return; }
         const t = await this.api(`${this.repo()}/git/trees/${h.tree}?recursive=1`);
         this.st.tree = (t.tree || []).filter((x) => x.type === 'blob'); this.st.truncated = !!t.truncated; if (t.truncated) this.log('warn', 'المستودع كبير: عُرض جزء من الشجرة');
@@ -378,8 +406,9 @@ ${L('🆕 الجديد', c.nw)}${L('✏️ المختلف', c.ch)}${L('➖ ال�
         <form class="gf-conn" autocomplete="off"><label>الوجهة<select name="dest" class="gf-dest"><option value="gh">GitHub</option><option value="cloud">☁ العيسائي كلاود</option></select></label>
         <div class="gf-gh"><div class="gf-g"><label>المالك<input name="owner" dir="ltr" value="${E(cfg.owner || sc.owner || 'bakil309275-cell')}" placeholder="username"></label><label>المستودع<input name="repo" dir="ltr" value="${E(cfg.repo || sc.repo || 'Alaisai_OS_Pro')}" placeholder="repo-name"></label>
           <label>الفرع<input name="branch" dir="ltr" value="${E(cfg.branch || sc.branch || 'main')}"></label><label>الرمز (Token)<input name="token" type="password" dir="ltr" value="${E(cfg.token || '')}" placeholder="github_pat_…"></label></div></div>
-        <div class="gf-cl" hidden><div class="gf-g"><label>رابط العيسائي كلاود<input name="curl" dir="ltr" value="${E(ccf.url || DEF_CL)}"></label><label>مفتاح الدفع (alc_…)<input name="ckey" type="password" dir="ltr" value="${E(ccf.key || '')}" placeholder="alc_…"></label><label>اسم المشروع<input name="proj" dir="ltr" list="gf-pl" value="${E(ccf.name || '')}" placeholder="my-site"><datalist id="gf-pl"></datalist></label><label class="gf-chk"><input type="checkbox" name="pub" ${ccf.publish === false ? '' : 'checked'}> 🚀 انشر الموقع بعد الرفع</label></div></div>
-          <div class="gf-btns"><button class="btn btn-primary" type="submit">🔗 اتصال</button><button class="btn gf-ghonly" type="button" data-g="mk">➕ إنشاء مستودع</button>${zipUrl ? `<a class="btn" href="${E(zipUrl)}" download="Alaisai_OS_Pro-v${E(window.ALAISAI_VERSION || '2.20.0')}.zip">📦 تنزيل المشروع (.zip)</a>` : ''}</div><p class="gf-status muted">غير متصل. الرمز يُحفظ مشفّراً على جهازك فقط.</p></form>
+        <div class="gf-cl" hidden><div class="gf-g"><label>رابط العيسائي كلاود<input name="curl" dir="ltr" value="${E(ccf.url || DEF_CL)}"></label><label>مفتاح الدفع (alc_…)<input name="ckey" type="password" dir="ltr" value="${E(ccf.key || '')}" placeholder="alc_…"></label><label>اسم المشروع<input name="proj" dir="ltr" value="${E(ccf.name || '')}" placeholder="my-site"></label><label class="gf-chk"><input type="checkbox" name="pub" ${ccf.publish === false ? '' : 'checked'}> 🚀 انشر الموقع بعد الرفع</label></div></div>
+          <div class="gf-btns"><button class="btn btn-primary" type="submit">🔗 اتصال</button><button class="btn" type="button" data-g="mk">➕ إنشاء مستودع</button>${zipUrl ? `<a class="btn" href="${E(zipUrl)}" download="Alaisai_OS_Pro-v${E(window.ALAISAI_VERSION || '2.20.0')}.zip">📦 تنزيل المشروع (.zip)</a>` : ''}</div><p class="gf-status muted">غير متصل. الرمز يُحفظ مشفّراً على جهازك فقط.</p></form>
+        <section class="gf-pj" hidden><h4>☁ مشاريعك في العيسائي كلاود</h4><input class="gf-pq" type="search" placeholder="ابحث باسم المشروع…" aria-label="بحث في المشاريع"><div class="gf-pl" role="listbox"></div></section>
         <section class="gf-up"><h4>⬆ رفع إلى المستودع</h4><div class="gf-g"><label>مسار الجذر (اختياري)<input name="root" dir="ltr" placeholder="مثال: addons"></label><label>ملفات بالتوازي<input name="conc" type="number" min="1" max="30" value="10"></label></div>
           <label>رسالة الـ commit<input name="msg" value="رفع عبر العيسائي برو"></label><div class="gf-btns" style="margin-top:8px">${zipUrl ? '<button class="btn btn-primary" type="button" data-g="pushproj">🚀 دفع المشروع الحالي لـ GitHub</button>' : ''}<button class="btn btn-success" type="button" data-g="add">➕ إضافة ملفات أو مجلد</button></div><div class="gf-btns"><button class="btn btn-danger btn-sm" type="button" data-g="stop" hidden>⏹ إيقاف</button></div><div class="gf-bar"><i></i></div><div class="gf-log" dir="ltr" aria-live="polite"></div></section>
         <section><h4 class="gf-ttl">📂 ملفات المستودع</h4><div class="gf-btns"><button class="btn btn-sm" data-g="rf">🔄 تحديث</button><button class="btn btn-sm gf-ghonly" data-g="vf">🔍 مطابقة الإصدار</button><button class="btn btn-sm" data-g="xa">فتح الكل</button><button class="btn btn-sm" data-g="ca">طيّ الكل</button><button class="btn btn-sm gf-ghonly" data-g="nf">＋ ملف</button><button class="btn btn-sm gf-ghonly" data-g="nd">＋ مجلد</button><button class="btn btn-sm" data-g="zip">⬇ ZIP</button></div>
@@ -387,6 +416,9 @@ ${L('🆕 الجديد', c.nw)}${L('✏️ المختلف', c.ch)}${L('➖ ال�
         <div class="dialog-actions"><span class="grow"></span><button class="btn" data-g="x">إغلاق</button></div></div>`;
       document.getElementById('dialog-root').appendChild(ov);
       const ready = () => (this.cloud() ? this.st.cl : this.st.cfg) || (UI.toast(this.cloud() ? 'اتصل بالعيسائي كلاود أولاً' : 'اتصل بالمستودع أولاً', 'warn'), false);
+      ov.querySelector('.gf-pl').addEventListener('click', (e) => { const b = e.target.closest('[data-pid]'); if (b) this.pickProject(b.dataset.pid); });
+      ov.querySelector('.gf-pq').addEventListener('input', () => this.drawProjects());
+      ov.querySelector('[name=proj]').addEventListener('input', () => this.drawProjects());
       ov.querySelector('.gf-dest').addEventListener('change', (e) => this.setDest(e.target.value));
       ov.querySelector('form.gf-conn').addEventListener('submit', async (e) => {
         e.preventDefault(); const f = e.target;
@@ -411,7 +443,7 @@ ${L('🆕 الجديد', c.nw)}${L('✏️ المختلف', c.ch)}${L('➖ ال�
         if (e.target === ov) return ov.remove();
         const b = e.target.closest('[data-g]'); if (!b) return; const g = b.dataset.g, row = b.closest('.gf-row'), p = row && row.dataset.p, dir = row && row.dataset.d === '1';
         if (g === 'x') ov.remove();
-        else if (g === 'mk') this.createRepo();
+        else if (g === 'mk') (this.cloud() ? this.createProject() : this.createRepo());
         else if (g === 'seloff') this.selOff();
         else if (g === 'stop') { this.st.stop = true; this.st.ctl.forEach((c) => { try { c.abort(); } catch (_) { /* لا شيء */ } }); this.log('warn', '⏹ جاري الإيقاف…'); }
         else if (g === 'selall') { this.st.tree.forEach((f) => this.st.sel.add(f.path)); this.drawTree(); }
